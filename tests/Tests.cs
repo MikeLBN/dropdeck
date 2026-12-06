@@ -1,0 +1,74 @@
+using System; using System.Collections.Generic; using System.IO; using System.Linq;
+namespace DropDeck {
+// Logic tests: settings, placeholders, matching, yt-dlp link recognition. Built and run by CI (see .github/workflows/build.yml).
+static class TestMain {
+  static int fails = 0;
+  static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+  public static int Main() {
+    var cfg = Config.Parse(Config.DefaultJson());
+    Check(cfg.actions.Count == 18, "actions parsed: " + cfg.actions.Count);
+    Check(cfg.actions[0].dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions[0].dest);
+    Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
+    Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
+    Check(cfg.island.info.Count == 4 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
+    Check(cfg.tools.ContainsKey("7Z"), "tools case-insensitive");
+    var partial = Config.Parse("{\"accent\":\"#ff0000\"}");
+    Check(partial.island != null && partial.island.enabled && partial.actions.Count==0, "partial config gets defaults");
+
+    string d = Path.Combine(Path.GetTempPath(), "ddtest"); Directory.CreateDirectory(d);
+    string img = Path.Combine(d, "photo one.png"); File.WriteAllText(img, "x");
+    File.WriteAllText(Path.Combine(d, "photo one.jpg"), "x");
+    string vid = Path.Combine(d, "clip.mkv"); File.WriteAllText(vid, "x");
+    string sub = Path.Combine(d, "Folder A"); Directory.CreateDirectory(sub);
+
+    var c = Content.FromPaths(new[]{img});
+    Check(c.Matches(new List<string>{"image"}) && !c.Matches(new List<string>{"video"}) && c.Matches(new List<string>{".PNG"}), "match image");
+    var mix = Content.FromPaths(new[]{vid, sub});
+    Check(mix.Matches(new List<string>{"video","folder"}) && !mix.Matches(new List<string>{"video"}) && !mix.Matches(new List<string>{"file"}), "match mixed");
+    Console.WriteLine("  subtitle: " + mix.Subtitle + " | " + c.Subtitle);
+    var url = Content.FromText("  https://fishhub.pl/x  ");
+    Check(url.IsUrl && url.Matches(new List<string>{"url"}) && !Content.FromText("hello world").IsUrl, "url detect");
+
+    var v = Template.BaseVars(); Template.FileVars(v, img);
+    var reserved = new HashSet<string>();
+    Func<string,string> outFn = s => Template.Unique(Path.Combine(d, Template.Expand("{stem}", v, null)), s, reserved);
+    string a1 = Template.Expand("-i {file} -q:v 2 {out:.jpg}", v, outFn);
+    Console.WriteLine("  " + a1);
+    Check(a1.Contains("\"" + Path.Combine(d,"photo one (1).jpg") + "\""), "unique out avoids existing file");
+    string a2 = Template.Expand("{out:_half{ext}}", v, outFn);
+    Check(a2.EndsWith("photo one_half.png\""), "nested out suffix: " + a2);
+    Environment.SetEnvironmentVariable("DD_TEST", "ok"); Check(Template.Expand("{unknown} %DD_TEST%", v, null) == "{unknown} ok", "unknown kept, env expanded");
+    Check(Template.Q(@"D:\") == "\"D:\\.\"", "trailing backslash quoting");
+
+    var bv = Template.BaseVars(); bv["dest"] = Template.Expand(@"\\serverus\A\PD\DataSecurity\{computer}", bv, null); Template.BatchVars(bv, new List<string>{sub, vid});
+    string bn = Template.Expand("{first}_{date}", bv, null);
+    string args = Template.Expand("a -t7z {out:.7z} {files}", bv, s => Template.Unique(Path.Combine(bv["dest"], bn), s, null));
+    Console.WriteLine("  " + args);
+    Check(args.Contains("Folder A_" + DateTime.Now.ToString("yyyy-MM-dd") + ".7z") && args.Contains(Environment.MachineName), "backup naming");
+    var yt = Content.FromText("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123 ");
+    Check(yt.Site == "YouTube" && yt.Matches(new List<string>{"ytdlp"}) && yt.Matches(new List<string>{"url"}), "yt link recognised: " + yt.Title + " / " + yt.Snippet);
+    var shop = Content.FromText("https://fishhub.pl/kolowrotki");
+    Check(shop.IsUrl && shop.Site == null && !shop.Matches(new List<string>{"ytdlp"}), "shop link not offered");
+    var ytActs = cfg.actions.Where(a => yt.Matches(a.match)).Select(a => a.name).ToList();
+    Console.WriteLine("  tiles for yt link: " + string.Join(", ", ytActs));
+    Check(ytActs.Take(3).SequenceEqual(new[]{"Best quality","720p","Audio only"}), "yt tiles first");
+    var yv = Template.BaseVars(); yv["dest"] = Template.Expand("{downloads}", yv, null); yv["url"] = Template.Q(yt.Text.Trim());
+    string cmd = Template.Expand(cfg.actions.First(a=>a.name=="720p").args, yv, null);
+    Console.WriteLine("  yt-dlp " + cmd);
+    Check(cmd.Contains("-o \"%(title).150B [%(id)s] 720p.%(ext)s\"") && cmd.EndsWith("\"https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123\""), "yt-dlp args intact");
+    YtdlpSites.ExcludeDomains = new List<string>{"youtube.com"};
+    Check(Content.FromText("https://m.youtube.com/watch?v=dQw4w9WgXcQ").Site == null, "exclude domain");
+    YtdlpSites.ExcludeDomains = new List<string>(); YtdlpSites.ExtraDomains = new List<string>{"fishhub.pl"};
+    Check(Content.FromText("https://fishhub.pl/film").Site != null, "extra domain");
+    Directory.Delete(d, true);
+    int bad = 0, total = 0;
+    using (var gz = new System.IO.Compression.GZipStream(System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("ytdlp-sites.txt.gz"), System.IO.Compression.CompressionMode.Decompress))
+    using (var r = new StreamReader(gz)) { string l; while ((l = r.ReadLine()) != null) { int t = l.IndexOf('\t'); if (t < 0) continue; total++;
+      try { new System.Text.RegularExpressions.Regex(YtdlpSites.ToDotNet(l.Substring(t + 1).Replace('\x01', '\n'))); } catch (Exception ex) { bad++; Console.WriteLine("  bad pattern " + l.Substring(0, t) + ": " + ex.Message.Split('\n')[0]); } } }
+    Check(total > 1000 && bad <= total / 100, "yt-dlp patterns compile on this regex engine: " + (total - bad) + "/" + total);
+    foreach (var u in new[] { "https://youtu.be/dQw4w9WgXcQ", "https://www.cda.pl/video/12345678", "https://vimeo.com/76979871", "https://www.twitch.tv/videos/6528877", "https://x.com/user/status/1234567890" })
+      Check(YtdlpSites.Match(u) != null, "recognised " + u);
+    Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
+    return fails;
+  }
+}}

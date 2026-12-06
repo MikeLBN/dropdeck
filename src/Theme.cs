@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Windows.Forms;
+
+namespace DropDeck
+{
+    static class Glyphs
+    {
+        static readonly Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            {"copy",""},{"move",""},{"folder",""},{"zip",""},{"archive",""},
+            {"image",""},{"photo",""},{"video",""},{"movie",""},{"audio",""},{"music",""},
+            {"link",""},{"save",""},{"doc",""},{"document",""},{"cloud",""},
+            {"upload",""},{"download",""},{"convert",""},{"globe",""},{"paste",""},
+            {"clipboard",""},{"terminal",""},{"network",""},{"server",""},{"backup",""},
+            {"history",""},{"text",""},{"resize",""},{"check",""},{"error",""},
+            {"close",""},{"sync",""},{"share",""},{"mail",""},{"print",""},
+            {"edit",""},{"delete",""},{"drive",""},{"camera",""},{"star",""},
+            {"chevron",""},{"drop",""},{"open",""}
+        };
+
+        public static string Get(string key, string fallback)
+        {
+            if (string.IsNullOrEmpty(key)) return fallback ?? Map["star"];
+            string v;
+            if (Map.TryGetValue(key, out v)) return v;
+            int code;
+            if (key.Length == 4 && int.TryParse(key, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code)) return ((char)code).ToString();
+            if (key.Length <= 2) return key;
+            return fallback ?? Map["star"];
+        }
+    }
+
+    /// <summary>Fonts in logical pixels; the renderer applies the DPI scale as a transform.</summary>
+    sealed class Theme : IDisposable
+    {
+        public Font Clock, Big, Title, Body, BodyBold, Small, Tiny, Icon, IconSmall, IconBig;
+
+        public static readonly Color Bg = Color.FromArgb(255, 8, 8, 10);
+        public static readonly Color Fg = Color.FromArgb(245, 255, 255, 255);
+        public static readonly Color Sub = Color.FromArgb(255, 158, 158, 168);
+        public static readonly Color Faint = Color.FromArgb(255, 105, 105, 115);
+        public static readonly Color Good = Color.FromArgb(255, 48, 209, 88);
+        public static readonly Color Bad = Color.FromArgb(255, 255, 69, 58);
+        public static readonly Color Warn = Color.FromArgb(255, 255, 159, 10);
+
+        public Theme()
+        {
+            string semi = First("Segoe UI Semibold", "Segoe UI");
+            string reg = First("Segoe UI", "Arial");
+            string icons = First("Segoe Fluent Icons", "Segoe MDL2 Assets", reg);
+            FontStyle semiStyle = semi == "Segoe UI Semibold" ? FontStyle.Regular : FontStyle.Bold;
+            Clock = new Font(semi, 15f, semiStyle, GraphicsUnit.Pixel);
+            Big = new Font(semi, 38f, semiStyle, GraphicsUnit.Pixel);
+            Title = new Font(semi, 14f, semiStyle, GraphicsUnit.Pixel);
+            Body = new Font(reg, 13f, FontStyle.Regular, GraphicsUnit.Pixel);
+            BodyBold = new Font(semi, 12.5f, semiStyle, GraphicsUnit.Pixel);
+            Small = new Font(reg, 11.5f, FontStyle.Regular, GraphicsUnit.Pixel);
+            Tiny = new Font(semi, 10f, semiStyle, GraphicsUnit.Pixel);
+            Icon = new Font(icons, 16f, FontStyle.Regular, GraphicsUnit.Pixel);
+            IconSmall = new Font(icons, 13f, FontStyle.Regular, GraphicsUnit.Pixel);
+            IconBig = new Font(icons, 18f, FontStyle.Regular, GraphicsUnit.Pixel);
+        }
+
+        static string First(params string[] names)
+        {
+            foreach (var n in names)
+            {
+                try { using (var f = new FontFamily(n)) return n; } catch { }
+            }
+            return names[names.Length - 1];
+        }
+
+        public void Dispose()
+        {
+            foreach (var f in new[] { Clock, Big, Title, Body, BodyBold, Small, Tiny, Icon, IconSmall, IconBig }) f.Dispose();
+        }
+
+        // ---- drawing helpers -------------------------------------------------
+
+        public static GraphicsPath RR(RectangleF r, float rad)
+        {
+            rad = Math.Max(0, Math.Min(rad, Math.Min(r.Width, r.Height) / 2f));
+            var p = new GraphicsPath();
+            if (rad < 0.5f) { p.AddRectangle(r); return p; }
+            float d = rad * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static Color A(Color c, float a)
+        {
+            a = Math.Max(0, Math.Min(1, a));
+            return Color.FromArgb((int)(c.A * a), c.R, c.G, c.B);
+        }
+
+        public static Color Mix(Color a, Color b, float t)
+        {
+            t = Math.Max(0, Math.Min(1, t));
+            return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        public static void Fill(Graphics g, RectangleF r, float rad, Color c)
+        {
+            if (c.A == 0) return;
+            using (var p = RR(r, rad)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        }
+
+        public static void Circle(Graphics g, float cx, float cy, float rad, Color c)
+        {
+            if (c.A == 0) return;
+            using (var b = new SolidBrush(c)) g.FillEllipse(b, cx - rad, cy - rad, rad * 2, rad * 2);
+        }
+
+        static readonly StringFormat Typo = MakeTypo();
+        static StringFormat MakeTypo()
+        {
+            var sf = new StringFormat(StringFormat.GenericTypographic);
+            sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+            return sf;
+        }
+
+        public static void Text(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment h, bool wrap)
+        {
+            if (string.IsNullOrEmpty(s) || c.A == 0) return;
+            using (var sf = new StringFormat(StringFormat.GenericTypographic))
+            using (var b = new SolidBrush(c))
+            {
+                sf.Alignment = h;
+                sf.LineAlignment = StringAlignment.Center;
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                sf.FormatFlags &= ~StringFormatFlags.NoClip;
+                if (!wrap) sf.FormatFlags |= StringFormatFlags.NoWrap;
+                else sf.FormatFlags |= StringFormatFlags.LineLimit;
+                g.DrawString(s, f, b, r, sf);
+            }
+        }
+
+        public static void Text(Graphics g, string s, Font f, Color c, RectangleF r)
+        {
+            Text(g, s, f, c, r, StringAlignment.Near, false);
+        }
+
+        public static void GlyphAt(Graphics g, string glyph, Font f, Color c, float cx, float cy)
+        {
+            Text(g, glyph, f, c, new RectangleF(cx - 20, cy - 20, 40, 40), StringAlignment.Center, false);
+        }
+
+        public static float Measure(Graphics g, string s, Font f)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
+            return g.MeasureString(s, f, new PointF(0, 0), Typo).Width;
+        }
+    }
+
+    /// <summary>Cheap system stats for the expanded island (one syscall each).</summary>
+    sealed class Stats
+    {
+        ulong lastIdle, lastTotal;
+        public float Cpu = -1, Ram = -1, DiskUsed = -1, DiskFreeGB = -1;
+        public string DiskName = "C:";
+        public int Battery = -1;
+        public bool Charging;
+        public ulong UptimeMs;
+
+        public void Sample(bool disk)
+        {
+            try
+            {
+                Native.FILETIME i, k, u;
+                if (Native.GetSystemTimes(out i, out k, out u))
+                {
+                    ulong idle = i.Value, total = k.Value + u.Value;
+                    if (lastTotal > 0 && total > lastTotal)
+                    {
+                        ulong dt = total - lastTotal, di = idle - lastIdle;
+                        Cpu = 100f * (dt - Math.Min(di, dt)) / dt;
+                    }
+                    lastIdle = idle; lastTotal = total;
+                }
+                var m = new Native.MEMORYSTATUSEX();
+                m.dwLength = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(Native.MEMORYSTATUSEX));
+                if (Native.GlobalMemoryStatusEx(ref m)) Ram = m.dwMemoryLoad;
+                UptimeMs = Native.GetTickCount64();
+            }
+            catch { }
+            if (disk || DiskUsed < 0)
+            {
+                try
+                {
+                    string root = Path.GetPathRoot(Environment.SystemDirectory);
+                    var d = new DriveInfo(root);
+                    DiskName = root.TrimEnd('\\');
+                    DiskFreeGB = d.AvailableFreeSpace / 1e9f;
+                    DiskUsed = 100f - 100f * d.AvailableFreeSpace / d.TotalSize;
+                }
+                catch { }
+            }
+            try
+            {
+                var ps = SystemInformation.PowerStatus;
+                if ((ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) != 0 || ps.BatteryLifePercent > 1f) Battery = -1;
+                else { Battery = (int)Math.Round(ps.BatteryLifePercent * 100); Charging = ps.PowerLineStatus == PowerLineStatus.Online; }
+            }
+            catch { Battery = -1; }
+        }
+    }
+}

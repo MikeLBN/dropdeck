@@ -1,0 +1,105 @@
+# DropDeck
+
+A "dynamic island" for Windows: a small black pill at the top of the screen. It morphs into whatever you need:
+
+| When | The island shows |
+|---|---|
+| Idle | Clock (optionally the date). It fades and lets clicks through when your mouse is over it. |
+| Media playing | Album art, title · artist, clock. Works with Spotify, Firefox, YouTube, Media Player and anything else in the Windows media flyout. |
+| Rest the mouse on it (or at the top edge) | Opens: big clock, CPU / RAM / disk / battery, a **media card** (source app, seek bar, ⏮ ⏯ ⏭, shuffle, repeat), running jobs, and clipboard actions |
+| You start dragging files | A drop pill. Hover it and it opens into action tiles that match what you're dragging (videos → Movies/Series, pictures → JPG/WebP/PNG/half size, archives → extract …) |
+| You copy something | A short "Copied …" pill for a few seconds. Hover it to see the same actions for the clipboard content. |
+| You copy a video link | "YouTube link · download?" Hover it for **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. |
+| A job runs | Progress ring and %, then ✓ Done, or a red alert you click to open the log |
+
+The app is written in C# for .NET Framework 4.8, which comes with Windows 10/11. It's a single exe with no runtime to install and no Node or Electron. Drawing uses one layered window with GDI+, and it only redraws while something changes (about 0% CPU at idle). Clicking a tile runs robocopy, 7-Zip or ffmpeg in the background with no console window.
+
+## Install
+
+1. Download `DropDeck.zip` from the repo's **Releases → Latest build** and unzip it anywhere, e.g. `C:\Tools\DropDeck\`.
+2. Run `DropDeck.exe`. Or, to compile it yourself, double-click `build.bat`. It uses the `csc.exe` that ships with Windows; no Visual Studio or SDK needed.
+3. In the tray icon menu, turn on **Start with Windows**.
+
+You also need **7-Zip** (at the default install location), **ffmpeg** (`winget install Gyan.FFmpeg`) and **yt-dlp** (`winget install yt-dlp.yt-dlp`). If they're installed somewhere else, set `tools.7z`, `tools.ffmpeg` and `tools.yt-dlp` in the settings. Keep yt-dlp current with `yt-dlp -U` (or `winget upgrade yt-dlp.yt-dlp`), because sites change often.
+
+## Settings
+
+Tray menu → **Edit settings…** opens `%APPDATA%\DropDeck\config.json`. Changes apply as soon as you save. Logs go to `%LOCALAPPDATA%\DropDeck\logs`.
+
+| Key | Meaning |
+|---|---|
+| `position` | `top` or `bottom` |
+| `dragDetection` | `smart` (default), `always` (shows for any mouse drag) or `edge` (only when you drag onto the island area) |
+| `clipboard.seconds` | how long the "Copied" pill stays; `0` = never pop up (clipboard still shows in the opened island) |
+| `clipboard.types` | any of `files`, `image`, `text` |
+| `clipboard.ignoreProcesses` | never react to copies from these apps (password managers also hide themselves automatically) |
+| `island.enabled` | `false` = no clock; the island only appears for drags, copies and jobs |
+| `island.info` | chips in the opened island: `cpu`, `ram`, `disk`, `battery`, `uptime` |
+| `island.peekDwellMs` | how long to rest the mouse before it opens |
+| `island.monitor` | `primary` or a monitor number (`1`, `2` …) |
+| `hideInFullscreen` | hide while a game or fullscreen video is in front |
+| `ytdlp.extraDomains` | sites to always offer downloads for, e.g. `["example.com"]` |
+| `ytdlp.excludeDomains` | sites to never offer downloads for (e.g. `x.com` if tweet links get annoying) |
+
+### Actions
+
+Each action is one tile:
+
+```json
+{
+  "name": "Movies", "icon": "movie", "type": "copy",
+  "match": ["video", "folder"], "dest": "\\\\serverus\\Movies", "color": "#FF9F0A"
+}
+```
+
+* `type`
+  * `copy` / `move`: robocopy to `dest`. Folders are copied with their contents.
+  * `run`: run `exe` with `args`.
+  * `copyPath`, `saveText`, `saveImage`, `openUrl`, `openFolder`.
+* `exe`: `7z` and `ffmpeg` are located automatically. Any other value is a path.
+* `match`: the tile only shows when **every** item matches one of these.
+  * Categories: `image` `video` `audio` `archive` `document` `folder` `file` `any`.
+  * Extensions such as `.psd`.
+  * For copied text: `text`, `url`, or `ytdlp` (a link yt-dlp can download).
+* `on`: `drag`, `clipboard` or `both` (default).
+* `perFile`: `true` runs the command once per file; otherwise once for the whole batch.
+* `icon`: one of `copy move folder zip image video movie audio music link save doc cloud upload download convert globe paste terminal server backup text resize sync share mail print edit drive camera star open`, or a Segoe icon code like `E8C8`.
+
+Placeholders in `dest`, `args` and `outName`:
+
+| | |
+|---|---|
+| `{file}` `{files}` | the item(s), **already quoted** |
+| `{out:.jpg}` | a **quoted, never-overwriting** output path: `dest` (or the file's folder) + `outName` + suffix. `photo.jpg` that already exists becomes `photo (1).jpg`. The suffix can use variables, e.g. `{out:_small{ext}}`. |
+| `{dir}` `{name}` `{stem}` `{ext}` `{path}` | for `perFile` actions |
+| `{first}` `{firstdir}` `{count}` | for batch actions (`{first}` = name of the first item) |
+| `{url}` `{site}` | copied/dragged link (quoted) and its site name, for `ytdlp` actions |
+| `{dest}` `{date}` `{time}` `{computer}` `{user}` | |
+| `{desktop}` `{downloads}` `{documents}` `{pictures}` `{videos}` `{music}` `{temp}` | |
+| `%ENVVAR%` | environment variables |
+
+Copied pictures (screenshots) and pictures dragged from a browser are saved as a temporary PNG first, so every picture action works on them too.
+
+## yt-dlp links
+
+Links are checked against yt-dlp's own patterns for its ~1,800 supported sites (stored compressed inside the exe, about 80 KB). The list is loaded the first time you copy a link, and each check takes under a millisecond. Ordinary links (shops, docs, search pages) aren't offered for download.
+
+* `--no-playlist` means a `watch?v=…&list=…` link downloads just that video. A pure playlist link still downloads the whole playlist.
+* DropDeck passes its own ffmpeg to yt-dlp automatically, which yt-dlp needs to merge best video + audio.
+* To refresh the site list after yt-dlp adds sites: `pip install -U yt-dlp`, then `python tools/gen_ytdlp_sites.py ytdlp-sites.txt.gz`, then run `build.bat`.
+
+## Building on GitHub
+
+`.github/workflows/build.yml` runs on every push to `main`, on pull requests, and every Monday. Each run:
+
+1. refreshes the yt-dlp site list from the newest yt-dlp,
+2. builds with Windows' own `csc.exe` and runs `tests/Tests.cs` (`build.bat test`),
+3. publishes `DropDeck.zip` as the **Latest build** pre-release, and as a workflow artifact.
+
+Push a tag like `v1.0` to get a permanent, versioned release.
+
+## Notes
+
+* Dropping onto the island never moves your originals: it always tells Windows "copy". `move` actions do the moving themselves with robocopy `/MOV`.
+* Media control uses Windows' own media session API (the same one as the volume flyout), so it controls only players that show up there.
+* If the drop pill doesn't appear for some app, drag onto the top-centre area anyway; it opens there whatever the detection mode. You can also set `"dragDetection": "always"`.

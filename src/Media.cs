@@ -1,0 +1,342 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace DropDeck
+{
+    class MediaInfo
+    {
+        public string Title = "", Artist = "", Album = "", App = "", AppId = "";
+        public Image Art;
+        public bool Playing;
+        public bool CanPrev, CanNext, CanPlayPause, CanSeek, CanShuffle, CanRepeat;
+        public bool Shuffle;
+        public int Repeat;        // 0 none, 1 track, 2 list, -1 unknown
+        public TimeSpan Pos, End;
+        public DateTime PosAt;
+        public int SessionCount;
+
+        public TimeSpan LivePos
+        {
+            get
+            {
+                var p = Pos;
+                if (Playing && PosAt != DateTime.MinValue) p += DateTime.Now - PosAt;
+                if (End > TimeSpan.Zero && p > End) p = End;
+                if (p < TimeSpan.Zero) p = TimeSpan.Zero;
+                return p;
+            }
+        }
+
+        public string Line { get { return string.IsNullOrEmpty(Artist) ? Title : Title + " · " + Artist; } }
+    }
+
+    /// <summary>
+    /// Reads Windows' Global System Media Transport Controls (the media flyout) through WinRT projection,
+    /// loaded by reflection so the app still builds with the plain .NET Framework compiler.
+    /// Polls once a second on a background thread; commands run on the same thread.
+    /// </summary>
+    sealed class MediaWatcher : IDisposable
+    {
+        readonly Control ui;
+        public event Action<MediaInfo> Changed;
+        public MediaInfo Current;
+        public bool Available { get; private set; }
+
+        Thread thread;
+        volatile bool stop;
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        readonly Queue<Action> commands = new Queue<Action>();
+
+        Type tMgr, tSession, tProps;
+        MethodInfo asTaskOp, asStream;
+        object manager, session;
+        string lastKey = "";
+        Image lastArt;
+        readonly Dictionary<string, string> appNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public MediaWatcher(Control ui) { this.ui = ui; }
+
+        public void Start()
+        {
+            thread = new Thread(Loop) { IsBackground = true, Name = "media" };
+            thread.SetApartmentState(ApartmentState.MTA);
+            thread.Start();
+        }
+
+        void Loop()
+        {
+            if (!Init()) return;
+            Available = true;
+            while (!stop)
+            {
+                Action cmd = null;
+                lock (commands) if (commands.Count > 0) cmd = commands.Dequeue();
+                if (cmd != null)
+                {
+                    try { cmd(); } catch { }
+                    Thread.Sleep(150);   // let the player update its state
+                    SafePoll();
+                    continue;
+                }
+                SafePoll();
+                wake.WaitOne(1000);
+            }
+        }
+
+        bool Init()
+        {
+            try
+            {
+                tMgr = Type.GetType("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime");
+                tSession = Type.GetType("Windows.Media.Control.GlobalSystemMediaTransportControlsSession, Windows.Media.Control, ContentType=WindowsRuntime");
+                tProps = Type.GetType("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime");
+                var ext = Type.GetType("System.WindowsRuntimeSystemExtensions, System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+                var sext = Type.GetType("System.IO.WindowsRuntimeStreamExtensions, System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+                if (tMgr == null || tSession == null || tProps == null || ext == null) return false;
+                asTaskOp = ext.GetMethods().First(m => m.Name == "AsTask" && m.IsGenericMethodDefinition && m.GetParameters().Length == 1
+                                                       && m.GetParameters()[0].ParameterType.Name == "IAsyncOperation`1");
+                if (sext != null) asStream = sext.GetMethods().FirstOrDefault(m => m.Name == "AsStreamForRead" && m.GetParameters().Length == 1);
+                var req = tMgr.GetMethod("RequestAsync", BindingFlags.Public | BindingFlags.Static);
+                manager = Await(req.Invoke(null, null), req.ReturnType);
+                return manager != null;
+            }
+            catch { return false; }
+        }
+
+        object Await(object op, Type opType)
+        {
+            if (op == null) return null;
+            Type t = opType.GetGenericArguments()[0];
+            var task = (Task)asTaskOp.MakeGenericMethod(t).Invoke(null, new[] { op });
+            if (!task.Wait(3000)) return null;
+            return task.GetType().GetProperty("Result").GetValue(task, null);
+        }
+
+        object CallAsync(object target, Type type, string method, params object[] args)
+        {
+            var mi = type.GetMethods().First(m => m.Name == method && m.GetParameters().Length == args.Length);
+            for (int i = 0; i < args.Length; i++)
+            {
+                var pt = mi.GetParameters()[i].ParameterType;
+                if (pt.IsEnum && !(args[i].GetType().IsEnum)) args[i] = Enum.ToObject(pt, args[i]);
+            }
+            return Await(mi.Invoke(target, args), mi.ReturnType);
+        }
+
+        static object PropOf(Type t, object o, string name)
+        {
+            if (o == null) return null;
+            var p = t.GetProperty(name);
+            return p == null ? null : p.GetValue(o, null);
+        }
+
+        static bool B(object o) { return o is bool && (bool)o; }
+
+        void SafePoll()
+        {
+            try { Poll(); }
+            catch { session = null; Publish(null); }
+        }
+
+        void Poll()
+        {
+            var getCur = tMgr.GetMethod("GetCurrentSession");
+            session = getCur.Invoke(manager, null);
+            if (session == null) { lastKey = ""; Publish(null); return; }
+
+            var info = new MediaInfo();
+            try
+            {
+                var sessions = tMgr.GetMethod("GetSessions").Invoke(manager, null) as System.Collections.IEnumerable;
+                if (sessions != null) foreach (var s in sessions) info.SessionCount++;
+            }
+            catch { }
+
+            info.AppId = (PropOf(tSession, session, "SourceAppUserModelId") as string) ?? "";
+            info.App = AppName(info.AppId);
+
+            object props = CallAsync(session, tSession, "TryGetMediaPropertiesAsync");
+            if (props != null)
+            {
+                info.Title = (PropOf(tProps, props, "Title") as string) ?? "";
+                info.Artist = (PropOf(tProps, props, "Artist") as string) ?? "";
+                info.Album = (PropOf(tProps, props, "AlbumTitle") as string) ?? "";
+                if (string.IsNullOrEmpty(info.Artist)) info.Artist = (PropOf(tProps, props, "AlbumArtist") as string) ?? "";
+            }
+
+            var miPb = tSession.GetMethod("GetPlaybackInfo");
+            object pb = miPb.Invoke(session, null);
+            if (pb != null)
+            {
+                Type tPb = miPb.ReturnType;
+                object st = PropOf(tPb, pb, "PlaybackStatus");
+                info.Playing = st != null && Convert.ToInt32(st) == 4;
+                var pCtl = tPb.GetProperty("Controls");
+                object ctl = pCtl.GetValue(pb, null);
+                Type tCtl = pCtl.PropertyType;
+                info.CanPlayPause = B(PropOf(tCtl, ctl, "IsPlayPauseToggleEnabled")) || B(PropOf(tCtl, ctl, "IsPlayEnabled")) || B(PropOf(tCtl, ctl, "IsPauseEnabled"));
+                info.CanNext = B(PropOf(tCtl, ctl, "IsNextEnabled"));
+                info.CanPrev = B(PropOf(tCtl, ctl, "IsPreviousEnabled"));
+                info.CanSeek = B(PropOf(tCtl, ctl, "IsPlaybackPositionEnabled"));
+                info.CanShuffle = B(PropOf(tCtl, ctl, "IsShuffleEnabled"));
+                info.CanRepeat = B(PropOf(tCtl, ctl, "IsRepeatEnabled"));
+                object sh = PropOf(tPb, pb, "IsShuffleActive");
+                info.Shuffle = sh != null && B(sh);
+                object rep = PropOf(tPb, pb, "AutoRepeatMode");
+                info.Repeat = rep == null ? -1 : Convert.ToInt32(rep);
+            }
+
+            var miTl = tSession.GetMethod("GetTimelineProperties");
+            object tl = miTl.Invoke(session, null);
+            if (tl != null)
+            {
+                Type tT = miTl.ReturnType;
+                object pos = PropOf(tT, tl, "Position"), end = PropOf(tT, tl, "EndTime"), start = PropOf(tT, tl, "StartTime"), upd = PropOf(tT, tl, "LastUpdatedTime");
+                TimeSpan s0 = start is TimeSpan ? (TimeSpan)start : TimeSpan.Zero;
+                if (pos is TimeSpan) info.Pos = (TimeSpan)pos - s0;
+                if (end is TimeSpan) info.End = (TimeSpan)end - s0;
+                info.PosAt = upd is DateTimeOffset && ((DateTimeOffset)upd).Year > 2000 ? ((DateTimeOffset)upd).LocalDateTime : DateTime.Now;
+                if (info.PosAt > DateTime.Now) info.PosAt = DateTime.Now;
+            }
+
+            string key = info.AppId + "\n" + info.Title + "\n" + info.Artist;
+            if (key != lastKey)
+            {
+                lastKey = key;
+                lastArt = props != null ? ReadArt(props) : null;
+            }
+            info.Art = lastArt;
+            if (string.IsNullOrEmpty(info.Title) && string.IsNullOrEmpty(info.Artist)) { Publish(null); return; }
+            Publish(info);
+        }
+
+        Image ReadArt(object props)
+        {
+            try
+            {
+                var pThumb = tProps.GetProperty("Thumbnail");
+                object thumb = pThumb.GetValue(props, null);
+                if (thumb == null || asStream == null) return null;
+                var open = pThumb.PropertyType.GetMethod("OpenReadAsync");
+                object ras = Await(open.Invoke(thumb, null), open.ReturnType);
+                if (ras == null) return null;
+                using (var s = (Stream)asStream.Invoke(null, new[] { ras }))
+                using (var ms = new MemoryStream())
+                {
+                    s.CopyTo(ms);
+                    ms.Position = 0;
+                    using (var src = Image.FromStream(ms))
+                    {
+                        // keep it small: 128px is plenty at 200% DPI for a 64px tile
+                        var bmp = new Bitmap(128, 128);
+                        using (var g = Graphics.FromImage(bmp))
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            float sc = Math.Max(128f / src.Width, 128f / src.Height);
+                            float w = src.Width * sc, h = src.Height * sc;
+                            g.DrawImage(src, (128 - w) / 2, (128 - h) / 2, w, h);
+                        }
+                        return bmp;
+                    }
+                }
+            }
+            catch { return null; }
+        }
+
+        void Publish(MediaInfo m)
+        {
+            Current = m;
+            var h = Changed;
+            if (h == null) return;
+            try { ui.BeginInvoke((MethodInvoker)delegate { h(m); }); } catch { }
+        }
+
+        // ---- commands (queued to the media thread) -----------------------------
+
+        void Enqueue(Action a)
+        {
+            lock (commands) commands.Enqueue(a);
+            wake.Set();
+        }
+
+        void Simple(string method, params object[] args)
+        {
+            Enqueue(() => { if (session != null) CallAsync(session, tSession, method, args); });
+        }
+
+        public void PlayPause() { Simple("TryTogglePlayPauseAsync"); }
+        public void Next() { Simple("TrySkipNextAsync"); }
+        public void Previous() { Simple("TrySkipPreviousAsync"); }
+        public void Seek(TimeSpan t) { Simple("TryChangePlaybackPositionAsync", t.Ticks); }
+        public void SetShuffle(bool on) { Simple("TryChangeShuffleActiveAsync", on); }
+        public void SetRepeat(int mode) { Simple("TryChangeAutoRepeatModeAsync", mode); }
+
+        // ---- app display name from AUMID -----------------------------------------
+
+        string AppName(string aumid)
+        {
+            if (string.IsNullOrEmpty(aumid)) return "Media";
+            string n;
+            if (appNames.TryGetValue(aumid, out n)) return n;
+            n = ShellName(aumid);
+            if (string.IsNullOrEmpty(n))
+            {
+                n = aumid;
+                if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - 4);
+                int bang = n.IndexOf('!');
+                if (bang > 0) n = n.Substring(0, bang);
+                int us = n.IndexOf('_');
+                if (us > 0) n = n.Substring(0, us);
+                int dot = n.LastIndexOf('.');
+                if (dot >= 0 && dot < n.Length - 1) n = n.Substring(dot + 1);
+                if (n.Length > 0) n = char.ToUpper(n[0]) + n.Substring(1);
+            }
+            appNames[aumid] = n;
+            return n;
+        }
+
+        [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItem
+        {
+            void BindToHandler(IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid bhid, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IntPtr ppv);
+            void GetParent(out IShellItem ppsi);
+            void GetDisplayName(uint sigdnName, out IntPtr ppszName);
+            void GetAttributes(uint mask, out uint attrs);
+            void Compare(IShellItem psi, uint hint, out int order);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+        static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItem item);
+
+        static string ShellName(string aumid)
+        {
+            try
+            {
+                IShellItem item;
+                SHCreateItemFromParsingName("shell:AppsFolder\\" + aumid, IntPtr.Zero, typeof(IShellItem).GUID, out item);
+                IntPtr p;
+                item.GetDisplayName(0, out p);
+                string s = Marshal.PtrToStringUni(p);
+                Marshal.FreeCoTaskMem(p);
+                Marshal.ReleaseComObject(item);
+                return s;
+            }
+            catch { return null; }
+        }
+
+        public void Dispose()
+        {
+            stop = true;
+            wake.Set();
+        }
+    }
+}

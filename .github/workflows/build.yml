@@ -1,0 +1,63 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'   # Mondays: rebuild with yt-dlp's latest list of supported sites
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Refresh yt-dlp site list
+        run: |
+          python -m pip install --quiet --upgrade yt-dlp
+          python tools/gen_ytdlp_sites.py ytdlp-sites.txt.gz
+
+      - name: Build and test (Windows' own csc.exe, .NET Framework 4.8)
+        shell: cmd
+        run: build.bat test
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item DropDeck.exe, README.md, config.default.json dist/
+          Compress-Archive -Path dist/* -DestinationPath DropDeck.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DropDeck
+          path: dist/
+
+      - name: Update "latest" release
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes 2>$null
+          $ytdlp = (python -m yt_dlp --version)
+          gh release create latest DropDeck.zip --prerelease --target $env:GITHUB_SHA `
+            --title "Latest build" `
+            --notes "Built from $($env:GITHUB_SHA.Substring(0,7)) on $(Get-Date -Format 'yyyy-MM-dd'). Site list from yt-dlp $ytdlp."
+
+      - name: Versioned release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME DropDeck.zip --title "DropDeck $env:GITHUB_REF_NAME" --generate-notes

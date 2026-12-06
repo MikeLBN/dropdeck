@@ -1,0 +1,5 @@
+DropDeck.exe
+tests/Tests.exe
+dist/
+*.zip
+*.log

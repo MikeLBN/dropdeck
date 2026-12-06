@@ -1,0 +1,213 @@
+{
+  "accent": "#5B8CFF",
+  "position": "top",
+  "offset": 8,
+  "scale": 1.0,
+  "dragDetection": "smart",
+  "hideInFullscreen": true,
+  "columns": 3,
+  "robocopyFlags": "/R:1 /W:2 /NJH /NDL /NC /NS",
+
+  "tools": {
+    "7z": "",
+    "ffmpeg": "",
+    "yt-dlp": ""
+  },
+
+  "ytdlp": {
+    "extraDomains": [],
+    "excludeDomains": []
+  },
+
+  "island": {
+    "enabled": true,
+    "timeFormat": "HH:mm",
+    "dateFormat": "dddd, d MMMM",
+    "culture": "en-GB",
+    "showDate": false,
+    "media": true,
+    "info": ["cpu", "ram", "disk", "battery"],
+    "peekDwellMs": 400,
+    "ghostOpacity": 0.2,
+    "monitor": "primary"
+  },
+
+  "clipboard": {
+    "enabled": true,
+    "seconds": 4,
+    "types": ["files", "image", "text"],
+    "ignoreProcesses": ["KeePass.exe", "KeePassXC.exe", "1Password.exe", "Bitwarden.exe"]
+  },
+
+  "actions": [
+    {
+      "name": "Movies",
+      "icon": "movie",
+      "type": "copy",
+      "match": ["video", "folder"],
+      "dest": "\\\\serverus\\Movies",
+      "color": "#FF9F0A"
+    },
+    {
+      "name": "Series",
+      "icon": "video",
+      "type": "copy",
+      "match": ["video", "folder"],
+      "dest": "\\\\serverus\\Series",
+      "color": "#FF6B5B"
+    },
+    {
+      "name": "Backup",
+      "icon": "backup",
+      "type": "run",
+      "exe": "7z",
+      "match": ["any"],
+      "dest": "\\\\serverus\\A\\PD\\DataSecurity\\{computer}",
+      "outName": "{first}_{date}",
+      "args": "a -t7z -mx=5 -bsp1 -bso0 {out:.7z} {files}",
+      "hint": "7z → DataSecurity",
+      "color": "#30D158"
+    },
+    {
+      "name": "Zip here",
+      "icon": "zip",
+      "type": "run",
+      "exe": "7z",
+      "match": ["any"],
+      "args": "a -tzip -mx=5 -bsp1 -bso0 {out:.zip} {files}",
+      "hint": "next to the files"
+    },
+    {
+      "name": "Extract here",
+      "icon": "open",
+      "type": "run",
+      "exe": "7z",
+      "match": ["archive"],
+      "perFile": true,
+      "args": "x -y -bsp1 -bso0 {file} -o\"{dir}\\{stem}\"",
+      "hint": "into a folder"
+    },
+    {
+      "name": "To JPG",
+      "icon": "image",
+      "type": "run",
+      "exe": "ffmpeg",
+      "match": ["image"],
+      "perFile": true,
+      "args": "-hide_banner -nostdin -y -i {file} -q:v 2 {out:.jpg}",
+      "color": "#BF5AF2"
+    },
+    {
+      "name": "To WebP",
+      "icon": "image",
+      "type": "run",
+      "exe": "ffmpeg",
+      "match": ["image"],
+      "perFile": true,
+      "args": "-hide_banner -nostdin -y -i {file} -c:v libwebp -quality 85 {out:.webp}",
+      "color": "#BF5AF2"
+    },
+    {
+      "name": "To PNG",
+      "icon": "image",
+      "type": "run",
+      "exe": "ffmpeg",
+      "match": ["image"],
+      "perFile": true,
+      "args": "-hide_banner -nostdin -y -i {file} {out:.png}",
+      "color": "#BF5AF2"
+    },
+    {
+      "name": "Half size",
+      "icon": "resize",
+      "type": "run",
+      "exe": "ffmpeg",
+      "match": ["image"],
+      "perFile": true,
+      "args": "-hide_banner -nostdin -y -i {file} -vf scale=iw/2:-1 {out:_half{ext}}",
+      "color": "#BF5AF2"
+    },
+    {
+      "name": "To MP4",
+      "icon": "convert",
+      "type": "run",
+      "exe": "ffmpeg",
+      "match": ["video"],
+      "perFile": true,
+      "args": "-hide_banner -nostdin -y -i {file} -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 160k -movflags +faststart {out:.mp4}",
+      "hint": "H.264 · ffmpeg",
+      "color": "#64D2FF"
+    },
+    {
+      "name": "Extract MP3",
+      "icon": "music",
+      "type": "run",
+      "exe": "ffmpeg",
+      "match": ["video", "audio"],
+      "perFile": true,
+      "args": "-hide_banner -nostdin -y -i {file} -vn -c:a libmp3lame -q:a 2 {out:.mp3}",
+      "color": "#64D2FF"
+    },
+    {
+      "name": "Best quality",
+      "icon": "download",
+      "type": "run",
+      "exe": "yt-dlp",
+      "match": ["ytdlp"],
+      "dest": "{downloads}",
+      "args": "--newline --no-playlist -f \"bv*+ba/b\" -P \"{dest}\" -o \"%(title).150B [%(id)s].%(ext)s\" {url}",
+      "hint": "video · yt-dlp",
+      "color": "#FF453A"
+    },
+    {
+      "name": "720p",
+      "icon": "video",
+      "type": "run",
+      "exe": "yt-dlp",
+      "match": ["ytdlp"],
+      "dest": "{downloads}",
+      "args": "--newline --no-playlist -f \"bv*+ba/b\" -S \"res:720\" -P \"{dest}\" -o \"%(title).150B [%(id)s] 720p.%(ext)s\" {url}",
+      "hint": "smaller file · yt-dlp",
+      "color": "#FF453A"
+    },
+    {
+      "name": "Audio only",
+      "icon": "music",
+      "type": "run",
+      "exe": "yt-dlp",
+      "match": ["ytdlp"],
+      "dest": "{downloads}",
+      "args": "--newline --no-playlist -f \"ba/b\" -x --embed-metadata -P \"{dest}\" -o \"%(title).150B [%(id)s].%(ext)s\" {url}",
+      "hint": "best audio · yt-dlp",
+      "color": "#FF453A"
+    },
+    {
+      "name": "Save image",
+      "icon": "save",
+      "type": "saveImage",
+      "match": ["image"],
+      "on": "clipboard",
+      "dest": "{pictures}\\Screenshots"
+    },
+    {
+      "name": "Save as .txt",
+      "icon": "save",
+      "type": "saveText",
+      "match": ["text"],
+      "dest": "{desktop}"
+    },
+    {
+      "name": "Open link",
+      "icon": "globe",
+      "type": "openUrl",
+      "match": ["url"]
+    },
+    {
+      "name": "Copy path",
+      "icon": "copy",
+      "type": "copyPath",
+      "match": ["any"],
+      "on": "drag"
+    }
+  ]
+}

@@ -1,0 +1,1092 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace DropDeck
+{
+    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert }
+
+    /// <summary>Damped spring (slight overshoot) for the island's morphing shape.</summary>
+    sealed class Spring
+    {
+        public float V, Vel, T;
+        public Spring(float v) { V = T = v; }
+        public void Step(float dt) { float a = (T - V) * 340f - Vel * 27f; Vel += a * dt; V += Vel * dt; }
+        public bool Settled { get { return Math.Abs(T - V) < 0.25f && Math.Abs(Vel) < 2f; } }
+        public void Snap() { V = T; Vel = 0; }
+    }
+
+    sealed class Hit
+    {
+        public string Id;
+        public RectangleF R;      // relative to the target shape's top-left
+        public int Tile = -1;
+    }
+
+    /// <summary>
+    /// The island: one per-pixel-alpha layered window (UpdateLayeredWindow), drawn with GDI+ into a DIB.
+    /// The window is resized every frame to exactly the island's shape, so nothing around it blocks clicks.
+    /// Idle it is click-through; it only takes input while open, dropping, or showing an alert.
+    /// </summary>
+    sealed class Island : Form
+    {
+        const float WL = 640f, HL = 660f;   // logical drawing canvas
+
+        readonly App app;
+        Config cfg { get { return app.Cfg; } }
+        Surface surf;
+        Screen scr;
+        float scale = 1f;
+        int winX, winY;
+        bool shown, clickThrough = true;
+
+        public Mode Mode = Mode.Idle;
+        readonly Spring sw = new Spring(96), sh = new Spring(32), sr = new Spring(16);
+        float alpha, alphaT = 1f;
+        float tw = 96, th = 32, tr = 16;
+
+        readonly Timer anim = new Timer { Interval = 15 };
+        readonly Timer tick = new Timer { Interval = 1000 };
+        readonly Timer poll = new Timer { Interval = 50 };
+        readonly Timer dwellT = new Timer();
+        readonly Timer endDragT = new Timer { Interval = 160 };
+        readonly Stopwatch watch = Stopwatch.StartNew();
+        double lastT;
+
+        Content content;
+        List<ActionDef> acts = new List<ActionDef>();
+        readonly List<Hit> hits = new List<Hit>();
+        readonly Dictionary<string, float> hl = new Dictionary<string, float>();
+        string hoverId;
+
+        float mediaY = -1, jobsY, clipY;
+        DateTime clipUntil, outsideSince = DateTime.MinValue, graceUntil = DateTime.MinValue, lastPlaying = DateTime.MinValue;
+        bool ghost, dwellArmed, fullscreen, buttonDown;
+        string flashText; DateTime flashUntil;
+        bool alertOn; string alertText, alertLog;
+        string lastClock = "";
+        int tickCount;
+        readonly Stats stats = new Stats();
+        Theme T;
+        readonly Bitmap mBmp = new Bitmap(1, 1);
+        readonly Graphics mg;
+        CultureInfo culture = CultureInfo.InvariantCulture;
+        MediaInfo media;
+
+        public Island(App app)
+        {
+            this.app = app;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            AllowDrop = true;
+            Text = "DropDeck";
+            Size = new Size(1, 1);
+            mg = Graphics.FromImage(mBmp);
+            mg.TextRenderingHint = TextRenderingHint.AntiAlias;
+            T = new Theme();
+            anim.Tick += delegate { Frame(); };
+            tick.Tick += delegate { OnTick(); };
+            poll.Tick += delegate { OnPoll(); };
+            dwellT.Tick += delegate { dwellT.Stop(); OnDwell(); };
+            endDragT.Tick += delegate { endDragT.Stop(); if (Mode == Mode.Drag || Mode == Mode.DragOver) SetMode(Mode.Idle); };
+        }
+
+        public void Init()
+        {
+            IntPtr h = Handle;   // create the window now (needed for drops and BeginInvoke)
+            ApplyConfig();
+            stats.Sample(true);
+            tick.Start();
+        }
+
+        public void ApplyConfig()
+        {
+            try { culture = new CultureInfo(cfg.island.culture); } catch { culture = CultureInfo.InvariantCulture; }
+            EnsureScreen(HomeScreen(), true);
+            if (Mode == Mode.Idle) Relayout(); else SetMode(Mode);
+        }
+
+        // ---- window plumbing ---------------------------------------------------------------
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override void OnPaint(PaintEventArgs e) { }
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
+            base.WndProc(ref m);
+        }
+
+        void SetClickThrough(bool on)
+        {
+            if (on == clickThrough || !IsHandleCreated) return;
+            int ex = Native.GetWindowLong(Handle, Native.GWL_EXSTYLE);
+            ex = on ? (ex | Native.WS_EX_TRANSPARENT) : (ex & ~Native.WS_EX_TRANSPARENT);
+            Native.SetWindowLong(Handle, Native.GWL_EXSTYLE, ex);
+            clickThrough = on;
+        }
+
+        Screen HomeScreen()
+        {
+            int i;
+            var all = Screen.AllScreens;
+            if (cfg.island.monitor != null && int.TryParse(cfg.island.monitor, out i) && i >= 1 && i <= all.Length) return all[i - 1];
+            return Screen.PrimaryScreen;
+        }
+
+        public void ResetScreen() { EnsureScreen(HomeScreen(), true); Kick(); }
+
+        void EnsureScreen(Screen s, bool force)
+        {
+            if (!force && scr != null && s.DeviceName == scr.DeviceName) return;
+            scr = s;
+            float sc = Native.DpiScale(s) * (float)cfg.scale;
+            int w = (int)Math.Ceiling(WL * sc), h = (int)Math.Ceiling(HL * sc);
+            if (surf == null || surf.W != w || surf.H != h)
+            {
+                if (surf != null) surf.Dispose();
+                surf = new Surface(w, h);
+            }
+            scale = sc;
+            Rectangle wa = s.WorkingArea;
+            winX = wa.X + (wa.Width - w) / 2;
+            winY = cfg.Bottom ? wa.Bottom - h : wa.Y;
+        }
+
+        RectangleF Shape(float w, float h)
+        {
+            float y = cfg.Bottom ? HL - cfg.offset - h : cfg.offset;
+            return new RectangleF((WL - w) / 2f, y, w, h);
+        }
+
+        RectangleF ToScreen(RectangleF l)
+        {
+            return new RectangleF(winX + l.X * scale, winY + l.Y * scale, l.Width * scale, l.Height * scale);
+        }
+
+        PointF ToLogical(Point p) { return new PointF((p.X - winX) / scale, (p.Y - winY) / scale); }
+
+        RectangleF ShapeScreen(bool target) { return ToScreen(target ? Shape(tw, th) : Shape(sw.V, sh.V)); }
+
+        // ---- public entry points -------------------------------------------------------------
+
+        public bool HotZoneContains(Point p)
+        {
+            if (scr == null) return false;
+            RectangleF r = (alpha > 0.05f) ? ShapeScreen(false) : ToScreen(Shape(260, 36));
+            r.Inflate(36 * scale, 26 * scale);
+            return r.Contains(p);
+        }
+
+        public void BeginDrag(Point cur)
+        {
+            if (Mode == Mode.DragOver) return;
+            endDragT.Stop();
+            EnsureScreen(Screen.FromPoint(cur), false);
+            content = null;
+            acts = new List<ActionDef>();
+            SetMode(Mode.Drag);
+        }
+
+        public void OnGlobalDragEnded()
+        {
+            if (Mode == Mode.Drag || Mode == Mode.DragOver) { endDragT.Stop(); endDragT.Start(); }
+        }
+
+        public void OnGlobalButton(bool down)
+        {
+            buttonDown = down;
+            if (down && dwellArmed) { dwellArmed = false; dwellT.Stop(); }
+        }
+
+        public void OnGlobalMouseMove(int x, int y)
+        {
+            if (Mode != Mode.Idle || scr == null) return;
+            RectangleF s = ShapeScreen(false);
+            bool inside = alpha > 0.05f && s.Contains(x, y);
+            if (inside != ghost) { ghost = inside; UpdateAlphaTarget(); Kick(); }
+
+            bool atEdge = cfg.Bottom ? y >= scr.Bounds.Bottom - 2 : y <= scr.Bounds.Top + 1;
+            bool zone = !buttonDown && cfg.island.enabled && !(fullscreen && cfg.hideInFullscreen)
+                        && (inside || (atEdge && x >= s.Left - 40 && x <= s.Right + 40));
+            if (zone && !dwellArmed)
+            {
+                dwellArmed = true;
+                dwellT.Interval = Math.Max(60, cfg.island.peekDwellMs);
+                dwellT.Start();
+            }
+            else if (!zone && dwellArmed) { dwellArmed = false; dwellT.Stop(); }
+        }
+
+        void OnDwell()
+        {
+            if (!dwellArmed || Mode != Mode.Idle || buttonDown) return;
+            dwellArmed = false;
+            Peek(false);
+        }
+
+        public void Peek(bool fromTray)
+        {
+            if (Mode == Mode.Drag || Mode == Mode.DragOver) return;
+            content = Content.FromClipboard(cfg);
+            acts = content == null ? new List<ActionDef>() : app.ActionsFor(content, "clipboard");
+            graceUntil = fromTray ? DateTime.Now.AddSeconds(5) : DateTime.MinValue;
+            stats.Sample(true);
+            SetMode(Mode.Peek);
+        }
+
+        public void ShowClipboard(Content c)
+        {
+            if (Mode == Mode.Drag || Mode == Mode.DragOver || Mode == Mode.ClipOpen) return;
+            if (fullscreen && cfg.hideInFullscreen) return;
+            if (Mode == Mode.Peek)
+            {
+                content = c; acts = app.ActionsFor(c, "clipboard"); Relayout(); return;
+            }
+            if (cfg.clipboard.seconds <= 0) return;
+            content = c;
+            acts = app.ActionsFor(c, "clipboard");
+            clipUntil = DateTime.Now.AddSeconds(cfg.clipboard.seconds);
+            SetMode(Mode.Clip);
+        }
+
+        public void Flash(string text, bool ok, string logPath)
+        {
+            if (ok)
+            {
+                flashText = text;
+                flashUntil = DateTime.Now.AddSeconds(2.8);
+                if (Mode == Mode.Idle) Relayout();
+            }
+            else
+            {
+                alertOn = true; alertText = text; alertLog = logPath;
+                if (Mode == Mode.Idle) SetMode(Mode.Alert);
+            }
+        }
+
+        public void OnJobChanged(Job j)
+        {
+            if (j.State == JobState.Done) Flash("Done · " + j.Title, true, null);
+            else if (j.State == JobState.Failed) Flash("Failed · " + j.Title + (j.Error != null ? " (" + j.Error + ")" : ""), false, j.LogPath);
+            if (Mode == Mode.Idle || Mode == Mode.Peek) Relayout(); else Kick();
+        }
+
+        public void OnMediaChanged(MediaInfo m)
+        {
+            var old = media;
+            media = m;
+            if (m != null && m.Playing) lastPlaying = DateTime.Now;
+            bool same = old != null && m != null && old.Line == m.Line && old.Playing == m.Playing && old.Art == m.Art && old.App == m.App;
+            if (Mode == Mode.Idle) { if (!same) Relayout(); }   // compact pill shows nothing time-based
+            else if (Mode == Mode.Peek) Relayout();             // seek bar moves
+            else if (old != null || m != null) Kick();
+        }
+
+        bool ShowMediaCompact()
+        {
+            return cfg.island.media && media != null && (media.Playing || (DateTime.Now - lastPlaying).TotalSeconds < 30);
+        }
+
+        // ---- modes ---------------------------------------------------------------------------
+
+        void SetMode(Mode m)
+        {
+            if (m == Mode.Idle && alertOn) m = Mode.Alert;
+            Mode = m;
+            hoverId = null;
+            ghost = false;
+            outsideSince = DateTime.MinValue;
+            if (m == Mode.Idle || m == Mode.Alert)
+            {
+                EnsureScreen(HomeScreen(), false);
+                if (m == Mode.Idle) { acts = new List<ActionDef>(); content = null; }
+            }
+            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert;
+            if (interactive) poll.Start(); else poll.Stop();
+            SetClickThrough(m == Mode.Idle);
+            Relayout();
+        }
+
+        void Relayout()
+        {
+            Arrange();
+            UpdateAlphaTarget();
+            Kick();
+        }
+
+        void UpdateAlphaTarget()
+        {
+            bool busy = app.Jobs.AnyRunning() || FlashActive();
+            if (Mode == Mode.Idle)
+            {
+                if (fullscreen && cfg.hideInFullscreen) alphaT = 0f;
+                else if (!cfg.island.enabled && !busy) alphaT = 0f;
+                else alphaT = ghost ? (float)cfg.island.ghostOpacity : 1f;
+            }
+            else alphaT = 1f;
+        }
+
+        bool FlashActive() { return flashText != null && DateTime.Now < flashUntil; }
+
+        string ClockText() { return DateTime.Now.ToString(cfg.island.timeFormat, culture); }
+        string DateText() { return DateTime.Now.ToString(cfg.island.dateFormat, culture); }
+
+        float M(string s, Font f) { return Theme.Measure(mg, s, f); }
+
+        void Arrange()
+        {
+            hits.Clear();
+            switch (Mode)
+            {
+                case Mode.Idle: LayoutIdle(); break;
+                case Mode.Drag: tw = 268; th = 52; tr = 26; break;
+                case Mode.Clip:
+                {
+                    float w = M("Copied", T.Title) + M(content != null ? content.Snippet : "", T.Body) + 92;
+                    tw = Clamp(w, 200, 440); th = 42; tr = 21; break;
+                }
+                case Mode.Alert:
+                {
+                    float w = Math.Max(M(alertText, T.Title), M("Click for details · right-click to dismiss", T.Small)) + 76;
+                    tw = Clamp(w, 240, 520); th = 52; tr = 26; break;
+                }
+                case Mode.DragOver:
+                case Mode.ClipOpen:
+                {
+                    int cols = Math.Max(1, Math.Min(cfg.columns, Math.Max(1, acts.Count)));
+                    float gridW = cols * 128 + (cols - 1) * 8;
+                    tw = Math.Max(340, gridW + 32);
+                    float gh = LayoutTiles(68, cols);
+                    th = 68 + (acts.Count > 0 ? gh : 30) + 16;
+                    tr = 28;
+                    break;
+                }
+                case Mode.Peek: LayoutPeek(); break;
+            }
+            sw.T = tw; sh.T = th; sr.T = tr;
+        }
+
+        static float Clamp(float v, float a, float b) { return Math.Max(a, Math.Min(b, v)); }
+
+        void LayoutIdle()
+        {
+            tr = 17; th = 34;
+            var run = app.Jobs.Running();
+            if (run.Count > 0) { tw = 320; return; }
+            if (FlashActive()) { tw = Clamp(M(flashText, T.Title) + 64, 150, 460); return; }
+            if (!cfg.island.enabled) { tw = 80; th = 12; tr = 6; return; }
+            if (ShowMediaCompact()) { tw = 330; return; }
+            th = 32; tr = 16;
+            float w = M(ClockText(), T.Clock);
+            if (cfg.island.showDate) w += 10 + M(DateText(), T.Body);
+            tw = Math.Max(92, w + 44);
+        }
+
+        float LayoutTiles(float top, int cols)
+        {
+            int n = acts.Count;
+            if (n == 0) return 0;
+            float tileW = 128, tileH = 88, gap = 8;
+            float gridW = cols * tileW + (cols - 1) * gap;
+            float x0 = (tw - gridW) / 2f;
+            for (int i = 0; i < n; i++)
+            {
+                int r = i / cols, c = i % cols;
+                hits.Add(new Hit { Id = "t" + i, Tile = i, R = new RectangleF(x0 + c * (tileW + gap), top + r * (tileH + gap), tileW, tileH) });
+            }
+            int rows = (n + cols - 1) / cols;
+            return rows * tileH + (rows - 1) * gap;
+        }
+
+        void LayoutPeek()
+        {
+            tw = 440; tr = 30;
+            float y = 88;
+            if (cfg.island.media && media != null)
+            {
+                mediaY = y;
+                var card = new RectangleF(16, y, tw - 32, 150);
+                float by = y + 94;
+                hits.Add(new Hit { Id = "seek", R = new RectangleF(card.X + 6, by - 8, card.Width - 12, 18) });
+                float cx = tw / 2f, cy = y + 128;
+                hits.Add(new Hit { Id = "shuffle", R = new RectangleF(cx - 118, cy - 16, 36, 32) });
+                hits.Add(new Hit { Id = "prev", R = new RectangleF(cx - 66, cy - 16, 40, 32) });
+                hits.Add(new Hit { Id = "pp", R = new RectangleF(cx - 20, cy - 20, 40, 40) });
+                hits.Add(new Hit { Id = "next", R = new RectangleF(cx + 26, cy - 16, 40, 32) });
+                hits.Add(new Hit { Id = "repeat", R = new RectangleF(cx + 82, cy - 16, 36, 32) });
+                y += 160;
+            }
+            else mediaY = -1;
+            jobsY = y;
+            int nj = app.Jobs.Running().Count;
+            if (nj > 0) y += nj * 34 + 6;
+            clipY = y;
+            if (content == null) th = y + 40;
+            else
+            {
+                float gh = LayoutTiles(y + 66, 3);
+                th = y + 66 + gh + (acts.Count > 0 ? 16 : 0);
+            }
+        }
+
+        // ---- animation -----------------------------------------------------------------------
+
+        void Kick()
+        {
+            // never draw inline: Kick can be called from the low-level mouse hook, which must return fast
+            if (!anim.Enabled) { lastT = watch.Elapsed.TotalSeconds; anim.Start(); }
+        }
+
+        void Frame()
+        {
+            double now = watch.Elapsed.TotalSeconds;
+            float dt = (float)(now - lastT);
+            lastT = now;
+            if (dt > 0.05f) dt = 0.05f;
+            if (dt <= 0) dt = 0.001f;
+            int n = (int)Math.Ceiling(dt / 0.004f);
+            float sdt = dt / n;
+            for (int i = 0; i < n; i++) { sw.Step(sdt); sh.Step(sdt); sr.Step(sdt); }
+            float k = 1f - (float)Math.Exp(-dt * 16);
+            alpha += (alphaT - alpha) * k;
+            if (Math.Abs(alphaT - alpha) < 0.004f) alpha = alphaT;
+            if (alpha <= 0.004f && alphaT == 0f) { sw.Snap(); sh.Snap(); sr.Snap(); }
+
+            bool hlBusy = false;
+            float kh = 1f - (float)Math.Exp(-dt * 20);
+            foreach (var key in hl.Keys.ToList())
+            {
+                float t = key == hoverId ? 1f : 0f;
+                float v = hl[key] + (t - hl[key]) * kh;
+                if (Math.Abs(t - v) < 0.01f) v = t; else hlBusy = true;
+                if (v == 0f && t == 0f) hl.Remove(key); else hl[key] = v;
+            }
+            if (hoverId != null && !hl.ContainsKey(hoverId)) { hl[hoverId] = 0f; hlBusy = true; }
+
+            bool settled = sw.Settled && sh.Settled && sr.Settled;
+            if (settled) { sw.Snap(); sh.Snap(); sr.Snap(); }
+            Render();
+            if (settled && alpha == alphaT && !hlBusy) anim.Stop();
+        }
+
+        float HL_(string id) { float v; return hl.TryGetValue(id, out v) ? v : 0f; }
+
+        // ---- rendering -----------------------------------------------------------------------
+
+        void Render()
+        {
+            if (surf == null || !IsHandleCreated) return;
+            if (alpha <= 0.004f && alphaT <= 0f)
+            {
+                if (shown) { Hide(); shown = false; }
+                return;
+            }
+            RectangleF S = Shape(sw.V, sh.V);
+            var R = Rectangle.FromLTRB((int)Math.Floor(S.Left * scale) - 2, (int)Math.Floor(S.Top * scale) - 2,
+                                       (int)Math.Ceiling(S.Right * scale) + 2, (int)Math.Ceiling(S.Bottom * scale) + 2);
+            R.Intersect(new Rectangle(0, 0, surf.W, surf.H));
+            if (R.Width <= 0 || R.Height <= 0) return;
+
+            using (var g = Graphics.FromImage(surf.Bmp))
+            {
+                g.SetClip(R);
+                g.Clear(Color.Transparent);
+                g.ResetClip();
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.ScaleTransform(scale, scale);
+                DrawScene(g, S);
+            }
+            if (!shown)
+            {
+                surf.Present(Handle, winX + R.X, winY + R.Y, R, (byte)(alpha * 255));
+                Show();
+                shown = true;
+                Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            }
+            surf.Present(Handle, winX + R.X, winY + R.Y, R, (byte)Math.Max(0, Math.Min(255, alpha * 255)));
+        }
+
+        void DrawScene(Graphics g, RectangleF S)
+        {
+            float ca = Math.Max(0f, 1f - (Math.Abs(sw.V - tw) + Math.Abs(sh.V - th)) / 60f);
+            Color accent = cfg.AccentColor;
+            bool dragging = Mode == Mode.Drag || Mode == Mode.DragOver;
+            using (var path = Theme.RR(S, sr.V))
+            {
+                using (var b = new SolidBrush(Theme.Bg)) g.FillPath(b, path);
+                g.SetClip(path, CombineMode.Replace);
+                RectangleF Tg = Shape(tw, th);
+                switch (Mode)
+                {
+                    case Mode.Idle: DrawIdle(g, Tg, ca, accent); break;
+                    case Mode.Drag: DrawDragPill(g, Tg, ca, accent); break;
+                    case Mode.Clip: DrawClipPill(g, Tg, ca, accent); break;
+                    case Mode.Alert: DrawAlert(g, Tg, ca); break;
+                    case Mode.DragOver:
+                    case Mode.ClipOpen:
+                        DrawHeader(g, Tg, 16, ca, accent);
+                        DrawTiles(g, Tg, ca, accent);
+                        break;
+                    case Mode.Peek: DrawPeek(g, Tg, ca, accent); break;
+                }
+                g.ResetClip();
+                var inset = RectangleF.Inflate(S, -0.5f, -0.5f);
+                using (var ip = Theme.RR(inset, sr.V - 0.5f))
+                using (var p = new Pen(dragging ? Theme.A(accent, 0.9f) : Color.FromArgb(30, 255, 255, 255), dragging ? 1.6f : 1f))
+                    g.DrawPath(p, ip);
+            }
+        }
+
+        void Ring(Graphics g, float cx, float cy, float r, float p, Color c, float ca)
+        {
+            using (var bg = new Pen(Color.FromArgb((int)(45 * ca), 255, 255, 255), 2.6f))
+                g.DrawEllipse(bg, cx - r, cy - r, r * 2, r * 2);
+            using (var fg = new Pen(Theme.A(c, ca), 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                if (p < 0) g.DrawArc(fg, cx - r, cy - r, r * 2, r * 2, (float)(watch.Elapsed.TotalSeconds * 360 % 360), 90);
+                else if (p > 0.001f) g.DrawArc(fg, cx - r, cy - r, r * 2, r * 2, -90, 360 * Math.Min(1f, p));
+            }
+        }
+
+        void Art(Graphics g, Image img, RectangleF r, float rad, float ca, Color accent)
+        {
+            using (var p = Theme.RR(r, rad))
+            {
+                if (img == null)
+                {
+                    using (var b = new SolidBrush(Theme.A(Theme.Mix(accent, Color.Black, 0.45f), ca))) g.FillPath(b, p);
+                    Theme.GlyphAt(g, Glyphs.Get("music", null), r.Height > 40 ? T.IconBig : T.IconSmall, Theme.A(Color.White, ca * 0.9f), r.X + r.Width / 2, r.Y + r.Height / 2);
+                    return;
+                }
+                var st = g.Save();
+                g.SetClip(p, CombineMode.Intersect);
+                using (var ia = new System.Drawing.Imaging.ImageAttributes())
+                {
+                    var cm = new System.Drawing.Imaging.ColorMatrix { Matrix33 = ca };
+                    ia.SetColorMatrix(cm);
+                    g.DrawImage(img, Rectangle.Round(r), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, ia);
+                }
+                g.Restore(st);
+            }
+        }
+
+        void DrawIdle(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            var run = app.Jobs.Running();
+            float cy = Tg.Y + Tg.Height / 2;
+            if (run.Count > 0)
+            {
+                var j = run[0];
+                Ring(g, Tg.X + 20, cy, 8.5f, j.Progress, accent, ca);
+                string title = j.Title + (run.Count > 1 ? "  +" + (run.Count - 1) : "");
+                Theme.Text(g, title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - 58, Tg.Height));
+                string pct = j.Progress < 0 ? "…" : ((int)(j.Progress * 100)) + "%";
+                Theme.Text(g, pct, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.Right - 60, Tg.Y, 46, Tg.Height), StringAlignment.Far, false);
+                return;
+            }
+            if (FlashActive())
+            {
+                Theme.Circle(g, Tg.X + 20, cy, 10, Theme.A(Theme.Good, ca));
+                Theme.GlyphAt(g, Glyphs.Get("check", null), T.IconSmall, Theme.A(Color.Black, ca), Tg.X + 20, cy);
+                Theme.Text(g, flashText, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 50, Tg.Height));
+                return;
+            }
+            if (!cfg.island.enabled) return;
+            if (ShowMediaCompact())
+            {
+                Art(g, media.Art, new RectangleF(Tg.X + 6, Tg.Y + 5, 24, 24), 7, ca, accent);
+                Color tc = media.Playing ? Theme.Fg : Theme.Sub;
+                Theme.Text(g, media.Line, T.BodyBold, Theme.A(tc, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - 92, Tg.Height));
+                if (media.Playing) Bars(g, Tg.Right - 82, cy, accent, ca);
+                else Theme.GlyphAt(g, "", T.IconSmall, Theme.A(Theme.Sub, ca), Tg.Right - 74, cy);
+                Theme.Text(g, ClockText(), T.Clock, Theme.A(Theme.Fg, ca), new RectangleF(Tg.Right - 60, Tg.Y, 48, Tg.Height), StringAlignment.Far, false);
+                return;
+            }
+            string t = ClockText();
+            if (cfg.island.showDate)
+            {
+                string d = DateText();
+                float wt = M(t, T.Clock), wd = M(d, T.Body), total = wt + 10 + wd;
+                float x = Tg.X + (Tg.Width - total) / 2;
+                Theme.Text(g, t, T.Clock, Theme.A(Theme.Fg, ca), new RectangleF(x, Tg.Y, wt + 4, Tg.Height));
+                Theme.Text(g, d, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(x + wt + 10, Tg.Y, wd + 4, Tg.Height));
+            }
+            else Theme.Text(g, t, T.Clock, Theme.A(Theme.Fg, ca), Tg, StringAlignment.Center, false);
+        }
+
+        /// <summary>Static "now playing" bars (no continuous animation, to stay idle on the CPU).</summary>
+        void Bars(Graphics g, float x, float cy, Color c, float ca)
+        {
+            float[] h = { 6, 11, 8, 13 };
+            using (var b = new SolidBrush(Theme.A(c, ca)))
+                for (int i = 0; i < h.Length; i++)
+                    using (var p = Theme.RR(new RectangleF(x + i * 4f, cy - h[i] / 2, 2.4f, h[i]), 1.2f)) g.FillPath(b, p);
+        }
+
+        void DrawDragPill(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            float cy = Tg.Y + Tg.Height / 2;
+            Theme.Circle(g, Tg.X + 26, cy, 17, Theme.A(accent, ca));
+            Theme.GlyphAt(g, Glyphs.Get("drop", null), T.Icon, Theme.A(Color.White, ca), Tg.X + 26, cy);
+            Theme.Text(g, "Drop here", T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 52, Tg.Y + 8, Tg.Width - 64, 19));
+            Theme.Text(g, "Hover to see actions", T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 52, Tg.Y + 26, Tg.Width - 64, 17));
+        }
+
+        void DrawClipPill(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            float cy = Tg.Y + Tg.Height / 2;
+            Theme.Circle(g, Tg.X + 22, cy, 13, Theme.A(accent, ca));
+            Theme.GlyphAt(g, content != null ? content.Glyph : Glyphs.Get("paste", null), T.IconSmall, Theme.A(Color.White, ca), Tg.X + 22, cy);
+            float w1 = M("Copied", T.Title);
+            Theme.Text(g, "Copied", T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 44, Tg.Y, w1 + 4, Tg.Height));
+            Theme.Text(g, content != null ? content.Snippet : "", T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 50 + w1, Tg.Y, Tg.Width - 50 - w1 - 30, Tg.Height));
+            Theme.GlyphAt(g, Glyphs.Get("chevron", null), T.IconSmall, Theme.A(Theme.Faint, ca), Tg.Right - 18, cy);
+        }
+
+        void DrawAlert(Graphics g, RectangleF Tg, float ca)
+        {
+            float cy = Tg.Y + Tg.Height / 2;
+            Theme.Circle(g, Tg.X + 26, cy, 13, Theme.A(Theme.Bad, ca));
+            Theme.GlyphAt(g, Glyphs.Get("close", null), T.IconSmall, Theme.A(Color.White, ca), Tg.X + 26, cy);
+            Theme.Text(g, alertText, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 50, Tg.Y + 8, Tg.Width - 62, 19));
+            Theme.Text(g, alertLog != null ? "Click to open the log · right-click to dismiss" : "Click to dismiss", T.Small, Theme.A(Theme.Sub, ca),
+                new RectangleF(Tg.X + 50, Tg.Y + 27, Tg.Width - 62, 17));
+        }
+
+        void DrawHeader(Graphics g, RectangleF Tg, float y, float ca, Color accent)
+        {
+            float cx = Tg.X + 36, cy = Tg.Y + y + 18;
+            if (content != null && content.Kind == Kind.Image && content.Img != null)
+                Art(g, content.Img, new RectangleF(cx - 19, cy - 19, 38, 38), 10, ca, accent);
+            else
+            {
+                Theme.Circle(g, cx, cy, 19, Theme.A(Theme.Mix(accent, Color.Black, 0.35f), ca));
+                Theme.GlyphAt(g, content != null ? content.Glyph : Glyphs.Get("paste", null), T.Icon, Theme.A(Color.White, ca), cx, cy);
+            }
+            string title = content != null ? content.Title : "";
+            string sub = content != null ? content.Subtitle : "";
+            if (Mode == Mode.DragOver) title = acts.Count > 0 ? "Drop on an action" : title;
+            else if (Mode == Mode.ClipOpen) title = "Clipboard · " + title;
+            if (Mode == Mode.DragOver && content != null) sub = content.Title + " · " + content.Subtitle;
+            Theme.Text(g, title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 64, Tg.Y + y, Tg.Width - 80, 20));
+            Theme.Text(g, sub, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 64, Tg.Y + y + 19, Tg.Width - 80, 18));
+            if (acts.Count == 0)
+                Theme.Text(g, "No actions match this content", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 16, Tg.Y + y + 50, Tg.Width - 32, 24), StringAlignment.Center, false);
+        }
+
+        void DrawTiles(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            foreach (var h in hits)
+            {
+                if (h.Tile < 0 || h.Tile >= acts.Count) continue;
+                var a = acts[h.Tile];
+                float hi = HL_(h.Id);
+                var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
+                Color ac = Config.ParseColor(a.color, accent);
+                var st = g.Save();
+                float s = 1f + 0.035f * hi;
+                g.TranslateTransform(r.X + r.Width / 2, r.Y + r.Height / 2);
+                g.ScaleTransform(s, s);
+                g.TranslateTransform(-(r.X + r.Width / 2), -(r.Y + r.Height / 2));
+                Theme.Fill(g, r, 18, Theme.A(Theme.Mix(Color.FromArgb(22, 255, 255, 255), Color.FromArgb(70, ac.R, ac.G, ac.B), hi), ca));
+                if (hi > 0.01f)
+                    using (var p = Theme.RR(RectangleF.Inflate(r, -0.6f, -0.6f), 17.4f))
+                    using (var pen = new Pen(Theme.A(ac, ca * hi), 1.3f)) g.DrawPath(pen, p);
+                Theme.Circle(g, r.X + 28, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
+                Theme.GlyphAt(g, Glyphs.Get(a.icon, null), T.Icon, Theme.A(Color.White, ca), r.X + 28, r.Y + 28);
+                Theme.Text(g, a.name ?? a.type, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 12, r.Y + 50, r.Width - 20, 18));
+                Theme.Text(g, Hint(a), T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 12, r.Y + 67, r.Width - 20, 16));
+                g.Restore(st);
+            }
+        }
+
+        static string Hint(ActionDef a)
+        {
+            if (!string.IsNullOrEmpty(a.hint)) return a.hint;
+            string type = (a.type ?? "").ToLowerInvariant();
+            if ((type == "copy" || type == "move" || type == "savetext" || type == "saveimage") && !string.IsNullOrEmpty(a.dest))
+            {
+                string d = Environment.ExpandEnvironmentVariables(a.dest).TrimEnd('\\');
+                int i = d.LastIndexOf('\\');
+                string leaf = i >= 0 ? d.Substring(i + 1) : d;
+                if (leaf.StartsWith("{") && i > 0) { string p = d.Substring(0, i); int j = p.LastIndexOf('\\'); leaf = j >= 0 ? p.Substring(j + 1) : p; }
+                return "→ " + leaf.Trim('{', '}');
+            }
+            if (type == "run") return Path.GetFileNameWithoutExtension((a.exe ?? "").Trim('{', '}'));
+            if (type == "copypath") return "to clipboard";
+            if (type == "openurl") return "in browser";
+            return type;
+        }
+
+        void DrawPeek(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            // clock + date
+            Theme.Text(g, ClockText(), T.Big, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 22, Tg.Y + 12, 200, 46));
+            Theme.Text(g, DateText(), T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 24, Tg.Y + 58, 200, 18));
+
+            // info chips (2x2)
+            var chips = Chips();
+            float cw = 92, chh = 30, gap = 6;
+            float x0 = Tg.Right - 18 - (2 * cw + gap);
+            for (int i = 0; i < chips.Count && i < 4; i++)
+            {
+                var c = chips[i];
+                var r = new RectangleF(x0 + (i % 2) * (cw + gap), Tg.Y + 16 + (i / 2) * (chh + gap), cw, chh);
+                Theme.Fill(g, r, 10, Theme.A(Color.FromArgb(18, 255, 255, 255), ca));
+                Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 8, r.Y + 3, 40, 15));
+                Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 30, r.Y + 2, r.Width - 38, 17), StringAlignment.Far, false);
+                if (c.Item3 >= 0)
+                {
+                    var bar = new RectangleF(r.X + 8, r.Y + 21, r.Width - 16, 3);
+                    Theme.Fill(g, bar, 1.5f, Theme.A(Color.FromArgb(40, 255, 255, 255), ca));
+                    Theme.Fill(g, new RectangleF(bar.X, bar.Y, Math.Max(3, bar.Width * Math.Min(1, c.Item3)), 3), 1.5f, Theme.A(c.Item4, ca));
+                }
+            }
+
+            if (mediaY >= 0 && media != null) DrawMediaCard(g, Tg, ca, accent);
+
+            // jobs
+            var run = app.Jobs.Running();
+            float y = Tg.Y + jobsY;
+            foreach (var j in run)
+            {
+                var r = new RectangleF(Tg.X + 16, y, Tg.Width - 32, 28);
+                Theme.Text(g, j.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 4, r.Y, r.Width - 60, 18));
+                Theme.Text(g, j.Progress < 0 ? "working…" : ((int)(j.Progress * 100)) + "%", T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.Right - 70, r.Y, 66, 18), StringAlignment.Far, false);
+                var bar = new RectangleF(r.X + 4, r.Y + 21, r.Width - 8, 3);
+                Theme.Fill(g, bar, 1.5f, Theme.A(Color.FromArgb(40, 255, 255, 255), ca));
+                if (j.Progress > 0) Theme.Fill(g, new RectangleF(bar.X, bar.Y, Math.Max(3, bar.Width * j.Progress), 3), 1.5f, Theme.A(accent, ca));
+                y += 34;
+            }
+
+            // clipboard
+            float cyy = Tg.Y + clipY;
+            Theme.Text(g, "CLIPBOARD", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, cyy, 200, 14));
+            if (content == null)
+            {
+                Theme.Text(g, "Nothing usable on the clipboard", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, cyy + 16, Tg.Width - 44, 18));
+                return;
+            }
+            float icx = Tg.X + 38, icy = cyy + 38;
+            if (content.Kind == Kind.Image && content.Img != null) Art(g, content.Img, new RectangleF(icx - 16, icy - 16, 32, 32), 8, ca, accent);
+            else
+            {
+                Theme.Circle(g, icx, icy, 16, Theme.A(Theme.Mix(accent, Color.Black, 0.35f), ca));
+                Theme.GlyphAt(g, content.Glyph, T.IconSmall, Theme.A(Color.White, ca), icx, icy);
+            }
+            Theme.Text(g, content.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 62, cyy + 20, Tg.Width - 84, 18));
+            Theme.Text(g, content.Subtitle, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 62, cyy + 38, Tg.Width - 84, 16));
+            if (acts.Count > 0) DrawTiles(g, Tg, ca, accent);
+        }
+
+        List<Tuple<string, string, float, Color>> Chips()
+        {
+            var l = new List<Tuple<string, string, float, Color>>();
+            foreach (var k in cfg.island.info)
+            {
+                switch ((k ?? "").ToLowerInvariant())
+                {
+                    case "cpu":
+                        l.Add(Tuple.Create("CPU", stats.Cpu < 0 ? "–" : stats.Cpu.ToString("0") + "%", stats.Cpu < 0 ? 0 : stats.Cpu / 100f, cfg.AccentColor)); break;
+                    case "ram":
+                        l.Add(Tuple.Create("RAM", stats.Ram < 0 ? "–" : stats.Ram.ToString("0") + "%", Math.Max(0, stats.Ram) / 100f, Color.FromArgb(191, 90, 242))); break;
+                    case "disk":
+                        l.Add(Tuple.Create(stats.DiskName, stats.DiskFreeGB < 0 ? "–" : stats.DiskFreeGB.ToString("0") + " GB", Math.Max(0, stats.DiskUsed) / 100f,
+                            stats.DiskUsed > 90 ? Theme.Bad : Color.FromArgb(100, 210, 255))); break;
+                    case "battery":
+                        if (stats.Battery >= 0)
+                            l.Add(Tuple.Create(stats.Charging ? "BAT ⚡" : "BAT", stats.Battery + "%", stats.Battery / 100f,
+                                stats.Battery <= 20 ? Theme.Bad : stats.Battery <= 40 ? Theme.Warn : Theme.Good));
+                        break;
+                    case "uptime":
+                    {
+                        var up = TimeSpan.FromMilliseconds(stats.UptimeMs);
+                        l.Add(Tuple.Create("UP", up.TotalDays >= 1 ? (int)up.TotalDays + "d " + up.Hours + "h" : up.Hours + "h " + up.Minutes + "m", -1f, Color.Empty));
+                        break;
+                    }
+                }
+            }
+            return l;
+        }
+
+        void DrawMediaCard(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            var m = media;
+            var card = new RectangleF(Tg.X + 16, Tg.Y + mediaY, Tg.Width - 32, 150);
+            Theme.Fill(g, card, 20, Theme.A(Color.FromArgb(16, 255, 255, 255), ca));
+            Art(g, m.Art, new RectangleF(card.X + 12, card.Y + 12, 68, 68), 12, ca, accent);
+            float tx = card.X + 94, tW = card.Width - 106;
+            Theme.Text(g, m.Title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(tx, card.Y + 14, tW, 20));
+            Theme.Text(g, string.IsNullOrEmpty(m.Album) || m.Album == m.Title ? m.Artist : m.Artist + " — " + m.Album, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(tx, card.Y + 36, tW, 18));
+            string origin = m.App + (m.SessionCount > 1 ? "  ·  " + m.SessionCount + " playing" : "");
+            Theme.Text(g, Glyphs.Get("audio", null), T.IconSmall, Theme.A(accent, ca), new RectangleF(tx, card.Y + 58, 16, 18));
+            Theme.Text(g, origin, T.Small, Theme.A(Theme.Faint, ca), new RectangleF(tx + 20, card.Y + 58, tW - 20, 18));
+
+            // seek bar
+            float bx = card.X + 14, bw = card.Width - 28, by = card.Y + 94;
+            float hs = HL_("seek");
+            float bh = 4 + 2 * hs;
+            Theme.Fill(g, new RectangleF(bx, by - bh / 2, bw, bh), bh / 2, Theme.A(Color.FromArgb(45, 255, 255, 255), ca));
+            if (m.End > TimeSpan.Zero)
+            {
+                float f = (float)Math.Min(1, m.LivePos.TotalSeconds / m.End.TotalSeconds);
+                Theme.Fill(g, new RectangleF(bx, by - bh / 2, Math.Max(bh, bw * f), bh), bh / 2, Theme.A(m.CanSeek ? Color.White : Theme.Sub, ca));
+                if (hs > 0.05f && m.CanSeek) Theme.Circle(g, bx + bw * f, by, 6 * hs, Theme.A(Color.White, ca));
+                Theme.Text(g, Fmt(m.LivePos), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(bx, by + 5, 80, 15));
+                Theme.Text(g, "-" + Fmt(m.End - m.LivePos), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(bx + bw - 80, by + 5, 80, 15), StringAlignment.Far, false);
+            }
+
+            Btn(g, Tg, "shuffle", "", m.CanShuffle, m.Shuffle, T.IconSmall, ca, accent);
+            Btn(g, Tg, "prev", "", m.CanPrev, false, T.Icon, ca, accent);
+            Btn(g, Tg, "pp", m.Playing ? "" : "", m.CanPlayPause, false, T.IconBig, ca, accent);
+            Btn(g, Tg, "next", "", m.CanNext, false, T.Icon, ca, accent);
+            Btn(g, Tg, "repeat", m.Repeat == 1 ? "" : "", m.CanRepeat, m.Repeat > 0, T.IconSmall, ca, accent);
+        }
+
+        static string Fmt(TimeSpan t)
+        {
+            if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+            return t.TotalHours >= 1 ? ((int)t.TotalHours) + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00")
+                                     : ((int)t.TotalMinutes) + ":" + t.Seconds.ToString("00");
+        }
+
+        void Btn(Graphics g, RectangleF Tg, string id, string glyph, bool enabled, bool active, Font f, float ca, Color accent)
+        {
+            var h = hits.FirstOrDefault(x => x.Id == id);
+            if (h == null) return;
+            var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
+            float hi = enabled ? HL_(id) : 0f;
+            float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+            if (id == "pp") Theme.Circle(g, cx, cy, 19, Theme.A(Color.FromArgb((int)(235 + 20 * hi), 255, 255, 255), ca * (enabled ? 1f : 0.4f)));
+            else if (hi > 0.01f) Theme.Circle(g, cx, cy, 16, Theme.A(Color.FromArgb(30, 255, 255, 255), ca * hi));
+            Color c = id == "pp" ? Color.Black : active ? accent : enabled ? Theme.Fg : Color.FromArgb(70, 255, 255, 255);
+            Theme.GlyphAt(g, glyph, f, Theme.A(c, ca), cx, cy);
+            if (active && id != "pp") Theme.Circle(g, cx, cy + 13, 1.6f, Theme.A(accent, ca));
+        }
+
+        // ---- input ---------------------------------------------------------------------------
+
+        Hit HitAt(PointF lp)
+        {
+            RectangleF Tg = Shape(tw, th);
+            for (int i = hits.Count - 1; i >= 0; i--)
+            {
+                var h = hits[i];
+                if (new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height).Contains(lp)) return h;
+            }
+            return null;
+        }
+
+        void UpdateHover(Point screen)
+        {
+            var h = HitAt(ToLogical(screen));
+            string id = h == null ? null : h.Id;
+            if (id != hoverId) { hoverId = id; Kick(); }
+        }
+
+        void OnPoll()
+        {
+            Point p = Cursor.Position;
+            RectangleF r = ShapeScreen(true);
+            r.Inflate(6 * scale, 6 * scale);
+            bool inside = r.Contains(p);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen) UpdateHover(p);
+            switch (Mode)
+            {
+                case Mode.Clip:
+                    if (inside) SetMode(Mode.ClipOpen);
+                    else if (DateTime.Now > clipUntil) SetMode(Mode.Idle);
+                    break;
+                case Mode.ClipOpen:
+                case Mode.Peek:
+                    if (inside) { outsideSince = DateTime.MinValue; graceUntil = DateTime.MinValue; }
+                    else if (DateTime.Now < graceUntil) { }
+                    else if (outsideSince == DateTime.MinValue) outsideSince = DateTime.Now;
+                    else if ((DateTime.Now - outsideSince).TotalMilliseconds > 450) SetMode(Mode.Idle);
+                    break;
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen) UpdateHover(Cursor.Position);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            Point sp = Cursor.Position;
+            if (e.Button == MouseButtons.Right)
+            {
+                if (Mode == Mode.Alert) alertOn = false;
+                SetMode(Mode.Idle);
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
+            switch (Mode)
+            {
+                case Mode.Alert:
+                    alertOn = false;
+                    if (alertLog != null && File.Exists(alertLog)) try { Process.Start("notepad.exe", "\"" + alertLog + "\""); } catch { }
+                    SetMode(Mode.Idle);
+                    return;
+                case Mode.Clip:
+                    SetMode(Mode.ClipOpen);
+                    return;
+                case Mode.Peek:
+                case Mode.ClipOpen:
+                {
+                    var h = HitAt(ToLogical(sp));
+                    if (h == null) return;
+                    if (h.Tile >= 0 && h.Tile < acts.Count && content != null)
+                    {
+                        var a = acts[h.Tile]; var c = content;
+                        SetMode(Mode.Idle);
+                        app.Jobs.Run(a, c);
+                        return;
+                    }
+                    MediaClick(h, sp);
+                    return;
+                }
+            }
+        }
+
+        void MediaClick(Hit h, Point sp)
+        {
+            var m = media;
+            var mw = app.Media;
+            if (m == null || mw == null) return;
+            switch (h.Id)
+            {
+                case "pp": if (m.CanPlayPause) { mw.PlayPause(); m.Pos = m.LivePos; m.PosAt = DateTime.Now; m.Playing = !m.Playing; } break;
+                case "next": if (m.CanNext) mw.Next(); break;
+                case "prev": if (m.CanPrev) mw.Previous(); break;
+                case "shuffle": if (m.CanShuffle) { m.Shuffle = !m.Shuffle; mw.SetShuffle(m.Shuffle); } break;
+                case "repeat": if (m.CanRepeat) { m.Repeat = m.Repeat <= 0 ? 2 : m.Repeat == 2 ? 1 : 0; mw.SetRepeat(m.Repeat); } break;
+                case "seek":
+                    if (m.CanSeek && m.End > TimeSpan.Zero)
+                    {
+                        RectangleF Tg = Shape(tw, th);
+                        float bx = Tg.X + 16 + 14, bw = Tg.Width - 32 - 28;
+                        float f = Clamp((ToLogical(sp).X - bx) / bw, 0, 1);
+                        var to = TimeSpan.FromTicks((long)(m.End.Ticks * f));
+                        mw.Seek(to);
+                        m.Pos = to; m.PosAt = DateTime.Now;
+                    }
+                    break;
+            }
+            Kick();
+        }
+
+        // ---- OLE drop target -----------------------------------------------------------------
+
+        protected override void OnDragEnter(DragEventArgs e)
+        {
+            base.OnDragEnter(e);
+            endDragT.Stop();
+            if (Mode != Mode.Drag && Mode != Mode.DragOver) EnsureScreen(Screen.FromPoint(new Point(e.X, e.Y)), false);
+            content = Content.FromData(e.Data);
+            acts = app.ActionsFor(content, "drag");
+            SetMode(Mode.DragOver);
+            UpdateDrag(e);
+        }
+
+        protected override void OnDragOver(DragEventArgs e)
+        {
+            base.OnDragOver(e);
+            UpdateDrag(e);
+        }
+
+        protected override void OnDragLeave(EventArgs e)
+        {
+            base.OnDragLeave(e);
+            if (Mode == Mode.DragOver) SetMode(Mode.Drag);
+        }
+
+        void UpdateDrag(DragEventArgs e)
+        {
+            var h = HitAt(ToLogical(new Point(e.X, e.Y)));
+            string id = h != null && h.Tile >= 0 ? h.Id : null;
+            if (id != hoverId) { hoverId = id; Kick(); }
+            // Never report Move: Explorer would delete the originals itself. We do moves via robocopy.
+            if (id == null) e.Effect = DragDropEffects.None;
+            else if ((e.AllowedEffect & DragDropEffects.Copy) != 0) e.Effect = DragDropEffects.Copy;
+            else if ((e.AllowedEffect & DragDropEffects.Link) != 0) e.Effect = DragDropEffects.Link;
+            else e.Effect = DragDropEffects.None;
+        }
+
+        protected override void OnDragDrop(DragEventArgs e)
+        {
+            base.OnDragDrop(e);
+            var h = HitAt(ToLogical(new Point(e.X, e.Y)));
+            var c = content;
+            if (h != null && h.Tile >= 0 && h.Tile < acts.Count && c != null)
+            {
+                var a = acts[h.Tile];
+                c.Snapshot(e.Data);
+                BeginInvoke((MethodInvoker)delegate { app.Jobs.Run(a, c); });
+            }
+            SetMode(Mode.Idle);
+        }
+
+        // ---- periodic ------------------------------------------------------------------------
+
+        void OnTick()
+        {
+            tickCount++;
+            stats.Sample(tickCount % 15 == 0);
+            if (cfg.hideInFullscreen)
+            {
+                bool fs = false;
+                try { fs = Native.ForegroundFullscreen(); } catch { }
+                if (fs != fullscreen) { fullscreen = fs; UpdateAlphaTarget(); Kick(); }
+            }
+            string c = ClockText();
+            bool relayout = false;
+            if (c != lastClock) { lastClock = c; relayout = true; }
+            if (flashText != null && DateTime.Now > flashUntil) { flashText = null; relayout = true; }
+            double sincePlay = (DateTime.Now - lastPlaying).TotalSeconds;
+            if (media != null && !media.Playing && sincePlay > 30 && sincePlay < 32) relayout = true;   // paused long enough: back to the clock
+            if (relayout && Mode == Mode.Idle) Relayout();
+            else if (Mode == Mode.Peek || relayout) Kick();
+            if (shown && tickCount % 5 == 0)
+                Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                anim.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
+                if (surf != null) surf.Dispose();
+                T.Dispose(); mg.Dispose(); mBmp.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+}
