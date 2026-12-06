@@ -66,6 +66,7 @@ namespace DropDeck
         string page;
         int segN;
         int selAction;
+        bool stacked;   // narrow editor column: labels above their fields
 
         public SettingsWindow(string path)
         {
@@ -497,6 +498,7 @@ namespace DropDeck
         void BuildEditor(StackPanel host, ActionDef a, Action refresh)
         {
             loading = true;
+            stacked = true;
             var c = Card(host);
             Row(c, "Name", null, Field(a.name, 240, v => { a.name = v; refresh(); }));
             var iconRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -545,6 +547,7 @@ namespace DropDeck
             colRow.Children.Add(sw);
             colRow.Children.Add(Field(a.color, 110, v => { a.color = string.IsNullOrWhiteSpace(v) ? null : v.Trim(); paint(); refresh(); }));
             Row(c, "Colour", "#RRGGBB (empty = accent colour)", colRow);
+            stacked = false;
             loading = false;
         }
 
@@ -655,6 +658,14 @@ namespace DropDeck
 
         void Row(StackPanel card, string label, string hint, UIElement control)
         {
+            var fe0 = control as FrameworkElement;
+            if (stacked && fe0 != null && !(control is CheckBox))
+            {
+                if (!(fe0 is Border) && !(fe0 is StackPanel)) { fe0.Width = double.NaN; fe0.HorizontalAlignment = HorizontalAlignment.Stretch; }
+                else fe0.HorizontalAlignment = HorizontalAlignment.Left;
+                WideRow(card, label, hint, fe0);
+                return;
+            }
             var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             left.Children.Add(new TextBlock { Text = label, FontSize = 13.5, TextWrapping = TextWrapping.Wrap });
             if (hint != null) left.Children.Add(new TextBlock { Text = hint, FontSize = 11.5, Foreground = Br("#8E8E93"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });

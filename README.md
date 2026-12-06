@@ -24,7 +24,17 @@ You also need **7-Zip** (at the default install location), **ffmpeg** (`winget i
 
 ## Settings
 
-Tray menu → **Edit settings…** opens `%APPDATA%\DropDeck\config.json`. Changes apply as soon as you save. Logs go to `%LOCALAPPDATA%\DropDeck\logs`.
+Tray menu → **Settings…** opens the settings window. Changes apply instantly, with no Save button. It covers:
+
+* size, font, accent colour, position, screen and behaviour
+* the island, media and clipboard
+* **Folders:** every copy/move/backup/download destination, with a folder picker, plus buttons to add new copy, move or 7-Zip backup targets
+* a full **Actions** editor
+* **Tools:** the paths to 7-Zip, ffmpeg and yt-dlp
+
+The settings window runs as its own small process, so the island stays light. Everything is stored in `%APPDATA%\DropDeck\config.json` (**Edit settings file…** opens it directly). Logs go to `%LOCALAPPDATA%\DropDeck\logs`.
+
+**Font:** the default is `SF Pro`, Apple's system font (aka Blink / BlinkMacSystemFont), when it's installed. It picks SF Pro Text for small text and SF Pro Display for large text, with real weights. It falls back to Segoe UI if SF Pro isn't installed. The island draws text with GDI because GDI+ can't render OpenType-CFF fonts like SF Pro.
 
 | Key | Meaning |
 |---|---|

@@ -263,7 +263,7 @@ namespace DropDeck
                 {
                     case Kind.Files: return Paths.Count == 1 ? NameOf(Paths[0]) : Paths.Count + " items";
                     case Kind.Image: return Img != null ? "image " + Img.Width + "×" + Img.Height : "image";
-                    case Kind.Text: return Site != null ? Site + " link · download?" : "“" + OneLine(Text, 48) + "”";
+                    case Kind.Text: return Site != null ? Site + " link" : "“" + OneLine(Text, 48) + "”";
                 }
                 return "";
             }

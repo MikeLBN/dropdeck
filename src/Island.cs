@@ -631,7 +631,7 @@ namespace DropDeck
                 Art(g, media.Art, new RectangleF(Tg.X + 6, Tg.Y + 5, 24, 24), 7, ca, accent);
                 Color tc = media.Playing ? Theme.Fg : Theme.Sub;
                 string remain = media.End > TimeSpan.Zero ? "-" + Fmt(media.End - media.LivePos) : "";
-                float rw = remain.Length > 0 ? M(remain, T.Medium) + 12 : 0;
+                float rw = remain.Length > 0 ? M(remain, T.Medium) + 22 : 0;
                 float cw = M(ClockText(), T.Clock) + 14;
                 Theme.Text(g, media.Line, T.BodyBold, Theme.A(tc, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - cw - rw - 6, Tg.Height));
                 if (remain.Length > 0)
@@ -749,7 +749,9 @@ namespace DropDeck
                 int i = d.LastIndexOf('\\');
                 string leaf = i >= 0 ? d.Substring(i + 1) : d;
                 if (leaf.StartsWith("{") && i > 0) { string p = d.Substring(0, i); int j = p.LastIndexOf('\\'); leaf = j >= 0 ? p.Substring(j + 1) : p; }
-                return "→ " + leaf.Trim('{', '}');
+                leaf = leaf.Trim('{', '}');
+                if (leaf.Length > 0) leaf = char.ToUpper(leaf[0]) + leaf.Substring(1);
+                return "→ " + leaf;
             }
             if (type == "run") return Path.GetFileNameWithoutExtension((a.exe ?? "").Trim('{', '}'));
             if (type == "copypath") return "to clipboard";
