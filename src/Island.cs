@@ -545,7 +545,7 @@ namespace DropDeck
             int nj = app.Jobs.Running().Count;
             if (nj > 0) y += nj * 34 + 6;
             clipY = y;
-            if (content == null) th = y + 40;
+            if (content == null) th = y + 8;   // no clipboard section at all when empty or dismissed
             else
             {
                 hits.Add(new Hit { Id = "clipdismiss", R = new RectangleF(tw - 52, y + 23, 30, 30) });
@@ -955,13 +955,9 @@ namespace DropDeck
             }
 
             // clipboard
+            if (content == null) return;
             float cyy = Tg.Y + clipY;
             Theme.Text(g, "CLIPBOARD", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, cyy, 200, 14));
-            if (content == null)
-            {
-                Theme.Text(g, clipHidden ? "Dismissed: copy something new to see it here" : "Nothing usable on the clipboard", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, cyy + 16, Tg.Width - 44, 18));
-                return;
-            }
             float icx = Tg.X + 38, icy = cyy + 38;
             if (content.Kind == Kind.Image && content.Img != null) Art(g, content.Img, new RectangleF(icx - 16, icy - 16, 32, 32), 8, ca, accent);
             else

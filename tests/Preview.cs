@@ -39,6 +39,7 @@ namespace DropDeck
             Save(island.Snapshot(Mode.Idle, null, null, 2f), outDir, "1-idle-clock");
             Save(island.Snapshot(Mode.Idle, null, media, 2f), outDir, "2-idle-media");
             Save(island.Snapshot(Mode.Peek, Content.FromText("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), media, 2f), outDir, "3-peek");
+            Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3b-peek-no-clipboard");
             Save(island.Snapshot(Mode.Drag, null, null, 2f), outDir, "4-drag");
             Save(island.Snapshot(Mode.DragOver, Content.FromPaths(files), null, 2f), outDir, "5-dragover");
             Save(island.Snapshot(Mode.Clip, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f), outDir, "6-clip");
