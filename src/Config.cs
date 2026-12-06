@@ -60,7 +60,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 4;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 5;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -147,9 +147,10 @@ namespace DropDeck
             {
                 var d = def.actions[i];
                 if (d.since <= version) continue;
-                bool present = actions.Any(a => string.Equals(a.name, d.name, StringComparison.OrdinalIgnoreCase)
-                                             || (string.Equals(a.exe, d.exe, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(d.exe)
-                                                 && string.Equals(a.args, d.args, StringComparison.Ordinal)));
+                // same exe + same args = already there (two defaults may share a name, e.g. "Play in MPC-HC" for files and for links)
+                bool present = actions.Any(a => !string.IsNullOrEmpty(d.exe)
+                                                ? string.Equals(a.exe, d.exe, StringComparison.OrdinalIgnoreCase) && string.Equals(a.args, d.args, StringComparison.Ordinal)
+                                                : string.Equals(a.name, d.name, StringComparison.OrdinalIgnoreCase));
                 if (present) continue;
                 d.since = 0;
                 actions.Insert(Math.Min(i, actions.Count), d);
@@ -206,7 +207,7 @@ namespace DropDeck
             Add(root, "maxWidth", c.maxWidth);
             Add(root, "robocopyFlags", c.robocopyFlags);
             var tools = new List<KeyValuePair<string, object>>();
-            var known = new[] { "7z", "ffmpeg", "yt-dlp", "aria2c" };
+            var known = new[] { "7z", "ffmpeg", "yt-dlp", "aria2c", "mpc-hc" };
             foreach (var k in known) { string v; c.tools.TryGetValue(k, out v); Add(tools, k, v ?? ""); }
             foreach (var kv in c.tools) if (!known.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)) Add(tools, kv.Key, kv.Value ?? "");
             Add(root, "tools", tools);

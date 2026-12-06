@@ -11,7 +11,7 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 | You copy something | A short "Copied …" pill for a few seconds. Hover it to see the same actions for the clipboard content. |
 | You copy any other link or a magnet | Hover it for **Download** (aria2: many connections, resumes, torrents/magnets too). Video links yt-dlp recognises get the yt-dlp tiles instead. |
 | A download, conversion or archive finishes | A card names the file it produced, with **Open** and **Folder** buttons. |
-| You copy a video link | "YouTube link · download?" Hover it for **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. |
+| You copy a video link | Hover it for **Play in MPC-HC** (streams it) or download it: **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. Dragged or copied video/audio files also get **Play in MPC-HC**. |
 | A job runs | Progress ring and %, then ✓ Done, or a red alert you click to open the log |
 
 The app is written in C# for .NET Framework 4.8, which comes with Windows 10/11. It's a single exe with no runtime to install and no Node or Electron. Drawing uses one layered window with GDI+, and it only redraws while something changes (about 0% CPU at idle). Clicking a tile runs robocopy, 7-Zip or ffmpeg in the background with no console window.

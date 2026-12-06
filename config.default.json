@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -15,7 +15,8 @@
     "7z": "",
     "ffmpeg": "",
     "yt-dlp": "",
-    "aria2c": ""
+    "aria2c": "",
+    "mpc-hc": ""
   },
 
   "ytdlp": {
@@ -45,6 +46,17 @@
   },
 
   "actions": [
+    {
+      "name": "Play in MPC-HC",
+      "icon": "play",
+      "type": "launch",
+      "exe": "mpc-hc",
+      "match": ["video", "audio"],
+      "args": "{files}",
+      "hint": "MPC-HC",
+      "color": "#30D158",
+      "since": 5
+    },
     {
       "name": "Movies",
       "icon": "movie",
@@ -152,6 +164,17 @@
       "perFile": true,
       "args": "-hide_banner -nostdin -y -i {file} -vn -c:a libmp3lame -q:a 2 {out:.mp3}",
       "color": "#64D2FF"
+    },
+    {
+      "name": "Play in MPC-HC",
+      "icon": "play",
+      "type": "launch",
+      "exe": "mpc-hc",
+      "match": ["ytdlp"],
+      "args": "{url}",
+      "hint": "stream · MPC-HC",
+      "color": "#30D158",
+      "since": 5
     },
     {
       "name": "Best quality",

@@ -8,7 +8,7 @@ static class TestMain {
   public static int Main(string[] argv) {
     if (argv.Length > 1 && argv[0] == "--preview") return Preview.Run(argv[1], argv.Length > 2 ? argv[2] : null);
     var cfg = Config.Parse(Config.DefaultJson());
-    Check(cfg.actions.Count == 19, "actions parsed: " + cfg.actions.Count);
+    Check(cfg.actions.Count == 21, "actions parsed: " + cfg.actions.Count);
     Check(cfg.actions[0].dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions[0].dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
@@ -53,7 +53,9 @@ static class TestMain {
     Check(shop.IsUrl && shop.Site == null && !shop.Matches(new List<string>{"ytdlp"}), "shop link not offered");
     var ytActs = cfg.actions.Where(a => yt.Matches(a.match)).Select(a => a.name).ToList();
     Console.WriteLine("  tiles for yt link: " + string.Join(", ", ytActs));
-    Check(ytActs.Take(3).SequenceEqual(new[]{"Best quality","720p","Audio only"}), "yt tiles first");
+    Check(ytActs.Take(4).SequenceEqual(new[]{"Play in MPC-HC","Best quality","720p","Audio only"}), "yt tiles first, MPC-HC leading");
+    var vidTiles = cfg.actions.Where(a => Content.FromPaths(new[]{vid}).Matches(a.match)).Select(a => a.name).ToList();
+    Check(vidTiles.First() == "Play in MPC-HC", "video files: Play in MPC-HC first");
     var yv = Template.BaseVars(); yv["dest"] = Template.Expand("{downloads}", yv, null); yv["url"] = Template.Q(yt.Text.Trim());
     string cmd = Template.Expand(cfg.actions.First(a=>a.name=="720p").args, yv, null);
     Console.WriteLine("  yt-dlp " + cmd);
@@ -68,7 +70,7 @@ static class TestMain {
     var old = Config.Parse("{\"actions\":[{\"name\":\"Movies\",\"type\":\"copy\",\"dest\":\"D:\\\\M\"},{\"name\":\"Mine\",\"type\":\"run\",\"exe\":\"x\"}]}");
     bool up = old.Upgrade();
     Check(up && old.version == Config.CurrentVersion && old.actions.Any(a => a.name == "Download") && old.actions.Any(a => a.name == "Mine")
-          && old.actions.Count(a => a.name == "Movies") == 1 && old.actions.Count == 3, "old settings get new default tiles only: " + string.Join(", ", old.actions.Select(a => a.name)));
+          && old.actions.Count(a => a.name == "Movies") == 1 && old.actions.Count(a => a.name == "Play in MPC-HC") == 2 && old.actions.Count == 5, "old settings get new default tiles only: " + string.Join(", ", old.actions.Select(a => a.name)));
     var cur = Config.Parse(Config.DefaultJson()); cur.actions.RemoveAll(a => a.name == "Download");
     Check(!cur.Upgrade() && !cur.actions.Any(a => a.name == "Download"), "a tile deleted on purpose doesn't come back");
     YtdlpSites.ExcludeDomains = new List<string>{"youtube.com"};

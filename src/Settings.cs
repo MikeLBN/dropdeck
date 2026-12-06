@@ -648,6 +648,7 @@ namespace DropDeck
                 case "copy": return "Copy (robocopy) · " + what;
                 case "move": return "Move (robocopy) · " + what;
                 case "run": return (string.IsNullOrEmpty(a.exe) ? "Run" : a.exe) + (a.perFile ? " per file" : "") + " · " + what;
+                case "launch": return "Open with " + (string.IsNullOrEmpty(a.exe) ? "a program" : a.exe) + " · " + what;
                 case "copypath": return "Copy path · " + what;
                 case "savetext": return "Save text";
                 case "saveimage": return "Save picture";
@@ -668,8 +669,8 @@ namespace DropDeck
             iconRow.Children.Add(preview);
             iconRow.Children.Add(Field(a.icon, 140, v => { a.icon = v; preview.Content = Ico(Glyphs.Get(v, null), 18, P("Text")); refresh(); }));
             Row(c, "Icon", "copy, move, folder, zip, backup, image, video, movie, music, download, convert, link, save, cloud, server, terminal, star…", iconRow);
-            var types = new[] { "copy", "move", "run", "copyPath", "saveText", "saveImage", "openUrl", "openFolder" };
-            var typeNames = new[] { "Copy", "Move", "Run a program", "Copy path", "Save text", "Save picture", "Open link", "Open folder" };
+            var types = new[] { "copy", "move", "run", "launch", "copyPath", "saveText", "saveImage", "openUrl", "openFolder" };
+            var typeNames = new[] { "Copy", "Move", "Run a program", "Open with a program", "Copy path", "Save text", "Save picture", "Open link", "Open folder" };
             var typeBox = new WrapPanel();
             string grp = "type" + (segN++);
             for (int k = 0; k < types.Length; k++)
@@ -679,7 +680,7 @@ namespace DropDeck
                 rb.Click += delegate { a.type = tv; refresh(); Changed(); };
                 typeBox.Children.Add(rb);
             }
-            Row(c, "Does", "Copy and Move use robocopy", typeBox);
+            Row(c, "Does", "Copy and Move use robocopy. Run waits and shows progress; Open with a program just starts it.", typeBox);
             Row(c, "Shows for", "image, video, audio, archive, document, folder, file, any, text, url, ytdlp, fileurl, magnet or .ext, comma-separated",
                 Field(a.match == null ? "" : string.Join(", ", a.match), 240, v =>
                 {
@@ -723,7 +724,7 @@ namespace DropDeck
         {
             Caption("Programs");
             var c = Card();
-            foreach (var t in new[] { new[] { "7z", "7-Zip", "winget install 7zip.7zip" }, new[] { "ffmpeg", "ffmpeg", "winget install Gyan.FFmpeg" }, new[] { "yt-dlp", "yt-dlp", "winget install yt-dlp.yt-dlp" }, new[] { "aria2c", "aria2", "winget install aria2.aria2" } })
+            foreach (var t in new[] { new[] { "7z", "7-Zip", "winget install 7zip.7zip" }, new[] { "ffmpeg", "ffmpeg", "winget install Gyan.FFmpeg" }, new[] { "yt-dlp", "yt-dlp", "winget install yt-dlp.yt-dlp" }, new[] { "aria2c", "aria2", "winget install aria2.aria2" }, new[] { "mpc-hc", "MPC-HC", "winget install clsid2.mpc-hc" } })
             {
                 string key = t[0], install = t[2];
                 var status = new TextBlock { FontSize = 11.5, Foreground = P("Faint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };

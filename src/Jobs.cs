@@ -102,6 +102,16 @@ namespace DropDeck
                     Process.Start(u);
                     return;
                 }
+                case "launch":
+                {
+                    // start a program and let it run on its own (players, editors): no job, no waiting
+                    string exeL = Tools.Resolve(a.exe, app.Cfg);
+                    if (c.Kind == Kind.Text) { vars["url"] = Template.Q(c.Text.Trim()); vars["site"] = c.Site ?? ""; }
+                    else Template.BatchVars(vars, c.Materialize());
+                    string argsL = Template.Expand(a.args ?? "{files}", vars, null);
+                    Process.Start(new ProcessStartInfo(exeL, argsL) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exeL) });
+                    return;
+                }
                 case "openfolder":
                 {
                     Process.Start("explorer.exe", "\"" + dest + "\"");
@@ -536,6 +546,11 @@ namespace DropDeck
             if (key == "aria2c" || key == "aria2")
                 return Find(cfg, "aria2c", new[] { @"%LOCALAPPDATA%\Microsoft\WinGet\Links\aria2c.exe", @"%USERPROFILE%\scoop\shims\aria2c.exe", @"C:\aria2\aria2c.exe" }, "aria2c.exe",
                     "aria2 not found — install it (winget install aria2.aria2) or set tools.aria2c in settings");
+            if (key == "mpc-hc" || key == "mpc" || key == "mpchc")
+                return Find(cfg, "mpc-hc", new[] { @"%ProgramFiles%\MPC-HC\mpc-hc64.exe", @"%ProgramFiles(x86)%\MPC-HC\mpc-hc.exe", @"%ProgramFiles%\MPC-HC\mpc-hc.exe",
+                                                    @"%ProgramFiles(x86)%\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe", @"%ProgramFiles(x86)%\K-Lite Codec Pack\MPC-HC\mpc-hc.exe",
+                                                    @"%LOCALAPPDATA%\Microsoft\WinGet\Links\mpc-hc64.exe" }, "mpc-hc64.exe",
+                    "MPC-HC not found — install it (winget install clsid2.mpc-hc) or set tools.mpc-hc in settings");
             if (key == "ffmpeg")
                 return Find(cfg, "ffmpeg", new[] { @"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe", @"C:\ffmpeg\bin\ffmpeg.exe", @"%ProgramFiles%\ffmpeg\bin\ffmpeg.exe" }, "ffmpeg.exe",
                     "ffmpeg not found — install it or set tools.ffmpeg in settings");
