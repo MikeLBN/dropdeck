@@ -40,10 +40,10 @@ namespace DropDeck
                 w.PreviewTheme(shot[1]);
                 w.ShowPage(p);
                 var root = w.DetachRoot();
-                root.Measure(new Size(920, 680));
-                root.Arrange(new Rect(0, 0, 920, 680));
+                root.Measure(new Size(920, 1100));
+                root.Arrange(new Rect(0, 0, 920, 1100));
                 root.UpdateLayout();
-                var bmp = new RenderTargetBitmap(1380, 1020, 144, 144, PixelFormats.Pbgra32);
+                var bmp = new RenderTargetBitmap(1380, 1650, 144, 144, PixelFormats.Pbgra32);
                 bmp.Render(root);
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(bmp));
