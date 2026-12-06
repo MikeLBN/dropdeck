@@ -200,7 +200,7 @@ namespace DropDeck
         static readonly string[] Light = { "#F3F3F3", "#F3F3F3", "#E5E5E5", "#FFFFFF", "#1C1C1E", "#5E5E63", "#8A8A8E", "#EBEBEB", "#FBFBFB", "#FFFFFF", "#FBFBFB", "#FFFFFF", "#0A000000", "#F5F5F5", "#EDEDED", "#D8D8DC", "#C2C2C6", "#FFFFFF", "#F9F9F9", "#0F000000", "#0F000000" };
         static readonly string[] Dark = { "#202020", "#202020", "#2B2B2B", "#2B2B2B", "#F4F4F6", "#B4B4B8", "#8E8E93", "#3A3A3A", "#353535", "#5A5A5E", "#2F2F2F", "#1F1F1F", "#0FFFFFFF", "#333333", "#3D3D3D", "#4A4A4E", "#5A5A5E", "#2C2C2C", "#272727", "#0FFFFFFF", "#12FFFFFF" };
         // Windows 11 Mica: the window shows the blurred wallpaper; surfaces are translucent layers on top (WinUI fill colours)
-        static readonly string[] LightMica = { "#00000000", "#00000000", "#00000000", "#B3FFFFFF", "#1C1C1E", "#5E5E63", "#8A8A8E", "#0F000000", "#B3FFFFFF", "#FFFFFFFF", "#B3FFFFFF", "#FFFFFFFF", "#0A000000", "#0A000000", "#12000000", "#33000000", "#59000000", "#FFF9F9F9", "#80FFFFFF", "#0F000000", "#0F000000" };
+        static readonly string[] LightMica = { "#00000000", "#00000000", "#00000000", "#B3FFFFFF", "#1C1C1E", "#5E5E63", "#8A8A8E", "#0F000000", "#0C000000", "#FFFFFFFF", "#0C000000", "#FFFFFFFF", "#0A000000", "#0A000000", "#12000000", "#33000000", "#59000000", "#FFF9F9F9", "#80FFFFFF", "#0F000000", "#0F000000" };
         static readonly string[] DarkMica = { "#00000000", "#00000000", "#00000000", "#0DFFFFFF", "#F4F4F6", "#B4B4B8", "#8E8E93", "#15FFFFFF", "#0FFFFFFF", "#33FFFFFF", "#0FFFFFFF", "#B31C1C1C", "#0FFFFFFF", "#0FFFFFFF", "#17FFFFFF", "#33FFFFFF", "#45FFFFFF", "#FF2C2C2C", "#08FFFFFF", "#0FFFFFFF", "#12FFFFFF" };
         bool mica;
         Border layer;

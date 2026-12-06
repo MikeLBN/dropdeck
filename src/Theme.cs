@@ -43,8 +43,9 @@ namespace DropDeck
 
         public static readonly Color Bg = Color.FromArgb(255, 8, 8, 10);
         public static readonly Color Fg = Color.FromArgb(255, 244, 244, 247);
-        public static readonly Color Sub = Color.FromArgb(255, 158, 158, 168);
-        public static readonly Color Faint = Color.FromArgb(255, 105, 105, 115);
+        // brighter secondary text so it stays legible on frosted glass over light wallpapers
+        public static readonly Color Sub = Color.FromArgb(255, 196, 196, 204);
+        public static readonly Color Faint = Color.FromArgb(255, 160, 160, 170);
         public static readonly Color Good = Color.FromArgb(255, 48, 209, 88);
         public static readonly Color Bad = Color.FromArgb(255, 255, 69, 58);
         public static readonly Color Warn = Color.FromArgb(255, 255, 159, 10);
