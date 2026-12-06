@@ -109,7 +109,7 @@ namespace DropDeck
         public void Init()
         {
             IntPtr h = Handle;   // create the window now (needed for drops and BeginInvoke)
-            glass.Exclude(h);
+
             glassT.Tick += delegate
             {
                 // keep the frosted background in step with what's behind (cheap: quarter resolution)
@@ -124,6 +124,7 @@ namespace DropDeck
         public void ApplyConfig()
         {
             try { culture = new CultureInfo(cfg.island.culture); } catch { culture = CultureInfo.InvariantCulture; }
+            if (IsHandleCreated) glass.Exclude(Handle, cfg.glass);   // frosted glass hides the island from screen capture; off = screenshots see it
             if (fontFamily != cfg.font)
             {
                 fontFamily = cfg.font;
