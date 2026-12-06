@@ -60,7 +60,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 3;
+        public const int CurrentVersion = 4;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -123,6 +123,7 @@ namespace DropDeck
             YtdlpSites.ExcludeDomains = ytdlp.excludeDomains;
             columns = Math.Max(1, Math.Min(5, columns));
             if (scale < 0.5 || scale > 3) scale = 1.0;
+            if (string.Equals(accent, "system", StringComparison.OrdinalIgnoreCase)) accent = "#5B8CFF";   // from the reverted redesign
             if (offset < 0) offset = 0;
             if (string.IsNullOrEmpty(dragDetection)) dragDetection = "smart";
             dragDetection = dragDetection.ToLowerInvariant();
