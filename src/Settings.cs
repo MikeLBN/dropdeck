@@ -162,6 +162,7 @@ namespace DropDeck
             }
             string err;
             cfg = Config.Load(path, out err);
+            if (err == null && cfg.Upgrade()) { try { cfg.Save(path); } catch { } }
         }
 
         void Changed()

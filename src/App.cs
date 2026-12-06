@@ -39,6 +39,7 @@ namespace DropDeck
 
             string err;
             Cfg = Config.Load(ConfigPath, out err);
+            if (err == null && Cfg.Upgrade()) { try { Cfg.Save(ConfigPath); } catch { } }   // new default tiles from an update
 
             Jobs = new JobManager(this);
             Island = new Island(this);

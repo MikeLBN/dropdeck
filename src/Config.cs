@@ -26,6 +26,7 @@ namespace DropDeck
         public bool showWindow;
         public string color;
         public string hint;          // small line under the tile name
+        public int since;            // defaults only: settings version that introduced this tile
     }
 
     public class IslandCfg
@@ -59,6 +60,8 @@ namespace DropDeck
 
     public class Config
     {
+        public const int CurrentVersion = 2;
+        public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
         public string settingsTheme = "dark";
@@ -130,6 +133,30 @@ namespace DropDeck
 
         public bool Bottom { get { return position == "bottom"; } }
 
+        /// <summary>
+        /// Adds default tiles introduced after this settings file was written (by their "since" version),
+        /// leaving the user's own tiles and deletions alone. Returns true when something changed.
+        /// </summary>
+        public bool Upgrade()
+        {
+            if (version >= CurrentVersion) return false;
+            Config def;
+            try { def = Parse(DefaultJson()); } catch { return false; }
+            for (int i = 0; i < def.actions.Count; i++)
+            {
+                var d = def.actions[i];
+                if (d.since <= version) continue;
+                bool present = actions.Any(a => string.Equals(a.name, d.name, StringComparison.OrdinalIgnoreCase)
+                                             || (string.Equals(a.exe, d.exe, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(d.exe)
+                                                 && string.Equals(a.args, d.args, StringComparison.Ordinal)));
+                if (present) continue;
+                d.since = 0;
+                actions.Insert(Math.Min(i, actions.Count), d);
+            }
+            version = CurrentVersion;
+            return true;
+        }
+
         public void Save(string path)
         {
             string json = ConfigWriter.ToJson(this);
@@ -160,6 +187,7 @@ namespace DropDeck
         public static string ToJson(Config c)
         {
             var root = new List<KeyValuePair<string, object>>();
+            Add(root, "version", c.version);
             Add(root, "accent", c.accent);
             Add(root, "font", c.font);
             Add(root, "settingsTheme", c.settingsTheme);

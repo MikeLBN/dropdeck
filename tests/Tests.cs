@@ -64,6 +64,13 @@ static class TestMain {
     Check(file.IsFileUrl && mag.IsMagnet && mag.Matches(new List<string>{"fileurl"}) && page.IsFileUrl && page.Matches(new List<string>{"fileurl"}) && !yt.IsFileUrl,
           "every non-yt-dlp link and magnets go to aria2; video links don't");
     Check(cfg.actions.Where(a => file.Matches(a.match)).Select(a => a.name).First() == "Download", "aria2 tile for file links");
+    // an old settings file (no version, no Download tile) gets the new tile; a user's own tiles stay
+    var old = Config.Parse("{\"actions\":[{\"name\":\"Movies\",\"type\":\"copy\",\"dest\":\"D:\\\\M\"},{\"name\":\"Mine\",\"type\":\"run\",\"exe\":\"x\"}]}");
+    bool up = old.Upgrade();
+    Check(up && old.version == Config.CurrentVersion && old.actions.Any(a => a.name == "Download") && old.actions.Any(a => a.name == "Mine")
+          && old.actions.Count(a => a.name == "Movies") == 1 && old.actions.Count == 3, "old settings get new default tiles only: " + string.Join(", ", old.actions.Select(a => a.name)));
+    var cur = Config.Parse(Config.DefaultJson()); cur.actions.RemoveAll(a => a.name == "Download");
+    Check(!cur.Upgrade() && !cur.actions.Any(a => a.name == "Download"), "a tile deleted on purpose doesn't come back");
     YtdlpSites.ExcludeDomains = new List<string>{"youtube.com"};
     Check(Content.FromText("https://m.youtube.com/watch?v=dQw4w9WgXcQ").Site == null, "exclude domain");
     YtdlpSites.ExcludeDomains = new List<string>(); YtdlpSites.ExtraDomains = new List<string>{"fishhub.pl"};
