@@ -438,7 +438,7 @@ namespace DropDeck
             Para("Where copy, move, backup and download actions put things. Network paths work (\\\\serverus\\Movies), and so do placeholders: {computer}, {date}, {desktop}, {downloads} …");
             if (undoAction != null)
             {
-                var bar = new Border { Background = P("Card"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 8, 8), Margin = new Thickness(0, 0, 0, 14) };
+                var undoBar = new Border { Background = P("Card"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 8, 8), Margin = new Thickness(0, 0, 0, 14) };
                 var dp = new DockPanel();
                 var undo = Btn("Undo", true, delegate
                 {
@@ -451,8 +451,8 @@ namespace DropDeck
                 DockPanel.SetDock(undo, Dock.Right);
                 dp.Children.Add(undo);
                 dp.Children.Add(new TextBlock { Text = "Removed \u201C" + (undoAction.name ?? undoAction.type) + "\u201D", VerticalAlignment = VerticalAlignment.Center });
-                bar.Child = dp;
-                pageHost.Children.Add(bar);
+                undoBar.Child = dp;
+                pageHost.Children.Add(undoBar);
             }
             var c = Card();
             int shown = 0;
