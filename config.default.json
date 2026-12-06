@@ -10,7 +10,7 @@
   "columns": 3,
   "maxWidth": 460,
   "glass": true,
-  "glassTint": 0.62,
+  "glassTint": 0.55,
   "robocopyFlags": "/R:1 /W:2 /NJH /NDL /NC /NS",
 
   "tools": {

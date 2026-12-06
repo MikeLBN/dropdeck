@@ -73,7 +73,7 @@ namespace DropDeck
         public int columns = 3;
         public int maxWidth = 460;
         public bool glass = true;
-        public double glassTint = 0.62;   // 0 = clear glass, 1 = solid
+        public double glassTint = 0.55;   // 0 = clear glass, 1 = solid
         public string robocopyFlags = "/R:1 /W:2 /NJH /NDL /NC /NS";
         public Dictionary<string, string> tools;
         public IslandCfg island;
