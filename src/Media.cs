@@ -327,6 +327,22 @@ namespace DropDeck
         /// <summary>Make this source the main one in the island.</summary>
         public void Select(string key) { pinned = key; wake.Set(); }
 
+        /// <summary>Play this source and pause every other one that is playing (one thing at a time).</summary>
+        public void PlayExclusive(string key)
+        {
+            Enqueue(() =>
+            {
+                foreach (var kv in sessionsByKey.ToList())
+                {
+                    bool playing;
+                    if (kv.Key != key && wasPlaying.TryGetValue(kv.Key, out playing) && playing)
+                        try { CallAsync(kv.Value, tSession, "TryPauseAsync"); } catch { }
+                }
+                object s;
+                if (key != null && sessionsByKey.TryGetValue(key, out s)) CallAsync(s, tSession, "TryPlayAsync");
+            });
+        }
+
         /// <summary>Play/pause a source that isn't the main one.</summary>
         public void PlayPause(string key)
         {

@@ -1321,7 +1321,11 @@ namespace DropDeck
                 if (int.TryParse(h.Id.Substring(5), out k) && k < m.Others.Count)
                 {
                     var o = m.Others[k];
-                    if (o.CanPlayPause) { mw.PlayPause(o.Key); o.Playing = !o.Playing; }
+                    if (o.CanPlayPause)
+                    {
+                        if (o.Playing) { mw.PlayPause(o.Key); o.Playing = false; }
+                        else { mw.PlayExclusive(o.Key); o.Playing = true; m.Playing = false; foreach (var x in m.Others) if (x != o) x.Playing = false; }
+                    }
                 }
                 Kick();
                 return;
@@ -1340,6 +1344,7 @@ namespace DropDeck
                     o.Others = rest;
                     o.SessionCount = m.SessionCount;
                     mw.Select(o.Key);
+                    if (o.CanPlayPause) { mw.PlayExclusive(o.Key); o.Playing = true; foreach (var x in rest) x.Playing = false; }   // switch = play this, pause the rest
                     OnMediaChanged(o);
                 }
                 return;
@@ -1350,7 +1355,14 @@ namespace DropDeck
                     SetMode(Mode.Idle);
                     if (!AppWindow.Activate(m.AppId, m.Title)) Flash("Couldn't find the " + m.App + " window", false, null);
                     return;
-                case "pp": if (m.CanPlayPause) { mw.PlayPause(); m.Pos = m.LivePos; m.PosAt = DateTime.Now; m.Playing = !m.Playing; } break;
+                case "pp":
+                    if (m.CanPlayPause)
+                    {
+                        if (m.Playing) mw.PlayPause();
+                        else { mw.PlayExclusive(m.Key); foreach (var x in m.Others) x.Playing = false; }   // starting this pauses the others
+                        m.Pos = m.LivePos; m.PosAt = DateTime.Now; m.Playing = !m.Playing;
+                    }
+                    break;
                 case "next": if (m.CanNext) mw.Next(); break;
                 case "prev": if (m.CanPrev) mw.Previous(); break;
                 case "shuffle": if (m.CanShuffle) { m.Shuffle = !m.Shuffle; mw.SetShuffle(m.Shuffle); } break;
