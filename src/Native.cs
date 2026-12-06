@@ -69,6 +69,7 @@ namespace DropDeck
         [DllImport("user32.dll")] public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
         [DllImport("user32.dll")] public static extern bool IsClipboardFormatAvailable(uint format);
+        [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterClipboardFormat(string name);
 
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);

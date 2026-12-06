@@ -78,6 +78,8 @@ namespace DropDeck
         CultureInfo culture = CultureInfo.InvariantCulture;
         MediaInfo media;
         string fontFamily;
+        uint dismissedSeq;   // clipboard item the user dismissed: hidden until something new is copied
+        bool clipHidden;
 
         public Island(App app)
         {
@@ -254,15 +256,25 @@ namespace DropDeck
         public void Peek(bool fromTray)
         {
             if (Mode == Mode.Drag || Mode == Mode.DragOver) return;
-            content = Content.FromClipboard(cfg);
+            clipHidden = dismissedSeq != 0 && SafeSeq() == dismissedSeq;
+            content = clipHidden ? null : Content.FromClipboard(cfg);
             acts = content == null ? new List<ActionDef>() : app.ActionsFor(content, "clipboard");
             graceUntil = fromTray ? DateTime.Now.AddSeconds(5) : DateTime.MinValue;
             stats.Sample(true, WantsNet());
             SetMode(Mode.Peek);
         }
 
+        static uint SafeSeq() { try { return Native.GetClipboardSequenceNumber(); } catch { return 0; } }
+
+        void DismissClipboard()
+        {
+            dismissedSeq = SafeSeq();
+            if (dismissedSeq == 0) dismissedSeq = 1;
+        }
+
         public void ShowClipboard(Content c)
         {
+            clipHidden = false;
             if (Mode == Mode.Drag || Mode == Mode.DragOver || Mode == Mode.ClipOpen) return;
             if (fullscreen && cfg.hideInFullscreen) return;
             if (Mode == Mode.Peek)
@@ -486,6 +498,7 @@ namespace DropDeck
             if (content == null) th = y + 40;
             else
             {
+                hits.Add(new Hit { Id = "clipdismiss", R = new RectangleF(tw - 52, y + 23, 30, 30) });
                 float gh = LayoutTiles(y + 66, 3);
                 th = y + 66 + gh + (acts.Count > 0 ? 16 : 0);
             }
@@ -705,9 +718,14 @@ namespace DropDeck
 
         void DrawDismiss(Graphics g, RectangleF Tg, float ca)
         {
-            var h = hits.FirstOrDefault(x => x.Id == "dismiss");
+            DrawDismiss(g, Tg, ca, "dismiss");
+        }
+
+        void DrawDismiss(Graphics g, RectangleF Tg, float ca, string id)
+        {
+            var h = hits.FirstOrDefault(x => x.Id == id);
             if (h == null) return;
-            float hi = HL_("dismiss");
+            float hi = HL_(id);
             float cx = Tg.X + h.R.X + h.R.Width / 2, cy = Tg.Y + h.R.Y + h.R.Height / 2;
             Theme.Circle(g, cx, cy, 13, Theme.A(Color.FromArgb((int)(34 + 40 * hi), 255, 255, 255), ca));
             Theme.GlyphAt(g, Glyphs.Get("close", null), T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), cx, cy);
@@ -847,7 +865,7 @@ namespace DropDeck
             Theme.Text(g, "CLIPBOARD", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, cyy, 200, 14));
             if (content == null)
             {
-                Theme.Text(g, "Nothing usable on the clipboard", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, cyy + 16, Tg.Width - 44, 18));
+                Theme.Text(g, clipHidden ? "Dismissed: copy something new to see it here" : "Nothing usable on the clipboard", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, cyy + 16, Tg.Width - 44, 18));
                 return;
             }
             float icx = Tg.X + 38, icy = cyy + 38;
@@ -857,8 +875,9 @@ namespace DropDeck
                 Theme.Circle(g, icx, icy, 16, Theme.A(Theme.Mix(accent, Color.Black, 0.35f), ca));
                 Theme.GlyphAt(g, content.Glyph, T.IconSmall, Theme.A(Color.White, ca), icx, icy);
             }
-            Theme.Text(g, content.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 62, cyy + 20, Tg.Width - 84, 18));
-            Theme.Text(g, content.Subtitle, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 62, cyy + 38, Tg.Width - 84, 16));
+            Theme.Text(g, content.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 62, cyy + 20, Tg.Width - 124, 18));
+            Theme.Text(g, content.Subtitle, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 62, cyy + 38, Tg.Width - 124, 16));
+            DrawDismiss(g, Tg, ca, "clipdismiss");
             if (acts.Count > 0) DrawTiles(g, Tg, ca, accent);
         }
 
@@ -1042,7 +1061,8 @@ namespace DropDeck
                 case Mode.Clip:
                 {
                     var hx = HitAt(ToLogical(sp));
-                    SetMode(hx != null && hx.Id == "dismiss" ? Mode.Idle : Mode.ClipOpen);
+                    if (hx != null && hx.Id == "dismiss") { DismissClipboard(); SetMode(Mode.Idle); }
+                    else SetMode(Mode.ClipOpen);
                     return;
                 }
                 case Mode.Peek:
@@ -1050,7 +1070,16 @@ namespace DropDeck
                 {
                     var h = HitAt(ToLogical(sp));
                     if (h == null) return;
-                    if (h.Id == "dismiss") { SetMode(Mode.Idle); return; }
+                    if (h.Id == "dismiss") { DismissClipboard(); SetMode(Mode.Idle); return; }
+                    if (h.Id == "clipdismiss")
+                    {
+                        DismissClipboard();
+                        clipHidden = true;
+                        content = null;
+                        acts = new List<ActionDef>();
+                        Relayout();
+                        return;
+                    }
                     if (h.Id.StartsWith("stat"))
                     {
                         SetMode(Mode.Idle);
