@@ -896,7 +896,7 @@ namespace DropDeck
             RowCustom(c, left, bar);
             Row(c, "Check automatically", "When DropDeck starts and once a day; the island tells you when there's a new version", Toggle(cfg.autoUpdateCheck, v => cfg.autoUpdateCheck = v));
 
-            var tokenBox = new PasswordBox { Width = 260, Padding = new Thickness(7, 5, 7, 5), Background = P("Field"), Foreground = P("Text"), BorderThickness = new Thickness(0), CaretBrush = P("Text") };
+            var tokenBox = new PasswordBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30, Padding = new Thickness(7, 5, 7, 5), Background = P("Field"), Foreground = P("Text"), BorderThickness = new Thickness(0), CaretBrush = P("Text") };
             if (!string.IsNullOrEmpty(cfg.updateToken)) tokenBox.Password = "••••••••••••";
             bool tokenTouched = false;
             tokenBox.PasswordChanged += delegate
