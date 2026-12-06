@@ -61,8 +61,8 @@ static class TestMain {
     var file = Content.FromText("https://download.example.com/tools/setup-2.1.exe");
     var mag = Content.FromText("magnet:?xt=urn:btih:abcdef&dn=ubuntu.iso");
     var page = Content.FromText("https://fishhub.pl/wedki/karp.html");
-    Check(file.IsFileUrl && file.Matches(new List<string>{"fileurl"}) && mag.IsMagnet && mag.Matches(new List<string>{"fileurl"}) && !page.IsFileUrl && !yt.IsFileUrl,
-          "file links & magnets go to aria2, pages and videos don't");
+    Check(file.IsFileUrl && mag.IsMagnet && mag.Matches(new List<string>{"fileurl"}) && page.IsFileUrl && page.Matches(new List<string>{"fileurl"}) && !yt.IsFileUrl,
+          "every non-yt-dlp link and magnets go to aria2; video links don't");
     Check(cfg.actions.Where(a => file.Matches(a.match)).Select(a => a.name).First() == "Download", "aria2 tile for file links");
     YtdlpSites.ExcludeDomains = new List<string>{"youtube.com"};
     Check(Content.FromText("https://m.youtube.com/watch?v=dQw4w9WgXcQ").Site == null, "exclude domain");

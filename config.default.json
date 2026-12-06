@@ -193,7 +193,7 @@
       "match": ["fileurl"],
       "dest": "{downloads}",
       "args": "-d \"{dest}\" -x 16 -s 16 -k 1M --continue=true --file-allocation=none --seed-time=0 --disable-ipv6=true --summary-interval=1 --console-log-level=warn {url}",
-      "hint": "file / torrent · aria2",
+      "hint": "aria2",
       "color": "#0A84FF"
     },
     {
