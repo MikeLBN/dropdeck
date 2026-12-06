@@ -18,7 +18,7 @@ The app is written in C# for .NET Framework 4.8, which comes with Windows 10/11.
 
 ## Install
 
-1. Download `DropDeck.zip` from the repo's **Releases → Latest build** and unzip it anywhere, e.g. `C:\Tools\DropDeck\`.
+1. Download `DropDeck.zip` from the repo's newest release (**Releases**) and unzip it anywhere, e.g. `C:\Tools\DropDeck\`.
 2. Run `DropDeck.exe`. Or, to compile it yourself, double-click `build.bat`. It uses the `csc.exe` that ships with Windows; no Visual Studio or SDK needed.
 3. In the tray icon menu, turn on **Start with Windows**.
 
@@ -107,7 +107,7 @@ Links are checked against yt-dlp's own patterns for its ~1,800 supported sites (
 
 1. refreshes the yt-dlp site list from the newest yt-dlp,
 2. builds with Windows' own `csc.exe` and runs `tests/Tests.cs` (`build.bat test`),
-3. publishes `DropDeck.zip` as the **Latest build** pre-release, and as a workflow artifact.
+3. publishes `DropDeck.zip` as a new numbered release (DropDeck 1.0.N, marked latest). Older releases are kept.
 
 Push a tag like `v1.0` to get a permanent, versioned release.
 

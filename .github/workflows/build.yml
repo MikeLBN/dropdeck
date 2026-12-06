@@ -76,16 +76,16 @@ jobs:
           name: DropDeck
           path: dist/
 
-      - name: Update "latest" release
+      - name: Publish this build as a new release (older releases are kept)
         if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --cleanup-tag --yes 2>$null
           $ytdlp = (python -m yt_dlp --version)
-          gh release create latest DropDeck.zip --prerelease --target $env:GITHUB_SHA `
-            --title "Latest build" `
+          $tag = "v1.0.${{ github.run_number }}"
+          gh release create $tag DropDeck.zip --target $env:GITHUB_SHA --latest `
+            --title "DropDeck 1.0.${{ github.run_number }}" `
             --notes "Built from $($env:GITHUB_SHA.Substring(0,7)) on $(Get-Date -Format 'yyyy-MM-dd'). Site list from yt-dlp $ytdlp."
 
       - name: Versioned release
