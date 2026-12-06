@@ -8,7 +8,7 @@ set FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319
 if not exist "%FW%\csc.exe" set FW=%WINDIR%\Microsoft.NET\Framework\v4.0.30319
 set CSC=%FW%\csc.exe
 set REFS=/lib:"%FW%\WPF" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.Xaml.dll /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll
-set RES=/resource:config.default.json,config.default.json /resource:ytdlp-sites.txt.gz,ytdlp-sites.txt.gz
+set RES=/resource:config.default.json,config.default.json /resource:ytdlp-sites.txt.gz,ytdlp-sites.txt.gz /resource:icons.txt,icons.txt
 
 "%CSC%" /nologo /target:winexe /optimize+ /out:DropDeck.exe /win32icon:DropDeck.ico /win32manifest:app.manifest %RES% %REFS% src\*.cs || goto :fail
 echo Built DropDeck.exe

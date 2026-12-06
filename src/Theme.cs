@@ -12,26 +12,26 @@ namespace DropDeck
     {
         static readonly Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            {"copy",""},{"move",""},{"folder",""},{"zip",""},{"archive",""},
-            {"image",""},{"photo",""},{"video",""},{"movie",""},{"audio",""},{"music",""},
-            {"link",""},{"save",""},{"doc",""},{"document",""},{"cloud",""},
-            {"upload",""},{"download",""},{"convert",""},{"globe",""},{"paste",""},
-            {"clipboard",""},{"terminal",""},{"network",""},{"server",""},{"backup",""},
-            {"history",""},{"text",""},{"resize",""},{"check",""},{"error",""},
-            {"close",""},{"sync",""},{"share",""},{"mail",""},{"print",""},
-            {"edit",""},{"delete",""},{"drive",""},{"camera",""},{"star",""},
-            {"chevron",""},{"drop",""},{"open",""}
+            {"copy","copy"},{"move","folder-input"},{"folder","folder"},{"zip","package"},{"archive","archive"},
+            {"image","image"},{"photo","image"},{"picture","image"},{"video","video"},{"movie","clapperboard"},{"audio","audio-lines"},{"music","music"},
+            {"link","link"},{"save","save"},{"doc","file-text"},{"document","file-text"},{"file","file"},{"cloud","cloud"},
+            {"upload","upload"},{"download","download"},{"convert","arrow-right-left"},{"globe","globe"},{"paste","clipboard"},
+            {"clipboard","clipboard"},{"terminal","terminal"},{"network","server"},{"server","server"},{"backup","history"},
+            {"history","history"},{"text","type"},{"resize","scaling"},{"check","check"},{"error","circle-alert"},
+            {"close","x"},{"sync","refresh-cw"},{"share","share-2"},{"mail","mail"},{"print","printer"},
+            {"edit","pencil"},{"delete","trash-2"},{"trash","trash-2"},{"drive","hard-drive"},{"camera","camera"},{"star","star"},
+            {"chevron","chevron-down"},{"drop","arrow-down-to-line"},{"open","package-open"},{"external","external-link"},
+            {"settings","settings"},{"monitor","monitor"},{"zap","zap"},{"wrench","wrench"},{"volume","volume-2"},{"mute","volume-x"}
         };
 
+        /// <summary>Icon name (Lucide) for a tile/icon key; unknown keys fall back.</summary>
         public static string Get(string key, string fallback)
         {
-            if (string.IsNullOrEmpty(key)) return fallback ?? Map["star"];
+            if (string.IsNullOrEmpty(key)) return fallback ?? "star";
             string v;
-            if (Map.TryGetValue(key, out v)) return v;
-            int code;
-            if (key.Length == 4 && int.TryParse(key, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code)) return ((char)code).ToString();
-            if (key.Length <= 2) return key;
-            return fallback ?? Map["star"];
+            if (Map.TryGetValue(key.Trim(), out v)) return v;
+            if (VectorIcons.Has(key.Trim())) return key.Trim();
+            return fallback ?? "star";
         }
     }
 
@@ -157,9 +157,10 @@ namespace DropDeck
 
         public static float Measure(string s, TFont f) { return GdiText.Measure(s, f); }
 
-        public static void GlyphAt(Graphics g, string glyph, Font f, Color c, float cx, float cy)
+        /// <summary>Vector icon centred on (cx, cy); the font only carries the size.</summary>
+        public static void GlyphAt(Graphics g, string icon, Font f, Color c, float cx, float cy)
         {
-            Text(g, glyph, f, c, new RectangleF(cx - 20, cy - 20, 40, 40), StringAlignment.Center, false);
+            VectorIcons.Draw(g, icon, cx, cy, f.Size * 1.2f, c);
         }
 
         public static float Measure(Graphics g, string s, Font f)

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -31,7 +31,7 @@
     "culture": "en-GB",
     "showDate": false,
     "media": true,
-    "info": ["cpu", "ram", "disk", "battery", "net"],
+    "info": ["cpu", "ram", "disk", "battery", "volume", "net"],
     "peekDwellMs": 400,
     "ghostOpacity": 0.2,
     "monitor": "primary"

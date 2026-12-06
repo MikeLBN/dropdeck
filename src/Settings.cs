@@ -55,7 +55,7 @@ namespace DropDeck
     sealed class SettingsWindow : Window
     {
         public static readonly string[] Pages = { "General", "Island", "Clipboard", "Folders", "Actions", "Tools" };
-        static readonly string[] PageGlyphs = { "", "", "", "", "", "" };
+        static readonly string[] PageGlyphs = { "settings", "monitor", "clipboard", "folder", "zap", "wrench" };
 
         readonly string path;
         Config cfg;
@@ -112,7 +112,9 @@ namespace DropDeck
             {
                 string name = Pages[i];
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
-                row.Children.Add(new TextBlock { Text = PageGlyphs[i], FontFamily = IconFont, FontSize = 15, Width = 26, VerticalAlignment = VerticalAlignment.Center });
+                var navIcon = Ico(PageGlyphs[i], 17, null);
+                navIcon.Margin = new Thickness(0, 0, 10, 0);
+                row.Children.Add(navIcon);
                 row.Children.Add(new TextBlock { Text = name, FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center });
                 var rb = new RadioButton { Content = row, GroupName = "nav", Style = (Style)res["Nav"] };
                 rb.Click += delegate { ShowPage(name); };
@@ -264,16 +266,35 @@ namespace DropDeck
             return new FontFamily(f + ", Segoe UI");
         }
 
-        static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+        /// <summary>A Lucide icon as WPF vector shapes; stroke follows the parent control's text colour when <paramref name="stroke"/> is null.</summary>
+        static FrameworkElement Ico(string name, double size, Brush stroke)
+        {
+            KeyValuePair<bool, string> d;
+            if (!VectorIcons.Data.TryGetValue(name ?? "", out d) && !VectorIcons.Data.TryGetValue("star", out d)) return new Border { Width = size, Height = size };
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse(d.Value),
+                StrokeThickness = 2,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            if (stroke != null) path.Stroke = stroke;
+            else path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground")
+                { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Control), 1) });
+            if (d.Key) path.SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding("Stroke") { Source = path });
+            var canvas = new Canvas { Width = 24, Height = 24 };
+            canvas.Children.Add(path);
+            return new Viewbox { Width = size, Height = size, Child = canvas, SnapsToDevicePixels = true };
+        }
 
         /// <summary>Text field plus a themed drop-down list of installed fonts (the stock ComboBox ignores dark mode).</summary>
         FrameworkElement FontPicker()
         {
             var dp = new DockPanel { Width = 250 };
             var box = Field(cfg.font, double.NaN, v => { cfg.font = v.Trim(); ApplyLook(); });
-            var btn = Btn("\uE70D", false, null);
-            btn.FontFamily = IconFont;
-            btn.FontSize = 10;
+            var btn = Btn("", false, null);
+            btn.Content = Ico("chevron-down", 14, null);
             btn.Margin = new Thickness(6, 0, 0, 0);
             DockPanel.SetDock(btn, Dock.Right);
             var list = new ListBox { MaxHeight = 300, Width = 250, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = P("Text") };
@@ -376,13 +397,13 @@ namespace DropDeck
             c = Card();
             Row(c, "Open after resting the mouse", "On the island or at the very top edge", SliderBox(0, 1500, i.peekDwellMs, 50, v => v.ToString("0") + " ms", v => i.peekDwellMs = (int)v));
             var chips = new WrapPanel();
-            foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
+            foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
             {
                 string key = kv[0];
                 var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.info.Any(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase)) };
                 cb.Click += delegate
                 {
-                    var order = new[] { "cpu", "ram", "disk", "battery", "uptime", "net" };
+                    var order = new[] { "cpu", "ram", "disk", "battery", "volume", "uptime", "net" };
                     var set = new HashSet<string>(i.info.Select(x => x.ToLowerInvariant()));
                     if (cb.IsChecked == true) set.Add(key); else set.Remove(key);
                     i.info = order.Where(x => set.Contains(x)).ToList();
@@ -390,7 +411,7 @@ namespace DropDeck
                 };
                 chips.Children.Add(cb);
             }
-            WideRow(c, "System info", "Click any of them in the island to open Task Manager", chips);
+            WideRow(c, "System info", "Click one in the island to open Task Manager. Volume: scroll over it to change, click to mute.", chips);
         }
 
         void PageClipboard()
@@ -463,7 +484,7 @@ namespace DropDeck
                 var act = a;
                 var line = new StackPanel { Orientation = Orientation.Horizontal };
                 line.Children.Add(FolderBox(a.dest, v => act.dest = v, 260));
-                var del = Btn("\uE74D", false, delegate
+                var del = Btn("", false, delegate
                 {
                     undoIndex = cfg.actions.IndexOf(act);
                     undoAction = act;
@@ -471,7 +492,7 @@ namespace DropDeck
                     Changed();
                     ShowPage("Folders");
                 });
-                del.FontFamily = IconFont;
+                del.Content = Ico("trash-2", 15, null);
                 del.ToolTip = "Remove this target";
                 del.Margin = new Thickness(6, 0, 0, 0);
                 line.Children.Add(del);
@@ -597,8 +618,10 @@ namespace DropDeck
             var circle = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), HorizontalAlignment = HorizontalAlignment.Left };
             if (!string.IsNullOrEmpty(a.color)) circle.Background = new SolidColorBrush(ToColor(a.color, "#0A84FF"));
             else circle.SetResourceReference(Border.BackgroundProperty, "Accent");
-            circle.Child = new TextBlock { Text = Glyphs.Get(a.icon, null), FontFamily = IconFont, FontSize = 14, Foreground = Brushes.White,
-                                           HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var ci = Ico(Glyphs.Get(a.icon, null), 15, Brushes.White);
+            ci.HorizontalAlignment = HorizontalAlignment.Center;
+            ci.VerticalAlignment = VerticalAlignment.Center;
+            circle.Child = ci;
             g.Children.Add(circle);
             var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             t.Children.Add(new TextBlock { Text = a.name ?? "(unnamed)", FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -633,10 +656,10 @@ namespace DropDeck
             var c = Card(host);
             Row(c, "Name", null, Field(a.name, 240, v => { a.name = v; refresh(); }));
             var iconRow = new StackPanel { Orientation = Orientation.Horizontal };
-            var preview = new TextBlock { Text = Glyphs.Get(a.icon, null), FontFamily = IconFont, FontSize = 18, Width = 30, VerticalAlignment = VerticalAlignment.Center };
+            var preview = new ContentControl { Width = 30, VerticalAlignment = VerticalAlignment.Center, Content = Ico(Glyphs.Get(a.icon, null), 18, P("Text")) };
             iconRow.Children.Add(preview);
-            iconRow.Children.Add(Field(a.icon, 140, v => { a.icon = v; preview.Text = Glyphs.Get(v, null); refresh(); }));
-            Row(c, "Icon", "copy, move, folder, zip, backup, image, video, movie, music, download, convert, link, save, cloud, server… or a code like E8C8", iconRow);
+            iconRow.Children.Add(Field(a.icon, 140, v => { a.icon = v; preview.Content = Ico(Glyphs.Get(v, null), 18, P("Text")); refresh(); }));
+            Row(c, "Icon", "copy, move, folder, zip, backup, image, video, movie, music, download, convert, link, save, cloud, server, terminal, star…", iconRow);
             var types = new[] { "copy", "move", "run", "copyPath", "saveText", "saveImage", "openUrl", "openFolder" };
             var typeNames = new[] { "Copy", "Move", "Run a program", "Copy path", "Save text", "Save picture", "Open link", "Open folder" };
             var typeBox = new WrapPanel();

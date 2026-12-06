@@ -12,7 +12,7 @@ static class TestMain {
     Check(cfg.actions[0].dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions[0].dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
-    Check(cfg.island.info.Count == 5 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
+    Check(cfg.island.info.Count == 6 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
     Check(cfg.tools.ContainsKey("7Z"), "tools case-insensitive");
     var partial = Config.Parse("{\"accent\":\"#ff0000\"}");
     Check(partial.island != null && partial.island.enabled && partial.actions.Count==0, "partial config gets defaults");
@@ -77,6 +77,17 @@ static class TestMain {
     Check(Content.FromText("https://fishhub.pl/film").Site != null, "extra domain");
     Directory.Delete(d, true);
     var st = new Stats(); st.Sample(false, true); System.Threading.Thread.Sleep(600); st.Sample(false, true);
+    int iconsOk = 0;
+    foreach (var ic in VectorIcons.Data.Keys)
+    {
+        using (var gp = VectorIcons.Parse(VectorIcons.Data[ic].Value))
+        {
+            var b = gp.GetBounds();
+            if (gp.PointCount > 1 && b.Left >= -0.5f && b.Top >= -0.5f && b.Right <= 24.5f && b.Bottom <= 24.5f) iconsOk++;
+            else Console.WriteLine("  icon out of box: " + ic + " " + b);
+        }
+    }
+    Check(iconsOk == VectorIcons.Data.Count && iconsOk > 50, "vector icons parse inside their 24px box: " + iconsOk);
     Check(st.NetDown >= 0 && st.NetUp >= 0, "network speed sampled: down " + st.NetDown.ToString("0") + " B/s, up " + st.NetUp.ToString("0") + " B/s");
     int bad = 0, total = 0;
     using (var gz = new System.IO.Compression.GZipStream(System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("ytdlp-sites.txt.gz"), System.IO.Compression.CompressionMode.Decompress))

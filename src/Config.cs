@@ -60,7 +60,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -111,7 +111,7 @@ namespace DropDeck
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(tools, StringComparer.OrdinalIgnoreCase);
             if (island == null) island = new IslandCfg();
-            if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "net" };
+            if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "volume", "net" };
             if (clipboard == null) clipboard = new ClipCfg();
             if (clipboard.types == null) clipboard.types = new List<string> { "files", "image", "text" };
             if (clipboard.ignoreProcesses == null) clipboard.ignoreProcesses = new List<string>();
@@ -152,6 +152,11 @@ namespace DropDeck
                 if (present) continue;
                 d.since = 0;
                 actions.Insert(Math.Min(i, actions.Count), d);
+            }
+            if (version < 3 && !island.info.Any(x => string.Equals(x, "volume", StringComparison.OrdinalIgnoreCase)))
+            {
+                int k = island.info.FindIndex(x => x != null && x.StartsWith("net", StringComparison.OrdinalIgnoreCase));
+                if (k < 0) island.info.Add("volume"); else island.info.Insert(k, "volume");
             }
             version = CurrentVersion;
             return true;

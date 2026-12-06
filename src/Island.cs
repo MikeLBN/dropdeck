@@ -225,6 +225,20 @@ namespace DropDeck
             if (Mode == Mode.Drag || Mode == Mode.DragOver) { endDragT.Stop(); endDragT.Start(); }
         }
 
+        /// <summary>Mouse wheel anywhere (from the hook): over the volume chip it changes the volume. True = handled (swallow it).</summary>
+        public bool OnGlobalWheel(int x, int y, int delta)
+        {
+            if (Mode != Mode.Peek) return false;
+            var h = HitAt(ToLogical(new Point(x, y)));
+            if (h == null || !h.Id.StartsWith("stat")) return false;
+            int si;
+            var cl = Chips();
+            if (!int.TryParse(h.Id.Substring(4), out si) || si >= cl.Count || cl[si].Item1 != "VOL") return false;
+            Volume.Change(delta / 120f * 0.02f);   // 2% per notch
+            Kick();
+            return true;
+        }
+
         public void OnGlobalButton(bool down)
         {
             buttonDown = down;
@@ -990,6 +1004,13 @@ namespace DropDeck
                             l.Add(Tuple.Create(stats.Charging ? "CHG" : "BAT", stats.Battery + "%", stats.Battery / 100f,
                                 stats.Battery <= 20 ? Theme.Bad : stats.Battery <= 40 ? Theme.Warn : Theme.Good));
                         break;
+                    case "volume":
+                    {
+                        float lv; bool mu;
+                        if (Volume.TryGet(out lv, out mu))
+                            l.Add(Tuple.Create("VOL", mu ? "Muted" : (lv * 100).ToString("0") + "%", mu ? 0f : lv, mu ? Theme.Faint : Color.FromArgb(255, 214, 10)));
+                        break;
+                    }
                     case "net":
                     case "network":
                         l.Add(Tuple.Create("NET", "\u2193 " + Rate(stats.NetDown) + "|\u2191 " + Rate(stats.NetUp), -2f, Color.Empty));
@@ -1022,7 +1043,7 @@ namespace DropDeck
             Theme.GlyphAt(g, Glyphs.Get("audio", null), T.IconSmall, Theme.A(accent, ca), tx + 7, card.Y + 67);
             float ow = M(origin, T.Small);
             Theme.Text(g, origin, T.Small, Theme.A(Theme.Mix(Theme.Faint, Theme.Fg, ha), ca), new RectangleF(tx + 20, card.Y + 58, tW - 20, 18));
-            Theme.GlyphAt(g, "\uE8A7", T.Tiny10, Theme.A(Theme.Mix(Theme.Faint, Theme.Fg, ha), ca), Math.Min(tx + 30 + ow, card.Right - 16), card.Y + 67);
+            Theme.GlyphAt(g, "external-link", T.Tiny10, Theme.A(Theme.Mix(Theme.Faint, Theme.Fg, ha), ca), Math.Min(tx + 30 + ow, card.Right - 16), card.Y + 67);
 
             // seek bar
             float bx = card.X + 14, bw = card.Width - 28, by = card.Y + 94;
@@ -1038,11 +1059,11 @@ namespace DropDeck
                 Theme.Text(g, "-" + Fmt(m.End - m.LivePos), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(bx + bw - 80, by + 5, 80, 15), StringAlignment.Far, false);
             }
 
-            Btn(g, Tg, "shuffle", "", m.CanShuffle, m.Shuffle, T.IconSmall, ca, accent);
-            Btn(g, Tg, "prev", "", m.CanPrev, false, T.Icon, ca, accent);
-            Btn(g, Tg, "pp", m.Playing ? "" : "", m.CanPlayPause, false, T.IconBig, ca, accent);
-            Btn(g, Tg, "next", "", m.CanNext, false, T.Icon, ca, accent);
-            Btn(g, Tg, "repeat", m.Repeat == 1 ? "" : "", m.CanRepeat, m.Repeat > 0, T.IconSmall, ca, accent);
+            Btn(g, Tg, "shuffle", "shuffle", m.CanShuffle, m.Shuffle, T.IconSmall, ca, accent);
+            Btn(g, Tg, "prev", "skip-back", m.CanPrev, false, T.IconSmall, ca, accent);
+            Btn(g, Tg, "pp", m.Playing ? "pause" : "play", m.CanPlayPause, false, T.IconSmall, ca, accent);
+            Btn(g, Tg, "next", "skip-forward", m.CanNext, false, T.IconSmall, ca, accent);
+            Btn(g, Tg, "repeat", m.Repeat == 1 ? "repeat-1" : "repeat", m.CanRepeat, m.Repeat > 0, T.IconSmall, ca, accent);
         }
 
         static string Rate(double b)
@@ -1194,6 +1215,9 @@ namespace DropDeck
                     }
                     if (h.Id.StartsWith("stat"))
                     {
+                        int si;
+                        var cl = Chips();
+                        if (int.TryParse(h.Id.Substring(4), out si) && si < cl.Count && cl[si].Item1 == "VOL") { Volume.ToggleMute(); Kick(); return; }
                         SetMode(Mode.Idle);
                         try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { }
                         return;

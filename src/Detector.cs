@@ -56,6 +56,11 @@ namespace DropDeck
                         app.Island.OnGlobalButton(false);
                         if (was) app.Island.OnGlobalDragEnded();
                     }
+                    else if (msg == 0x020A)   // WM_MOUSEWHEEL
+                    {
+                        int delta = (short)((m.mouseData >> 16) & 0xFFFF);
+                        if (app.Island.OnGlobalWheel(m.pt.X, m.pt.Y, delta)) return new IntPtr(1);
+                    }
                     else if (msg == Native.WM_MOUSEMOVE)
                     {
                         if (down && !candidate && (Math.Abs(m.pt.X - downPt.X) > threshold || Math.Abs(m.pt.Y - downPt.Y) > threshold))
