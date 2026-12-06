@@ -190,14 +190,15 @@ namespace DropDeck
             scale = sc;
             GdiText.Scale = sc;
             Rectangle wa = s.WorkingArea;
-            winX = wa.X + (wa.Width - w) / 2;
+            winX = cfg.HAlign < 0 ? wa.X : cfg.HAlign > 0 ? wa.Right - w : wa.X + (wa.Width - w) / 2;
             winY = cfg.Bottom ? wa.Bottom - h : wa.Y;
         }
 
         RectangleF Shape(float w, float h)
         {
             float y = cfg.Bottom ? HL - cfg.offset - h : cfg.offset;
-            return new RectangleF((WL - w) / 2f, y, w, h);
+            float x = cfg.HAlign < 0 ? cfg.offset : cfg.HAlign > 0 ? WL - cfg.offset - w : (WL - w) / 2f;   // corners keep the margin; it grows away from them
+            return new RectangleF(x, y, w, h);
         }
 
         RectangleF ToScreen(RectangleF l)
@@ -280,14 +281,21 @@ namespace DropDeck
             Peek(false);
         }
 
-        public void Peek(bool fromTray)
+        void LoadPeekContent(bool fromTray)
         {
-            if (Mode == Mode.Drag || Mode == Mode.DragOver) return;
             clipHidden = dismissedSeq != 0 && SafeSeq() == dismissedSeq;
             content = clipHidden ? null : Content.FromClipboard(cfg);
             acts = content == null ? new List<ActionDef>() : app.ActionsFor(content, "clipboard");
             graceUntil = fromTray ? DateTime.Now.AddSeconds(5) : DateTime.MinValue;
             stats.Sample(true, WantsNet());
+        }
+
+        bool Pinned { get { return cfg.island.keepOpen && cfg.island.enabled; } }
+
+        public void Peek(bool fromTray)
+        {
+            if (Mode == Mode.Drag || Mode == Mode.DragOver) return;
+            LoadPeekContent(fromTray);
             SetMode(Mode.Peek);
         }
 
@@ -326,7 +334,7 @@ namespace DropDeck
             else
             {
                 alertOn = true; alertText = text; alertLog = logPath;
-                if (Mode == Mode.Idle) SetMode(Mode.Alert);
+                if (Mode == Mode.Idle || (Mode == Mode.Peek && Pinned)) SetMode(Mode.Alert);
             }
         }
 
@@ -339,7 +347,7 @@ namespace DropDeck
             doneTitle = title;
             doneFiles = existing;
             doneUntil = DateTime.Now.AddSeconds(9);
-            if (Mode == Mode.Idle) SetMode(Mode.Done);
+            if (Mode == Mode.Idle || (Mode == Mode.Peek && Pinned)) SetMode(Mode.Done);
             else if (Mode == Mode.Done) Relayout();
             else donePending = true;
         }
@@ -380,6 +388,7 @@ namespace DropDeck
         {
             if (m == Mode.Idle && alertOn) m = Mode.Alert;
             else if (m == Mode.Idle && donePending) { donePending = false; doneUntil = DateTime.Now.AddSeconds(9); m = Mode.Done; }
+            else if (m == Mode.Idle && cfg.island.keepOpen && cfg.island.enabled) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
             Mode = m;
             hoverId = null;
             ghost = false;
@@ -405,7 +414,8 @@ namespace DropDeck
         void UpdateAlphaTarget()
         {
             bool busy = app.Jobs.AnyRunning() || FlashActive();
-            if (Mode == Mode.Idle)
+            if (Mode == Mode.Peek && Pinned && fullscreen && cfg.hideInFullscreen) alphaT = 0f;   // pinned, but not over games/videos
+            else if (Mode == Mode.Idle)
             {
                 if (fullscreen && cfg.hideInFullscreen) alphaT = 0f;
                 else if (!cfg.island.enabled && !busy) alphaT = 0f;
@@ -547,6 +557,8 @@ namespace DropDeck
             tw = MaxW; tr = 30;
             var chipRects = new List<RectangleF>();
             float chipsBottom = LayoutChips(Chips(), chipRects);
+            float pinX = Math.Max(150, (chipRects.Count > 0 ? chipRects[0].X : tw - 18) - 40);
+            hits.Add(new Hit { Id = "pin", R = new RectangleF(pinX, 16, 30, 30) });
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
             float y = Math.Max(88, chipsBottom + 8);
             if (cfg.island.media && media != null)
@@ -1000,6 +1012,14 @@ namespace DropDeck
                 }
             }
 
+            var pinHit = hits.FirstOrDefault(x => x.Id == "pin");
+            if (pinHit != null)
+            {
+                float pcx = Tg.X + pinHit.R.X + 15, pcy = Tg.Y + pinHit.R.Y + 15, ph = HL_("pin");
+                if (Pinned) Theme.Circle(g, pcx, pcy, 14, Theme.A(accent, ca));
+                else Theme.Circle(g, pcx, pcy, 14, Theme.A(Color.FromArgb((int)(18 + 30 * ph), 255, 255, 255), ca));
+                Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(Pinned ? Color.White : Theme.Mix(Theme.Sub, Color.White, ph), ca), pcx, pcy);
+            }
             if (mediaY >= 0 && media != null) { DrawMediaCard(g, Tg, ca, accent); DrawSources(g, Tg, ca, accent); }
 
             // jobs
@@ -1215,6 +1235,7 @@ namespace DropDeck
                     break;
                 case Mode.ClipOpen:
                 case Mode.Peek:
+                    if (Mode == Mode.Peek && Pinned) break;   // pinned open
                     if (inside) { outsideSince = DateTime.MinValue; graceUntil = DateTime.MinValue; }
                     else if (DateTime.Now < graceUntil) { }
                     else if (outsideSince == DateTime.MinValue) outsideSince = DateTime.Now;
@@ -1278,6 +1299,13 @@ namespace DropDeck
                     var h = HitAt(ToLogical(sp));
                     if (h == null) return;
                     if (h.Id == "dismiss") { DismissClipboard(); SetMode(Mode.Idle); return; }
+                    if (h.Id == "pin")
+                    {
+                        cfg.island.keepOpen = !cfg.island.keepOpen;
+                        app.SaveConfig();
+                        Relayout();
+                        return;
+                    }
                     if (h.Id == "clipdismiss")
                     {
                         DismissClipboard();

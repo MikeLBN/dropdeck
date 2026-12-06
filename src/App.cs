@@ -114,6 +114,12 @@ namespace DropDeck
             tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) Island.Peek(true); };
         }
 
+        /// <summary>Saves settings changed from the island itself (e.g. the pin).</summary>
+        public void SaveConfig()
+        {
+            try { Cfg.Save(ConfigPath); } catch { }
+        }
+
         public static string ConfigFilePath()
         {
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DropDeck", "config.json");

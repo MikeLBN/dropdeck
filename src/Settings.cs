@@ -367,8 +367,8 @@ namespace DropDeck
 
             Caption("Position");
             c = Card();
-            Row(c, "Edge", null, Seg(new[] { "Top", "Bottom" }, new[] { "top", "bottom" }, cfg.position, v => cfg.position = v));
-            Row(c, "Distance from edge", null, SliderBox(0, 48, cfg.offset, 1, v => v.ToString("0") + " px", v => cfg.offset = (int)v));
+            Row(c, "Where", "Click a spot on the screen", PositionPicker());
+            Row(c, "Distance from edge", "Also the margin from the side in a corner", SliderBox(0, 48, cfg.offset, 1, v => v.ToString("0") + " px", v => cfg.offset = (int)v));
             int n = 1;
             try { n = System.Windows.Forms.Screen.AllScreens.Length; } catch { }
             var labels = new List<string> { "Main" };
@@ -392,6 +392,7 @@ namespace DropDeck
             var c = Card();
             Row(c, "Show the clock", "Off: the island only appears for drops, copies and jobs", Toggle(i.enabled, v => i.enabled = v));
             Row(c, "Show the date next to the time", null, Toggle(i.showDate, v => i.showDate = v));
+            Row(c, "Keep the island open", "Same as the pin in the opened island", Toggle(i.keepOpen, v => i.keepOpen = v));
             Row(c, "Time format", "HH:mm, HH:mm:ss, h:mm tt …", Field(i.timeFormat, 160, v => i.timeFormat = v));
             Row(c, "Date format", "dddd, d MMMM · ddd d MMM · dd.MM.yyyy …", Field(i.dateFormat, 160, v => i.dateFormat = v));
             Row(c, "Language for dates", "en-GB, pl-PL …", Field(i.culture, 160, v => i.culture = v));
@@ -1005,6 +1006,30 @@ namespace DropDeck
             return b;
         }
 
+        /// <summary>A little screen with six spots: top/bottom × left/centre/right.</summary>
+        FrameworkElement PositionPicker()
+        {
+            var screen = new Border { Width = 150, Height = 92, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1.5), BorderBrush = P("Sub"), Background = P("Ctrl"), Padding = new Thickness(6) };
+            var grid = new Grid();
+            for (int r = 0; r < 2; r++) grid.RowDefinitions.Add(new RowDefinition());
+            for (int k = 0; k < 3; k++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            string[,] vals = { { "top-left", "top", "top-right" }, { "bottom-left", "bottom", "bottom-right" } };
+            string grp = "pos" + (segN++);
+            for (int r = 0; r < 2; r++)
+                for (int k = 0; k < 3; k++)
+                {
+                    string v = vals[r, k];
+                    var rb = new RadioButton { GroupName = grp, Style = (Style)res["Spot"], IsChecked = cfg.position == v, ToolTip = v.Replace("-", " "),
+                                               VerticalAlignment = r == 0 ? VerticalAlignment.Top : VerticalAlignment.Bottom,
+                                               HorizontalAlignment = k == 0 ? HorizontalAlignment.Left : k == 2 ? HorizontalAlignment.Right : HorizontalAlignment.Center };
+                    rb.Click += delegate { cfg.position = v; Changed(); };
+                    Grid.SetRow(rb, r); Grid.SetColumn(rb, k);
+                    grid.Children.Add(rb);
+                }
+            screen.Child = grid;
+            return screen;
+        }
+
         FrameworkElement AccentPicker()
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
@@ -1135,6 +1160,21 @@ namespace DropDeck
         </Setter.Value></Setter>
       </Trigger>
     </Style.Triggers>
+  </Style>
+
+  <Style x:Key='Spot' TargetType='RadioButton'>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Template'><Setter.Value>
+      <ControlTemplate TargetType='RadioButton'>
+        <Grid Background='Transparent' Width='40' Height='34'>
+          <Border x:Name='b' Width='30' Height='9' CornerRadius='4.5' Background='{DynamicResource TrackOff}' VerticalAlignment='{TemplateBinding VerticalAlignment}' HorizontalAlignment='{TemplateBinding HorizontalAlignment}'/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource Faint}'/></Trigger>
+          <Trigger Property='IsChecked' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource Accent}'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
   </Style>
 
   <Style x:Key='Seg' TargetType='RadioButton'>

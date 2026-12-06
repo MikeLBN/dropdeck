@@ -40,7 +40,7 @@ The settings window runs as its own small process, so the island stays light. Ev
 
 | Key | Meaning |
 |---|---|
-| `position` | `top` or `bottom` |
+| `position` | `top`, `bottom`, `top-left`, `top-right`, `bottom-left` or `bottom-right` |
 | `dragDetection` | `smart` (default), `always` (shows for any mouse drag) or `edge` (only when you drag onto the island area) |
 | `clipboard.seconds` | how long the "Copied" pill stays; `0` = never pop up (clipboard still shows in the opened island) |
 | `clipboard.types` | any of `files`, `image`, `text` |
