@@ -12,7 +12,7 @@ static class TestMain {
     Check(cfg.actions[0].dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions[0].dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
-    Check(cfg.island.info.Count == 4 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
+    Check(cfg.island.info.Count == 5 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
     Check(cfg.tools.ContainsKey("7Z"), "tools case-insensitive");
     var partial = Config.Parse("{\"accent\":\"#ff0000\"}");
     Check(partial.island != null && partial.island.enabled && partial.actions.Count==0, "partial config gets defaults");
@@ -63,6 +63,8 @@ static class TestMain {
     YtdlpSites.ExcludeDomains = new List<string>(); YtdlpSites.ExtraDomains = new List<string>{"fishhub.pl"};
     Check(Content.FromText("https://fishhub.pl/film").Site != null, "extra domain");
     Directory.Delete(d, true);
+    var st = new Stats(); st.Sample(false, true); System.Threading.Thread.Sleep(600); st.Sample(false, true);
+    Check(st.NetDown >= 0 && st.NetUp >= 0, "network speed sampled: down " + st.NetDown.ToString("0") + " B/s, up " + st.NetUp.ToString("0") + " B/s");
     int bad = 0, total = 0;
     using (var gz = new System.IO.Compression.GZipStream(System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("ytdlp-sites.txt.gz"), System.IO.Compression.CompressionMode.Decompress))
     using (var r = new StreamReader(gz)) { string l; while ((l = r.ReadLine()) != null) { int t = l.IndexOf('\t'); if (t < 0) continue; total++;

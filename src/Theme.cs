@@ -179,8 +179,40 @@ namespace DropDeck
         public bool Charging;
         public ulong UptimeMs;
 
-        public void Sample(bool disk)
+        long lastRx = -1, lastTx;
+        DateTime lastNet;
+        public double NetDown = -1, NetUp = -1;
+
+        /// <summary>Bytes/s over adapters that have a gateway (the real internet link), so VPN/virtual adapters don't double-count.</summary>
+        void SampleNet()
         {
+            long rx = 0, tx = 0;
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                try
+                {
+                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
+                    if (ni.GetIPProperties().GatewayAddresses.Count == 0) continue;
+                    var s = ni.GetIPStatistics();
+                    rx += s.BytesReceived;
+                    tx += s.BytesSent;
+                }
+                catch { }
+            }
+            var now = DateTime.UtcNow;
+            double dt = (now - lastNet).TotalSeconds;
+            if (lastRx >= 0 && dt > 0.2 && rx >= lastRx && tx >= lastTx)
+            {
+                NetDown = (rx - lastRx) / dt;
+                NetUp = (tx - lastTx) / dt;
+            }
+            lastRx = rx; lastTx = tx; lastNet = now;
+        }
+
+        public void Sample(bool disk, bool net)
+        {
+            if (net) { try { SampleNet(); } catch { } }
             try
             {
                 Native.FILETIME i, k, u;

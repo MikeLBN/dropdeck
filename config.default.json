@@ -27,7 +27,7 @@
     "culture": "en-GB",
     "showDate": false,
     "media": true,
-    "info": ["cpu", "ram", "disk", "battery"],
+    "info": ["cpu", "ram", "disk", "battery", "net"],
     "peekDwellMs": 400,
     "ghostOpacity": 0.2,
     "monitor": "primary"

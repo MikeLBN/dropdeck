@@ -105,7 +105,7 @@ namespace DropDeck
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(tools, StringComparer.OrdinalIgnoreCase);
             if (island == null) island = new IslandCfg();
-            if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery" };
+            if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "net" };
             if (clipboard == null) clipboard = new ClipCfg();
             if (clipboard.types == null) clipboard.types = new List<string> { "files", "image", "text" };
             if (clipboard.ignoreProcesses == null) clipboard.ignoreProcesses = new List<string>();

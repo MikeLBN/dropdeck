@@ -277,13 +277,13 @@ namespace DropDeck
             c = Card();
             Row(c, "Open after resting the mouse", "On the island or at the very top edge", SliderBox(0, 1500, i.peekDwellMs, 50, v => v.ToString("0") + " ms", v => i.peekDwellMs = (int)v));
             var chips = new WrapPanel();
-            foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "uptime", "Uptime" } })
+            foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
             {
                 string key = kv[0];
                 var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.info.Any(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase)) };
                 cb.Click += delegate
                 {
-                    var order = new[] { "cpu", "ram", "disk", "battery", "uptime" };
+                    var order = new[] { "cpu", "ram", "disk", "battery", "uptime", "net" };
                     var set = new HashSet<string>(i.info.Select(x => x.ToLowerInvariant()));
                     if (cb.IsChecked == true) set.Add(key); else set.Remove(key);
                     i.info = order.Where(x => set.Contains(x)).ToList();
@@ -291,7 +291,7 @@ namespace DropDeck
                 };
                 chips.Children.Add(cb);
             }
-            Row(c, "System info", "Up to four are shown", chips);
+            Row(c, "System info", "Click any of them in the island to open Task Manager", chips);
         }
 
         void PageClipboard()

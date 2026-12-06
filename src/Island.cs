@@ -101,7 +101,7 @@ namespace DropDeck
         {
             IntPtr h = Handle;   // create the window now (needed for drops and BeginInvoke)
             ApplyConfig();
-            stats.Sample(true);
+            stats.Sample(true, WantsNet());
             tick.Start();
         }
 
@@ -257,7 +257,7 @@ namespace DropDeck
             content = Content.FromClipboard(cfg);
             acts = content == null ? new List<ActionDef>() : app.ActionsFor(content, "clipboard");
             graceUntil = fromTray ? DateTime.Now.AddSeconds(5) : DateTime.MinValue;
-            stats.Sample(true);
+            stats.Sample(true, WantsNet());
             SetMode(Mode.Peek);
         }
 
@@ -353,6 +353,12 @@ namespace DropDeck
             else alphaT = 1f;
         }
 
+        bool WantsNet()
+        {
+            foreach (var k in cfg.island.info) if (k != null && k.StartsWith("net", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         bool FlashActive() { return flashText != null && DateTime.Now < flashUntil; }
 
         string ClockText() { return DateTime.Now.ToString(cfg.island.timeFormat, culture); }
@@ -428,10 +434,32 @@ namespace DropDeck
             return rows * tileH + (rows - 1) * gap;
         }
 
+        /// <summary>Chip rectangles (relative to the island) in two columns; network spans both. Returns the bottom edge.</summary>
+        float LayoutChips(List<Tuple<string, string, float, Color>> chips, List<RectangleF> rects)
+        {
+            float cw = 92, chh = 30, gap = 6;
+            float x0 = tw - 18 - (2 * cw + gap);
+            int col = 0, row = 0;
+            for (int i = 0; i < chips.Count && i < 6; i++)
+            {
+                bool wide = chips[i].Item3 <= -2;
+                if (wide && col == 1) { row++; col = 0; }
+                float x = x0 + col * (cw + gap), y = 16 + row * (chh + gap);
+                rects.Add(new RectangleF(x, y, wide ? 2 * cw + gap : cw, chh));
+                if (wide) { row++; col = 0; }
+                else if (++col == 2) { col = 0; row++; }
+            }
+            int rows = row + (col > 0 ? 1 : 0);
+            return 16 + rows * (chh + gap);
+        }
+
         void LayoutPeek()
         {
             tw = 440; tr = 30;
-            float y = 88;
+            var chipRects = new List<RectangleF>();
+            float chipsBottom = LayoutChips(Chips(), chipRects);
+            for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
+            float y = Math.Max(88, chipsBottom + 8);
             if (cfg.island.media && media != null)
             {
                 mediaY = y;
@@ -766,16 +794,26 @@ namespace DropDeck
             Theme.Text(g, ClockText(), T.Big, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 22, Tg.Y + 12, 200, 46));
             Theme.Text(g, DateText(), T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 24, Tg.Y + 58, 200, 18));
 
-            // info chips (2x2)
+            // info chips: click opens Task Manager
             var chips = Chips();
-            float cw = 92, chh = 30, gap = 6;
-            float x0 = Tg.Right - 18 - (2 * cw + gap);
-            for (int i = 0; i < chips.Count && i < 4; i++)
+            for (int i = 0; i < chips.Count; i++)
             {
                 var c = chips[i];
-                var r = new RectangleF(x0 + (i % 2) * (cw + gap), Tg.Y + 16 + (i / 2) * (chh + gap), cw, chh);
-                Theme.Fill(g, r, 10, Theme.A(Color.FromArgb(18, 255, 255, 255), ca));
+                var h = hits.FirstOrDefault(x => x.Id == "stat" + i);
+                if (h == null) break;
+                var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
+                float hs = HL_(h.Id);
+                Theme.Fill(g, r, 10, Theme.A(Color.FromArgb((int)(18 + 22 * hs), 255, 255, 255), ca));
                 Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 8, r.Y + 3, 40, 15));
+                if (c.Item3 <= -2)
+                {
+                    // network: down and up side by side, tinted arrows, no bar
+                    float half = (r.Width - 44) / 2;
+                    string[] parts = c.Item2.Split('|');
+                    Theme.Text(g, parts[0], T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 36, r.Y + 2, half, 26), StringAlignment.Far, false);
+                    Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 36 + half, r.Y + 2, half, 26), StringAlignment.Far, false);
+                    continue;
+                }
                 Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 30, r.Y + 2, r.Width - 38, 17), StringAlignment.Far, false);
                 if (c.Item3 >= 0)
                 {
@@ -840,6 +878,10 @@ namespace DropDeck
                             l.Add(Tuple.Create(stats.Charging ? "CHG" : "BAT", stats.Battery + "%", stats.Battery / 100f,
                                 stats.Battery <= 20 ? Theme.Bad : stats.Battery <= 40 ? Theme.Warn : Theme.Good));
                         break;
+                    case "net":
+                    case "network":
+                        l.Add(Tuple.Create("NET", "\u2193 " + Rate(stats.NetDown) + "|\u2191 " + Rate(stats.NetUp), -2f, Color.Empty));
+                        break;
                     case "uptime":
                     {
                         var up = TimeSpan.FromMilliseconds(stats.UptimeMs);
@@ -889,6 +931,15 @@ namespace DropDeck
             Btn(g, Tg, "pp", m.Playing ? "" : "", m.CanPlayPause, false, T.IconBig, ca, accent);
             Btn(g, Tg, "next", "", m.CanNext, false, T.Icon, ca, accent);
             Btn(g, Tg, "repeat", m.Repeat == 1 ? "" : "", m.CanRepeat, m.Repeat > 0, T.IconSmall, ca, accent);
+        }
+
+        static string Rate(double b)
+        {
+            if (b < 0) return "–";
+            if (b < 1024) return b.ToString("0") + " B/s";
+            if (b < 1024 * 1024) { double k = b / 1024; return k.ToString(k < 10 ? "0.0" : "0") + " KB/s"; }
+            double m = b / (1024 * 1024);
+            return m.ToString(m < 100 ? "0.0" : "0") + " MB/s";
         }
 
         string MediaOrigin()
@@ -997,6 +1048,12 @@ namespace DropDeck
                     var h = HitAt(ToLogical(sp));
                     if (h == null) return;
                     if (h.Id == "dismiss") { SetMode(Mode.Idle); return; }
+                    if (h.Id.StartsWith("stat"))
+                    {
+                        SetMode(Mode.Idle);
+                        try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { }
+                        return;
+                    }
                     if (h.Tile >= 0 && h.Tile < acts.Count && content != null)
                     {
                         var a = acts[h.Tile]; var c = content;
@@ -1105,6 +1162,7 @@ namespace DropDeck
             hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "app" : null;
             hl.Clear();
             if (hoverId != null) hl[hoverId] = 1f;
+            if (m == Mode.Peek) { System.Threading.Thread.Sleep(700); stats.Sample(false, true); }
             float oldScale = scale;
             scale = renderScale;
             GdiText.Scale = renderScale;
@@ -1135,7 +1193,7 @@ namespace DropDeck
         void OnTick()
         {
             tickCount++;
-            stats.Sample(tickCount % 15 == 0);
+            stats.Sample(tickCount % 15 == 0, WantsNet());
             if (cfg.hideInFullscreen)
             {
                 bool fs = false;
