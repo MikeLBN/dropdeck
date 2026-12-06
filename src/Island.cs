@@ -370,7 +370,9 @@ namespace DropDeck
                 case Mode.Clip:
                 {
                     float w = M("Copied", T.Title) + M(content != null ? content.Snippet : "", T.Body) + 92;
-                    tw = Clamp(w, 200, 440); th = 42; tr = 21; break;
+                    tw = Clamp(w, 220, 470); th = 42; tr = 21;
+                    hits.Add(new Hit { Id = "dismiss", R = new RectangleF(tw - 37, 6, 30, 30) });
+                    break;
                 }
                 case Mode.Alert:
                 {
@@ -386,6 +388,7 @@ namespace DropDeck
                     float gh = LayoutTiles(68, cols);
                     th = 68 + (acts.Count > 0 ? gh : 30) + 16;
                     tr = 28;
+                    if (Mode == Mode.ClipOpen) hits.Add(new Hit { Id = "dismiss", R = new RectangleF(tw - 46, 15, 30, 30) });
                     break;
                 }
                 case Mode.Peek: LayoutPeek(); break;
@@ -556,6 +559,7 @@ namespace DropDeck
                     case Mode.ClipOpen:
                         DrawHeader(g, Tg, 16, ca, accent);
                         DrawTiles(g, Tg, ca, accent);
+                        DrawDismiss(g, Tg, ca);
                         break;
                     case Mode.Peek: DrawPeek(g, Tg, ca, accent); break;
                 }
@@ -663,8 +667,18 @@ namespace DropDeck
             Theme.GlyphAt(g, content != null ? content.Glyph : Glyphs.Get("paste", null), T.IconSmall, Theme.A(Color.White, ca), Tg.X + 22, cy);
             float w1 = M("Copied", T.Title);
             Theme.Text(g, "Copied", T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 44, Tg.Y, w1 + 4, Tg.Height));
-            Theme.Text(g, content != null ? content.Snippet : "", T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 50 + w1, Tg.Y, Tg.Width - 50 - w1 - 30, Tg.Height));
-            Theme.GlyphAt(g, Glyphs.Get("chevron", null), T.IconSmall, Theme.A(Theme.Faint, ca), Tg.Right - 18, cy);
+            Theme.Text(g, content != null ? content.Snippet : "", T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 50 + w1, Tg.Y, Tg.Width - 50 - w1 - 44, Tg.Height));
+            DrawDismiss(g, Tg, ca);
+        }
+
+        void DrawDismiss(Graphics g, RectangleF Tg, float ca)
+        {
+            var h = hits.FirstOrDefault(x => x.Id == "dismiss");
+            if (h == null) return;
+            float hi = HL_("dismiss");
+            float cx = Tg.X + h.R.X + h.R.Width / 2, cy = Tg.Y + h.R.Y + h.R.Height / 2;
+            Theme.Circle(g, cx, cy, 13, Theme.A(Color.FromArgb((int)(34 + 40 * hi), 255, 255, 255), ca));
+            Theme.GlyphAt(g, Glyphs.Get("close", null), T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), cx, cy);
         }
 
         void DrawAlert(Graphics g, RectangleF Tg, float ca)
@@ -692,8 +706,9 @@ namespace DropDeck
             if (Mode == Mode.DragOver) title = acts.Count > 0 ? "Drop on an action" : title;
             else if (Mode == Mode.ClipOpen) title = "Clipboard · " + title;
             if (Mode == Mode.DragOver && content != null) sub = content.Title + " · " + content.Subtitle;
-            Theme.Text(g, title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 64, Tg.Y + y, Tg.Width - 80, 20));
-            Theme.Text(g, sub, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 64, Tg.Y + y + 19, Tg.Width - 80, 18));
+            float tW = Tg.Width - (Mode == Mode.ClipOpen ? 116 : 80);
+            Theme.Text(g, title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 64, Tg.Y + y, tW, 20));
+            Theme.Text(g, sub, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 64, Tg.Y + y + 19, tW, 18));
             if (acts.Count == 0)
                 Theme.Text(g, "No actions match this content", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 16, Tg.Y + y + 50, Tg.Width - 32, 24), StringAlignment.Center, false);
         }
@@ -914,11 +929,12 @@ namespace DropDeck
             RectangleF r = ShapeScreen(true);
             r.Inflate(6 * scale, 6 * scale);
             bool inside = r.Contains(p);
-            if (Mode == Mode.Peek || Mode == Mode.ClipOpen) UpdateHover(p);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip) UpdateHover(p);
             switch (Mode)
             {
                 case Mode.Clip:
-                    if (inside) SetMode(Mode.ClipOpen);
+                    if (inside && hoverId == "dismiss") clipUntil = DateTime.Now.AddSeconds(2);   // reaching for the x: don't open, don't vanish
+                    else if (inside) SetMode(Mode.ClipOpen);
                     else if (DateTime.Now > clipUntil) SetMode(Mode.Idle);
                     break;
                 case Mode.ClipOpen:
@@ -934,7 +950,7 @@ namespace DropDeck
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (Mode == Mode.Peek || Mode == Mode.ClipOpen) UpdateHover(Cursor.Position);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip) UpdateHover(Cursor.Position);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -956,13 +972,17 @@ namespace DropDeck
                     SetMode(Mode.Idle);
                     return;
                 case Mode.Clip:
-                    SetMode(Mode.ClipOpen);
+                {
+                    var hx = HitAt(ToLogical(sp));
+                    SetMode(hx != null && hx.Id == "dismiss" ? Mode.Idle : Mode.ClipOpen);
                     return;
+                }
                 case Mode.Peek:
                 case Mode.ClipOpen:
                 {
                     var h = HitAt(ToLogical(sp));
                     if (h == null) return;
+                    if (h.Id == "dismiss") { SetMode(Mode.Idle); return; }
                     if (h.Tile >= 0 && h.Tile < acts.Count && content != null)
                     {
                         var a = acts[h.Tile]; var c = content;

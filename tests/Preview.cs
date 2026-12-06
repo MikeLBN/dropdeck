@@ -43,6 +43,8 @@ namespace DropDeck
             Save(island.Snapshot(Mode.DragOver, Content.FromPaths(files), null, 2f), outDir, "5-dragover");
             Save(island.Snapshot(Mode.Clip, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f), outDir, "6-clip");
 
+            Save(island.Snapshot(Mode.ClipOpen, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f), outDir, "7-clipopen");
+
             string cfgPath = Path.Combine(tmp, "config.json");
             cfg.Save(cfgPath);
             SettingsApp.RenderPages(cfgPath, outDir);

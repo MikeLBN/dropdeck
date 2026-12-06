@@ -39,7 +39,7 @@ namespace DropDeck
     sealed class Theme : IDisposable
     {
         public TFont Clock, Big, Title, Body, BodyBold, Small, Tiny, Medium;
-        public Font Icon, IconSmall, IconBig;
+        public Font Icon, IconSmall, IconBig, Tiny10;
 
         public static readonly Color Bg = Color.FromArgb(255, 8, 8, 10);
         public static readonly Color Fg = Color.FromArgb(245, 255, 255, 255);
@@ -64,6 +64,7 @@ namespace DropDeck
             Icon = new Font(icons, 16f, FontStyle.Regular, GraphicsUnit.Pixel);
             IconSmall = new Font(icons, 13f, FontStyle.Regular, GraphicsUnit.Pixel);
             IconBig = new Font(icons, 18f, FontStyle.Regular, GraphicsUnit.Pixel);
+            Tiny10 = new Font(icons, 10f, FontStyle.Regular, GraphicsUnit.Pixel);
         }
 
         static string First(params string[] names)
@@ -77,7 +78,7 @@ namespace DropDeck
 
         public void Dispose()
         {
-            foreach (var f in new[] { Icon, IconSmall, IconBig }) f.Dispose();
+            foreach (var f in new[] { Icon, IconSmall, IconBig, Tiny10 }) f.Dispose();
         }
 
         // ---- drawing helpers -------------------------------------------------

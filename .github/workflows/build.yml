@@ -54,6 +54,16 @@ jobs:
           name: previews
           path: previews/
 
+      - name: Push previews to the 'previews' branch
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          Set-Location previews
+          git init -q -b previews
+          git -c user.name=github-actions -c user.email=actions@github.com add .
+          git -c user.name=github-actions -c user.email=actions@github.com commit -q -m "Previews for $env:GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" previews
+
       - name: Package
         shell: pwsh
         run: |
