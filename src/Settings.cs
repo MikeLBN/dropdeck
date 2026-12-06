@@ -34,14 +34,10 @@ namespace DropDeck
             var shots = new List<string[]>();
             foreach (var p in SettingsWindow.Pages) shots.Add(new[] { p, "dark" });
             shots.Add(new[] { "General", "light" });
-            shots.Add(new[] { "General", "dark-mica" });
-            shots.Add(new[] { "General", "light-mica" });
             foreach (var shot in shots)
             {
                 string p = shot[0];
-                bool micaShot = shot[1].EndsWith("-mica");
-                w.PreviewTheme(micaShot ? shot[1].Replace("-mica", "") : shot[1]);
-                w.PreviewMica(micaShot);
+                w.PreviewTheme(shot[1]);
                 w.ShowPage(p);
                 var root = w.DetachRoot();
                 root.Measure(new Size(920, 1100));
@@ -51,7 +47,7 @@ namespace DropDeck
                 bmp.Render(root);
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(bmp));
-                using (var f = File.Create(Path.Combine(outDir, "settings-" + p.ToLowerInvariant() + (shot[1] == "dark" ? "" : "-" + shot[1]) + ".png"))) enc.Save(f);
+                using (var f = File.Create(Path.Combine(outDir, "settings-" + p.ToLowerInvariant() + (shot[1] == "light" ? "-light" : "") + ".png"))) enc.Save(f);
             }
         }
     }
@@ -93,7 +89,7 @@ namespace DropDeck
             root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(224) });
             root.ColumnDefinitions.Add(new ColumnDefinition());
 
-            side = new Border { BorderThickness = new Thickness(0) };
+            side = new Border { BorderThickness = new Thickness(0, 0, 1, 0) };
             var sp = new DockPanel { Margin = new Thickness(14, 20, 14, 16), LastChildFill = true };
             side.Child = sp;
 
@@ -128,10 +124,9 @@ namespace DropDeck
             sp.Children.Add(navPanel);
 
             scroller.Content = pageHost;
-            layer = new Border { CornerRadius = new CornerRadius(8, 0, 0, 0), BorderThickness = new Thickness(1, 1, 0, 0), Child = scroller };
-            Grid.SetColumn(layer, 1);
+            Grid.SetColumn(scroller, 1);
             root.Children.Add(side);
-            root.Children.Add(layer);
+            root.Children.Add(scroller);
             Content = root;
 
             ApplyLook();
@@ -196,14 +191,9 @@ namespace DropDeck
             }
         }
 
-        static readonly string[] PalKeys = { "Bg", "Side", "SideBorder", "Card", "Text", "Sub", "Faint", "Sep", "Ctrl", "SegSel", "Field", "FieldFocus", "NavHover", "ListHover", "ListSel", "TrackOff", "ScrollThumb", "Popup", "Layer", "NavSel", "CardBorder" };
-        static readonly string[] Light = { "#F3F3F3", "#F3F3F3", "#E5E5E5", "#FFFFFF", "#1C1C1E", "#5E5E63", "#8A8A8E", "#EBEBEB", "#FBFBFB", "#FFFFFF", "#FBFBFB", "#FFFFFF", "#0A000000", "#F5F5F5", "#EDEDED", "#D8D8DC", "#C2C2C6", "#FFFFFF", "#F9F9F9", "#0F000000", "#0F000000" };
-        static readonly string[] Dark = { "#202020", "#202020", "#2B2B2B", "#2B2B2B", "#F4F4F6", "#B4B4B8", "#8E8E93", "#3A3A3A", "#353535", "#5A5A5E", "#2F2F2F", "#1F1F1F", "#0FFFFFFF", "#333333", "#3D3D3D", "#4A4A4E", "#5A5A5E", "#2C2C2C", "#272727", "#0FFFFFFF", "#12FFFFFF" };
-        // Windows 11 Mica: the window shows the blurred wallpaper; surfaces are translucent layers on top (WinUI fill colours)
-        static readonly string[] LightMica = { "#00000000", "#00000000", "#00000000", "#B3FFFFFF", "#1C1C1E", "#5E5E63", "#8A8A8E", "#0F000000", "#B3FFFFFF", "#FFFFFFFF", "#B3FFFFFF", "#FFFFFFFF", "#0A000000", "#0A000000", "#12000000", "#33000000", "#59000000", "#FFF9F9F9", "#80FFFFFF", "#0F000000", "#0F000000" };
-        static readonly string[] DarkMica = { "#00000000", "#00000000", "#00000000", "#0DFFFFFF", "#F4F4F6", "#B4B4B8", "#8E8E93", "#15FFFFFF", "#0FFFFFFF", "#33FFFFFF", "#0FFFFFFF", "#B31C1C1C", "#0FFFFFFF", "#0FFFFFFF", "#17FFFFFF", "#33FFFFFF", "#45FFFFFF", "#FF2C2C2C", "#08FFFFFF", "#0FFFFFFF", "#12FFFFFF" };
-        bool mica;
-        Border layer;
+        static readonly string[] PalKeys = { "Bg", "Side", "SideBorder", "Card", "Text", "Sub", "Faint", "Sep", "Ctrl", "SegSel", "Field", "FieldFocus", "NavHover", "ListHover", "ListSel", "TrackOff", "ScrollThumb", "Popup" };
+        static readonly string[] Light = { "#F2F2F7", "#E9E9EE", "#D9D9DE", "#FFFFFF", "#1C1C1E", "#6C6C70", "#8E8E93", "#E5E5EA", "#E9E9EE", "#FFFFFF", "#F2F2F7", "#FFFFFF", "#DCDCE1", "#F2F2F7", "#E5E5EA", "#E3E3E8", "#C7C7CC", "#FFFFFF" };
+        static readonly string[] Dark = { "#1C1C1E", "#252527", "#38383A", "#2C2C2E", "#F2F2F7", "#AEAEB2", "#8E8E93", "#3A3A3C", "#3A3A3C", "#636366", "#3A3A3C", "#1C1C1E", "#38383A", "#3A3A3C", "#48484A", "#48484A", "#5A5A5E", "#2C2C2E" };
 
         bool IsDark()
         {
@@ -240,54 +230,15 @@ namespace DropDeck
             catch { }
         }
 
-        [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int L, R, T, B; }
-        [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGINS m);
-        [DllImport("ntdll.dll")] static extern int RtlGetVersion(ref OSVERSIONINFO v);
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct OSVERSIONINFO { public int Size, Major, Minor, Build, Platform; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Csd; }
-
-        static int WindowsBuild()
-        {
-            try { var v = new OSVERSIONINFO { Size = Marshal.SizeOf(typeof(OSVERSIONINFO)) }; RtlGetVersion(ref v); return v.Build; }
-            catch { return 0; }
-        }
-
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
             DarkTitleBar();
-            if (WindowsBuild() >= 22621)
-            {
-                try
-                {
-                    IntPtr h = new WindowInteropHelper(this).Handle;
-                    HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent;
-                    var m = new MARGINS { L = -1, R = -1, T = -1, B = -1 };
-                    DwmExtendFrameIntoClientArea(h, ref m);
-                    int backdrop = 2;   // DWMSBT_MAINWINDOW: Mica
-                    if (DwmSetWindowAttribute(h, 38, ref backdrop, 4) == 0)
-                    {
-                        mica = true;
-                        ApplyLook();
-                        ShowPage(page ?? "General");
-                    }
-                }
-                catch { }
-            }
-        }
-
-        /// <summary>CI preview: the Mica palette over a stand-in backdrop colour.</summary>
-        public void PreviewMica(bool on)
-        {
-            mica = on;
-            ApplyLook();
-            if (on) root.Background = new LinearGradientBrush(IsDark() ? Color.FromRgb(0x24, 0x22, 0x2A) : Color.FromRgb(0xEC, 0xEE, 0xF4),
-                                                              IsDark() ? Color.FromRgb(0x1C, 0x24, 0x2C) : Color.FromRgb(0xF3, 0xEE, 0xEA), 30);
         }
 
         void ApplyLook()
         {
-            var cols = IsDark() ? (mica ? DarkMica : Dark) : (mica ? LightMica : Light);
+            var cols = IsDark() ? Dark : Light;
             pal = new Dictionary<string, SolidColorBrush>();
             for (int i = 0; i < PalKeys.Length; i++)
             {
@@ -298,13 +249,10 @@ namespace DropDeck
             root.Background = P("Bg");
             side.Background = P("Side");
             side.BorderBrush = P("SideBorder");
-            if (layer != null) { layer.Background = P("Layer"); layer.BorderBrush = P("CardBorder"); }
-            Background = mica ? Brushes.Transparent : P("Bg");
             savedLabel.Foreground = P("Faint");
             root.SetResourceReference(TextElement.ForegroundProperty, "Text");
             DarkTitleBar();
-            var ac = cfg.AccentColor;
-            res["Accent"] = new SolidColorBrush(Color.FromRgb(ac.R, ac.G, ac.B));
+            res["Accent"] = new SolidColorBrush(ToColor(cfg.accent, "#0A84FF"));
             TextElement.SetFontFamily(root, UiFont(cfg.font));
             TextElement.SetFontSize(root, 13);
             TextOptions.SetTextFormattingMode(root, TextFormattingMode.Ideal);
@@ -409,15 +357,13 @@ namespace DropDeck
             Row(c, "Size", "Scales the whole island", SliderBox(50, 200, cfg.scale * 100, 5, v => v.ToString("0") + "%", v => cfg.scale = v / 100));
             Row(c, "Max width", "How wide the opened island and drop panel get", SliderBox(320, 640, cfg.maxWidth, 10, v => v.ToString("0") + " px", v => cfg.maxWidth = (int)v));
             Row(c, "Font", null, FontPicker());
-            Row(c, "Frosted glass", "Blurs what's behind the island (Windows 10 2004 or later)", Toggle(cfg.glass, v => cfg.glass = v));
-            Row(c, "Glass tint", "Lower is clearer, higher is darker", SliderBox(15, 95, cfg.glassTint * 100, 5, v => v.ToString("0") + "%", v => cfg.glassTint = v / 100));
             Row(c, "Settings window", null, Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
             {
                 cfg.settingsTheme = v;
                 ApplyLook();
                 Dispatcher.BeginInvoke(new Action(() => ShowPage("General")));
             }));
-            Row(c, "Accent colour", "The first one follows your Windows accent colour", AccentPicker());
+            Row(c, "Accent colour", "Drop zone, progress and highlights", AccentPicker());
 
             Caption("Position");
             c = Card();
@@ -902,8 +848,7 @@ namespace DropDeck
         StackPanel Card(Panel host)
         {
             var sp = new StackPanel();
-            host.Children.Add(new Border { Background = P("Card"), BorderBrush = P("CardBorder"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-                                           Padding = new Thickness(16, 2, 16, 2), Margin = new Thickness(0, 0, 0, 20), Child = sp });
+            host.Children.Add(new Border { Background = P("Card"), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 2, 16, 2), Margin = new Thickness(0, 0, 0, 20), Child = sp });
             return sp;
         }
 
@@ -1062,7 +1007,7 @@ namespace DropDeck
         FrameworkElement AccentPicker()
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
-            var presets = new[] { "system", "#0A84FF", "#5E5CE6", "#BF5AF2", "#FF375F", "#FF453A", "#FF9F0A", "#FFD60A", "#30D158", "#64D2FF", "#8E8E93" };
+            var presets = new[] { "#0A84FF", "#5E5CE6", "#BF5AF2", "#FF375F", "#FF453A", "#FF9F0A", "#FFD60A", "#30D158", "#64D2FF", "#8E8E93" };
             var rings = new List<Border>();
             TextBox hex = null;
             Action mark = delegate
@@ -1073,10 +1018,7 @@ namespace DropDeck
             {
                 string col = p;
                 var ring = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), BorderThickness = new Thickness(2), Margin = new Thickness(0, 0, 3, 0), Tag = col, Cursor = Cursors.Hand };
-                var sc = col == "system" ? Config.SystemAccent() : System.Drawing.Color.Empty;
-                ring.Child = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9),
-                                          Background = col == "system" ? (Brush)new SolidColorBrush(Color.FromRgb(sc.R, sc.G, sc.B)) : Br(col) };
-                if (col == "system") ring.ToolTip = "Windows accent colour";
+                ring.Child = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Br(col) };
                 ring.MouseLeftButtonUp += delegate
                 {
                     cfg.accent = col;
@@ -1088,8 +1030,7 @@ namespace DropDeck
             hex = Field(cfg.accent, 84, v =>
             {
                 cfg.accent = v.Trim();
-                var acc = cfg.AccentColor;
-                res["Accent"] = new SolidColorBrush(Color.FromRgb(acc.R, acc.G, acc.B));
+                res["Accent"] = new SolidColorBrush(ToColor(cfg.accent, "#0A84FF"));
                 mark();
             });
             hex.Margin = new Thickness(8, 0, 0, 0);
@@ -1217,17 +1158,14 @@ namespace DropDeck
     <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='RadioButton'>
-        <Grid Margin='0,1'>
-          <Border x:Name='b' CornerRadius='6' Background='Transparent' Padding='12,8'>
-            <ContentPresenter/>
-          </Border>
-          <Border x:Name='pill' Width='3' Height='16' CornerRadius='1.5' HorizontalAlignment='Left' Background='{DynamicResource Accent}' Visibility='Collapsed'/>
-        </Grid>
+        <Border x:Name='b' CornerRadius='8' Background='Transparent' Padding='10,7' Margin='0,1'>
+          <ContentPresenter/>
+        </Border>
         <ControlTemplate.Triggers>
           <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource NavHover}'/></Trigger>
           <Trigger Property='IsChecked' Value='True'>
-            <Setter TargetName='b' Property='Background' Value='{DynamicResource NavSel}'/>
-            <Setter TargetName='pill' Property='Visibility' Value='Visible'/>
+            <Setter TargetName='b' Property='Background' Value='{DynamicResource Accent}'/>
+            <Setter Property='Foreground' Value='White'/>
           </Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>

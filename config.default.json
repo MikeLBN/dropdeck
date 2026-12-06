@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "accent": "system",
+  "version": 3,
+  "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
   "offset": 8,
@@ -9,8 +9,6 @@
   "hideInFullscreen": true,
   "columns": 3,
   "maxWidth": 460,
-  "glass": true,
-  "glassTint": 0.55,
   "robocopyFlags": "/R:1 /W:2 /NJH /NDL /NC /NS",
 
   "tools": {
