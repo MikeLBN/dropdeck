@@ -9,7 +9,7 @@ static class TestMain {
     if (argv.Length > 1 && argv[0] == "--preview") return Preview.Run(argv[1], argv.Length > 2 ? argv[2] : null);
     var cfg = Config.Parse(Config.DefaultJson());
     Check(cfg.actions.Count == 21, "actions parsed: " + cfg.actions.Count);
-    Check(cfg.actions[0].dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions[0].dest);
+    Check(cfg.actions.First(a => a.name == "Movies").dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions.First(a => a.name == "Movies").dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
     Check(cfg.island.info.Count == 6 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
