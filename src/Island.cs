@@ -56,6 +56,10 @@ namespace DropDeck
         float tw = 96, th = 32, tr = 16;
 
         readonly Timer anim = new Timer { Interval = 1 };
+        readonly Timer marqueeT = new Timer { Interval = 33 };   // ~30 fps, only while a playing title overflows
+        bool marqueeActive;
+        double marqueeStart;
+        string marqueeLine;
         readonly Timer tick = new Timer { Interval = 1000 };
         readonly Timer poll = new Timer { Interval = 50 };
         readonly Timer dwellT = new Timer();
@@ -98,6 +102,11 @@ namespace DropDeck
             T = new Theme(app.Cfg.font);
             anim.Tick += delegate { Frame(); };
             tick.Tick += delegate { OnTick(); };
+            marqueeT.Tick += delegate
+            {
+                if (!marqueeActive || !shown) { marqueeT.Stop(); return; }
+                if (!anim.Enabled && (Mode == Mode.Idle || Mode == Mode.Peek)) Render();
+            };
             poll.Tick += delegate { OnPoll(); };
             dwellT.Tick += delegate { dwellT.Stop(); OnDwell(); };
             endDragT.Tick += delegate { endDragT.Stop(); if (Mode == Mode.Drag || Mode == Mode.DragOver) SetMode(Mode.Idle); };
@@ -352,6 +361,7 @@ namespace DropDeck
         {
             var old = media;
             media = m;
+            if (m != null && m.Line != marqueeLine) { marqueeLine = m.Line; marqueeStart = watch.Elapsed.TotalSeconds; }   // new track: start from the beginning
             if (m != null && m.Playing) lastPlaying = DateTime.Now;
             bool same = old != null && m != null && old.Line == m.Line && old.Playing == m.Playing && old.Art == m.Art && old.App == m.App;
             if (Mode == Mode.Idle) { if (!same) Relayout(); }   // compact pill shows nothing time-based
@@ -646,6 +656,7 @@ namespace DropDeck
             R.Intersect(new Rectangle(0, 0, surf.W, surf.H));
             if (R.Width <= 0 || R.Height <= 0) return;
 
+            marqueeActive = false;
             using (var g = Graphics.FromImage(surf.Bmp))
             {
                 g.SetClip(R);
@@ -666,6 +677,34 @@ namespace DropDeck
                 Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             }
             surf.Present(Handle, winX + R.X, winY + R.Y, R, (byte)Math.Max(0, Math.Min(255, alpha * 255)));
+            if (marqueeActive && !marqueeT.Enabled) marqueeT.Start();
+        }
+
+        /// <summary>
+        /// Text that scrolls when it doesn't fit (only while media plays): rests at the start, glides, loops with a gap,
+        /// soft-faded edges. <paramref name="bg"/> is the colour underneath, for the fades.
+        /// </summary>
+        void Marquee(Graphics g, string s, TFont f, Color c, RectangleF r, Color bg)
+        {
+            float w = M(s, f);
+            if (w <= r.Width - 1 || media == null || !media.Playing) { Theme.Text(g, s, f, c, r); return; }
+            marqueeActive = true;
+            const float gap = 40f, speed = 30f, pause = 2.2f;
+            float span = w + gap;
+            double t = Math.Max(0, watch.Elapsed.TotalSeconds - marqueeStart);
+            double cycle = pause + span / speed, tt = t % cycle;
+            float off = tt < pause ? 0f : (float)((tt - pause) * speed);
+            var st = g.Save();
+            g.IntersectClip(r);
+            Theme.Text(g, s, f, c, new RectangleF(r.X - off, r.Y, w + 4, r.Height));
+            if (off > 0) Theme.Text(g, s, f, c, new RectangleF(r.X - off + span, r.Y, w + 4, r.Height));
+            float fe = Math.Min(14f, r.Width / 6);
+            if (off > 0)
+                using (var lb = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, fe + 2, r.Height), bg, Color.FromArgb(0, bg), 0f))
+                    g.FillRectangle(lb, r.X, r.Y, fe, r.Height);
+            using (var rb = new LinearGradientBrush(new RectangleF(r.Right - fe - 1, r.Y, fe + 2, r.Height), Color.FromArgb(0, bg), bg, 0f))
+                g.FillRectangle(rb, r.Right - fe, r.Y, fe, r.Height);
+            g.Restore(st);
         }
 
         void DrawScene(Graphics g, RectangleF S)
@@ -763,7 +802,7 @@ namespace DropDeck
                 string remain = media.End > TimeSpan.Zero ? "-" + Fmt(media.End - media.LivePos) : "";
                 float rw = remain.Length > 0 ? M(remain, T.Medium) + 22 : 0;
                 float cw = M(ClockText(), T.Clock) + 14;
-                Theme.Text(g, media.Line, T.BodyBold, Theme.A(tc, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - cw - rw - 6, Tg.Height));
+                Marquee(g, media.Line, T.BodyBold, Theme.A(tc, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - cw - rw - 6, Tg.Height), Theme.Bg);
                 if (remain.Length > 0)
                     Theme.Text(g, remain, T.Medium, Theme.A(media.Playing ? accent : Theme.Faint, ca), new RectangleF(Tg.Right - cw - rw - 8, Tg.Y, rw, Tg.Height), StringAlignment.Far, false);
                 Theme.Text(g, ClockText(), T.Clock, Theme.A(Theme.Fg, ca), new RectangleF(Tg.Right - cw, Tg.Y, cw - 12, Tg.Height), StringAlignment.Far, false);
@@ -1033,7 +1072,7 @@ namespace DropDeck
             Theme.Fill(g, card, 20, Theme.A(Color.FromArgb(16, 255, 255, 255), ca));
             Art(g, m.Art, new RectangleF(card.X + 12, card.Y + 12, 68, 68), 12, ca, accent);
             float tx = card.X + 94, tW = card.Width - 106;
-            Theme.Text(g, m.Title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(tx, card.Y + 14, tW, 20));
+            Marquee(g, m.Title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(tx, card.Y + 14, tW, 20), Theme.Mix(Theme.Bg, Color.White, 16 / 255f));
             Theme.Text(g, string.IsNullOrEmpty(m.Album) || m.Album == m.Title ? m.Artist : m.Artist + " — " + m.Album, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(tx, card.Y + 36, tW, 18));
             float ha = HL_("app");
             var appHit = hits.FirstOrDefault(x => x.Id == "app");
@@ -1389,7 +1428,7 @@ namespace DropDeck
         {
             if (disposing)
             {
-                anim.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
+                anim.Dispose(); marqueeT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
                 if (surf != null) surf.Dispose();
                 T.Dispose();
             }
