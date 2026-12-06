@@ -33,6 +33,7 @@ namespace DropDeck
         public bool Robocopy, Visible;
         public string Mkdir;
         public bool ParseOutputs;   // yt-dlp / aria2: read the produced file paths from the output
+        public string FallbackArgs; // tried once if the step fails (yt-dlp without aria2)
     }
 
     class JobManager
@@ -153,16 +154,20 @@ namespace DropDeck
                 }
                 if (ytdlp && args.IndexOf("--print", StringComparison.OrdinalIgnoreCase) < 0)
                     args += " --print after_move:filepath --progress";   // final path (after merge / audio extraction), progress kept
+                string noAria = null;
                 if (ytdlp && app.Cfg.ytdlp.useAria2 && args.IndexOf("--downloader", StringComparison.OrdinalIgnoreCase) < 0)
                 {
-                    try { args += " --downloader " + Template.Q(Tools.Resolve("aria2c", app.Cfg)) + " --downloader-args \"aria2c:-x 16 -s 16 -k 1M\""; } catch { }
+                    // IPv4 only: aria2 doesn't fall back when IPv6 is advertised but unreachable
+                    try { noAria = args; args += " --downloader " + Template.Q(Tools.Resolve("aria2c", app.Cfg)) + " --downloader-args \"aria2c:-x 16 -s 16 -k 1M --disable-ipv6=true\""; } catch { noAria = null; }
                 }
+                if (aria && args.IndexOf("--disable-ipv6", StringComparison.OrdinalIgnoreCase) < 0) args += " --disable-ipv6=true";
                 if (ytdlp || aria) doneLabel = "Downloaded";
                 if (urlAction)
                 {
                     string dir = dest.Length > 0 ? dest : Template.Folder("downloads");
                     vars["dest"] = dir;
-                    steps.Add(new Step { Exe = exe, Args = Template.Expand(args, vars, null), Dir = dir, Visible = a.showWindow, Mkdir = dir, ParseOutputs = ytdlp || aria });
+                    steps.Add(new Step { Exe = exe, Args = Template.Expand(args, vars, null), Dir = dir, Visible = a.showWindow, Mkdir = dir, ParseOutputs = ytdlp || aria,
+                                         FallbackArgs = noAria == null ? null : Template.Expand(noAria, vars, null) });
                     name = name + (c.Site != null ? " · " + c.Site : "");
                 }
                 else if (a.perFile)
@@ -301,6 +306,14 @@ namespace DropDeck
                     }
                     lock (logLock) log.AppendLine().AppendLine("[exit code " + code + "]").AppendLine();
                     bool ok = s.Robocopy ? code < 8 : code == 0;
+                    if (!ok && s.FallbackArgs != null)
+                    {
+                        lock (logLock) log.AppendLine("Retrying with yt-dlp's own downloader (without aria2)…").AppendLine();
+                        s.Args = s.FallbackArgs;
+                        s.FallbackArgs = null;
+                        i--;
+                        continue;
+                    }
                     if (!ok) { job.Error = "exit code " + code; job.State = JobState.Failed; break; }
                     job.Progress = (i + 1f) / steps.Count;
                     Notify(job);

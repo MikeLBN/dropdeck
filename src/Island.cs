@@ -1201,6 +1201,7 @@ namespace DropDeck
                     if (h.Tile >= 0 && h.Tile < acts.Count && content != null)
                     {
                         var a = acts[h.Tile]; var c = content;
+                        if (c.IsClipboard) DismissClipboard();   // action taken: don't offer this item again
                         SetMode(Mode.Idle);
                         app.Jobs.Run(a, c);
                         return;

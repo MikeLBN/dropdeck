@@ -720,6 +720,38 @@ namespace DropDeck
             try { known = YtdlpSites.Count; } catch { }
             Para(known + " supported sites are recognised from yt-dlp's own list.", c);
             Row(c, "Download through aria2", "Faster, many connections per file. Needs aria2 (above).", Toggle(cfg.ytdlp.useAria2, v => cfg.ytdlp.useAria2 = v));
+            var upd = new StackPanel { Orientation = Orientation.Horizontal };
+            var updStatus = new TextBlock { Foreground = P("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis };
+            Button updBtn = null;
+            updBtn = Btn("Update yt-dlp", false, delegate
+            {
+                string exe;
+                try { exe = Tools.Resolve("yt-dlp", cfg); } catch (Exception ex) { updStatus.Text = ex.Message; return; }
+                updBtn.IsEnabled = false;
+                updStatus.Text = "Updating…";
+                var th = new System.Threading.Thread(() =>
+                {
+                    string result;
+                    try
+                    {
+                        var psi = new ProcessStartInfo(exe, "-U") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                        using (var pr = Process.Start(psi))
+                        {
+                            string o = pr.StandardOutput.ReadToEnd() + pr.StandardError.ReadToEnd();
+                            pr.WaitForExit();
+                            var lines = o.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                            result = lines.Length > 0 ? lines[lines.Length - 1].Trim() : "Done";
+                        }
+                    }
+                    catch (Exception ex) { result = ex.Message; }
+                    Dispatcher.BeginInvoke(new Action(() => { updStatus.Text = result; updBtn.IsEnabled = true; }));
+                }) { IsBackground = true };
+                th.Start();
+            });
+            updBtn.Margin = new Thickness(0);
+            upd.Children.Add(updBtn);
+            upd.Children.Add(updStatus);
+            WideRow(c, "Keep yt-dlp current", "Sites change often; if YouTube shows \u201Cn challenge\u201D warnings or fails, update first.", upd);
             WideRow(c, "Always offer downloads for", "Sites, comma-separated, e.g. example.com",
                 Field(string.Join(", ", cfg.ytdlp.extraDomains), double.NaN, v => cfg.ytdlp.extraDomains = SplitList(v)));
             WideRow(c, "Never offer downloads for", "e.g. x.com if tweet links get annoying",
