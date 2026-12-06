@@ -444,6 +444,7 @@ namespace DropDeck
                 hits.Add(new Hit { Id = "pp", R = new RectangleF(cx - 20, cy - 20, 40, 40) });
                 hits.Add(new Hit { Id = "next", R = new RectangleF(cx + 26, cy - 16, 40, 32) });
                 hits.Add(new Hit { Id = "repeat", R = new RectangleF(cx + 82, cy - 16, 36, 32) });
+                hits.Add(new Hit { Id = "app", R = new RectangleF(card.X + 88, y + 55, Math.Min(card.Width - 100, M(MediaOrigin(), T.Small) + 46), 24) });
                 y += 160;
             }
             else mediaY = -1;
@@ -859,9 +860,15 @@ namespace DropDeck
             float tx = card.X + 94, tW = card.Width - 106;
             Theme.Text(g, m.Title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(tx, card.Y + 14, tW, 20));
             Theme.Text(g, string.IsNullOrEmpty(m.Album) || m.Album == m.Title ? m.Artist : m.Artist + " — " + m.Album, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(tx, card.Y + 36, tW, 18));
-            string origin = m.App + (m.SessionCount > 1 ? "  ·  " + m.SessionCount + " playing" : "");
+            float ha = HL_("app");
+            var appHit = hits.FirstOrDefault(x => x.Id == "app");
+            if (appHit != null && ha > 0.01f)
+                Theme.Fill(g, new RectangleF(Tg.X + appHit.R.X, Tg.Y + appHit.R.Y, appHit.R.Width, appHit.R.Height), 8, Theme.A(Color.FromArgb(28, 255, 255, 255), ca * ha));
+            string origin = MediaOrigin();
             Theme.GlyphAt(g, Glyphs.Get("audio", null), T.IconSmall, Theme.A(accent, ca), tx + 7, card.Y + 67);
-            Theme.Text(g, origin, T.Small, Theme.A(Theme.Faint, ca), new RectangleF(tx + 20, card.Y + 58, tW - 20, 18));
+            float ow = M(origin, T.Small);
+            Theme.Text(g, origin, T.Small, Theme.A(Theme.Mix(Theme.Faint, Theme.Fg, ha), ca), new RectangleF(tx + 20, card.Y + 58, tW - 20, 18));
+            Theme.GlyphAt(g, "\uE8A7", T.Tiny10, Theme.A(Theme.Mix(Theme.Faint, Theme.Fg, ha), ca), Math.Min(tx + 30 + ow, card.Right - 16), card.Y + 67);
 
             // seek bar
             float bx = card.X + 14, bw = card.Width - 28, by = card.Y + 94;
@@ -882,6 +889,11 @@ namespace DropDeck
             Btn(g, Tg, "pp", m.Playing ? "" : "", m.CanPlayPause, false, T.IconBig, ca, accent);
             Btn(g, Tg, "next", "", m.CanNext, false, T.Icon, ca, accent);
             Btn(g, Tg, "repeat", m.Repeat == 1 ? "" : "", m.CanRepeat, m.Repeat > 0, T.IconSmall, ca, accent);
+        }
+
+        string MediaOrigin()
+        {
+            return media == null ? "" : media.App + (media.SessionCount > 1 ? "  ·  " + media.SessionCount + " playing" : "");
         }
 
         static string Fmt(TimeSpan t)
@@ -1005,6 +1017,10 @@ namespace DropDeck
             if (m == null || mw == null) return;
             switch (h.Id)
             {
+                case "app":
+                    SetMode(Mode.Idle);
+                    if (!AppWindow.Activate(m.AppId, m.Title)) Flash("Couldn't find the " + m.App + " window", false, null);
+                    return;
                 case "pp": if (m.CanPlayPause) { mw.PlayPause(); m.Pos = m.LivePos; m.PosAt = DateTime.Now; m.Playing = !m.Playing; } break;
                 case "next": if (m.CanNext) mw.Next(); break;
                 case "prev": if (m.CanPrev) mw.Previous(); break;
@@ -1086,7 +1102,7 @@ namespace DropDeck
             media = mi;
             if (mi != null) lastPlaying = DateTime.Now;
             acts = c == null ? new List<ActionDef>() : app.ActionsFor(c, m == Mode.DragOver ? "drag" : "clipboard");
-            hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "pp" : null;
+            hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "app" : null;
             hl.Clear();
             if (hoverId != null) hl[hoverId] = 1f;
             float oldScale = scale;

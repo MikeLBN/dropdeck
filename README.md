@@ -6,7 +6,7 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 |---|---|
 | Idle | Clock (optionally the date). It fades and lets clicks through when your mouse is over it. |
 | Media playing | Album art, title · artist, clock. Works with Spotify, Firefox, YouTube, Media Player and anything else in the Windows media flyout. |
-| Rest the mouse on it (or at the top edge) | Opens: big clock, CPU / RAM / disk / battery, a **media card** (source app, seek bar, ⏮ ⏯ ⏭, shuffle, repeat), running jobs, and clipboard actions |
+| Rest the mouse on it (or at the top edge) | Opens: big clock, CPU / RAM / disk / battery, a **media card** (source app, seek bar, ⏮ ⏯ ⏭, shuffle, repeat), running jobs, and clipboard actions. Click the app's name to bring its window to the front. |
 | You start dragging files | A drop pill. Hover it and it opens into action tiles that match what you're dragging (videos → Movies/Series, pictures → JPG/WebP/PNG/half size, archives → extract …) |
 | You copy something | A short "Copied …" pill for a few seconds. Hover it to see the same actions for the clipboard content. |
 | You copy a video link | "YouTube link · download?" Hover it for **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. |
