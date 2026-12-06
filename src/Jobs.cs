@@ -236,6 +236,7 @@ namespace DropDeck
                     var s = steps[i];
                     lock (logLock) log.AppendLine("> " + s.Exe + " " + s.Args).AppendLine();
                     if (s.Mkdir != null) Directory.CreateDirectory(s.Mkdir);
+                    var before = s.ParseOutputs && s.Mkdir != null ? Snapshot(s.Mkdir) : null;
                     var psi = new ProcessStartInfo(s.Exe, s.Args) { UseShellExecute = false };
                     if (!string.IsNullOrEmpty(s.Dir) && Directory.Exists(s.Dir)) psi.WorkingDirectory = s.Dir;
                     int code;
@@ -315,6 +316,19 @@ namespace DropDeck
                         continue;
                     }
                     if (!ok) { job.Error = "exit code " + code; job.State = JobState.Failed; break; }
+                    if (before != null)
+                    {
+                        // the output text named no file: take what's new (or rewritten) in the download folder
+                        bool none;
+                        lock (job.Outputs) none = job.Outputs.Count == 0;
+                        if (none)
+                        {
+                            var fresh = Snapshot(s.Mkdir).Where(kv => { DateTime t; return !before.TryGetValue(kv.Key, out t) || kv.Value > t; })
+                                                         .Where(kv => !IsTempDownload(kv.Key))
+                                                         .OrderByDescending(kv => kv.Value).Select(kv => kv.Key).ToList();
+                            lock (job.Outputs) job.Outputs.AddRange(fresh);
+                        }
+                    }
                     job.Progress = (i + 1f) / steps.Count;
                     Notify(job);
                 }
@@ -357,6 +371,26 @@ namespace DropDeck
                 }
             }
             catch { }
+        }
+
+        static Dictionary<string, DateTime> Snapshot(string dir)
+        {
+            var d = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var p in Directory.EnumerateFileSystemEntries(dir))
+                {
+                    try { d[p] = File.GetLastWriteTimeUtc(p); } catch { }
+                }
+            }
+            catch { }
+            return d;
+        }
+
+        static bool IsTempDownload(string p)
+        {
+            string e = Path.GetExtension(p).ToLowerInvariant();
+            return e == ".aria2" || e == ".part" || e == ".ytdl" || e == ".temp" || e == ".tmp" || p.EndsWith(".part-Frag", StringComparison.OrdinalIgnoreCase);
         }
 
         static double Secs(Match m)
