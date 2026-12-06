@@ -23,6 +23,8 @@ namespace DropDeck
         public TimeSpan Pos, End;
         public DateTime PosAt;
         public int SessionCount;
+        public string Key;                                        // identifies the source (app id + n)
+        public List<MediaInfo> Others = new List<MediaInfo>();    // the other sources, shown collapsed
 
         public TimeSpan LivePos
         {
@@ -59,8 +61,6 @@ namespace DropDeck
         Type tMgr, tSession, tProps;
         MethodInfo asTaskOp, asStream;
         object manager, session;
-        string lastKey = "";
-        Image lastArt;
         readonly Dictionary<string, string> appNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public MediaWatcher(Control ui) { this.ui = ui; }
@@ -147,24 +147,76 @@ namespace DropDeck
             catch { session = null; Publish(null); }
         }
 
+        readonly Dictionary<string, Image> artCache = new Dictionary<string, Image>();
+        readonly Dictionary<string, object> sessionsByKey = new Dictionary<string, object>();
+        readonly Dictionary<string, bool> wasPlaying = new Dictionary<string, bool>();
+        volatile string pinned;   // the source the user chose (or that most recently started playing)
+
         void Poll()
         {
-            var getCur = tMgr.GetMethod("GetCurrentSession");
-            session = getCur.Invoke(manager, null);
-            if (session == null) { lastKey = ""; Publish(null); return; }
+            var list = new List<KeyValuePair<object, MediaInfo>>();
+            var seen = new Dictionary<string, int>();
+            var sessions = tMgr.GetMethod("GetSessions").Invoke(manager, null) as System.Collections.IEnumerable;
+            if (sessions != null)
+                foreach (var sObj in sessions)
+                {
+                    try
+                    {
+                        var mi = Read(sObj);
+                        if (mi == null) continue;
+                        int n;
+                        seen.TryGetValue(mi.AppId, out n);
+                        seen[mi.AppId] = n + 1;
+                        mi.Key = mi.AppId + "#" + n;   // two Firefox windows share an app id
+                        list.Add(new KeyValuePair<object, MediaInfo>(sObj, mi));
+                    }
+                    catch { }
+                }
 
-            var info = new MediaInfo();
-            try
+            // follow a source that has just started playing
+            foreach (var kv in list)
             {
-                var sessions = tMgr.GetMethod("GetSessions").Invoke(manager, null) as System.Collections.IEnumerable;
-                if (sessions != null) foreach (var s in sessions) info.SessionCount++;
+                bool was;
+                wasPlaying.TryGetValue(kv.Value.Key, out was);
+                if (kv.Value.Playing && !was) pinned = kv.Value.Key;
             }
-            catch { }
+            wasPlaying.Clear();
+            foreach (var kv in list) wasPlaying[kv.Value.Key] = kv.Value.Playing;
 
-            info.AppId = (PropOf(tSession, session, "SourceAppUserModelId") as string) ?? "";
+            sessionsByKey.Clear();
+            foreach (var kv in list) sessionsByKey[kv.Value.Key] = kv.Key;
+            foreach (var k in artCache.Keys.ToList())
+                if (!list.Any(x => ArtKey(x.Value) == k)) artCache.Remove(k);
+
+            int idx = pinned == null ? -1 : list.FindIndex(x => x.Value.Key == pinned);
+            if (idx < 0)
+            {
+                pinned = null;
+                object cur = tMgr.GetMethod("GetCurrentSession").Invoke(manager, null);
+                string curId = cur == null ? null : PropOf(tSession, cur, "SourceAppUserModelId") as string;
+                idx = list.FindIndex(x => x.Value.AppId == curId);
+                if (idx < 0) idx = list.FindIndex(x => x.Value.Playing);
+                if (idx < 0 && list.Count > 0) idx = 0;
+            }
+            if (idx < 0) { session = null; Publish(null); return; }
+
+            session = list[idx].Key;
+            var info = list[idx].Value;
+            info.SessionCount = list.Count;
+            for (int k = 0; k < list.Count && info.Others.Count < 4; k++) if (k != idx) info.Others.Add(list[k].Value);
+            Publish(info);
+        }
+
+        static string ArtKey(MediaInfo m) { return m.AppId + "\n" + m.Title + "\n" + m.Artist; }
+
+        /// <summary>One session's details; null when it has nothing to show.</summary>
+        MediaInfo Read(object sess)
+        {
+            var info = new MediaInfo();
+            info.AppId = (PropOf(tSession, sess, "SourceAppUserModelId") as string) ?? "";
             info.App = AppName(info.AppId);
 
-            object props = CallAsync(session, tSession, "TryGetMediaPropertiesAsync");
+            object props = CallAsync(sess, tSession, "TryGetMediaPropertiesAsync");
             if (props != null)
             {
                 info.Title = (PropOf(tProps, props, "Title") as string) ?? "";
@@ -172,9 +224,10 @@ namespace DropDeck
                 info.Album = (PropOf(tProps, props, "AlbumTitle") as string) ?? "";
                 if (string.IsNullOrEmpty(info.Artist)) info.Artist = (PropOf(tProps, props, "AlbumArtist") as string) ?? "";
             }
+            if (string.IsNullOrEmpty(info.Title) && string.IsNullOrEmpty(info.Artist)) return null;
 
             var miPb = tSession.GetMethod("GetPlaybackInfo");
-            object pb = miPb.Invoke(session, null);
+            object pb = miPb.Invoke(sess, null);
             if (pb != null)
             {
                 Type tPb = miPb.ReturnType;
@@ -196,7 +249,7 @@ namespace DropDeck
             }
 
             var miTl = tSession.GetMethod("GetTimelineProperties");
-            object tl = miTl.Invoke(session, null);
+            object tl = miTl.Invoke(sess, null);
             if (tl != null)
             {
                 Type tT = miTl.ReturnType;
@@ -208,15 +261,11 @@ namespace DropDeck
                 if (info.PosAt > DateTime.Now) info.PosAt = DateTime.Now;
             }
 
-            string key = info.AppId + "\n" + info.Title + "\n" + info.Artist;
-            if (key != lastKey)
-            {
-                lastKey = key;
-                lastArt = props != null ? ReadArt(props) : null;
-            }
-            info.Art = lastArt;
-            if (string.IsNullOrEmpty(info.Title) && string.IsNullOrEmpty(info.Artist)) { Publish(null); return; }
-            Publish(info);
+            string key = ArtKey(info);
+            Image art;
+            if (!artCache.TryGetValue(key, out art)) { art = props != null ? ReadArt(props) : null; artCache[key] = art; }
+            info.Art = art;
+            return info;
         }
 
         Image ReadArt(object props)
@@ -274,6 +323,19 @@ namespace DropDeck
         }
 
         public void PlayPause() { Simple("TryTogglePlayPauseAsync"); }
+
+        /// <summary>Make this source the main one in the island.</summary>
+        public void Select(string key) { pinned = key; wake.Set(); }
+
+        /// <summary>Play/pause a source that isn't the main one.</summary>
+        public void PlayPause(string key)
+        {
+            Enqueue(() =>
+            {
+                object s;
+                if (key != null && sessionsByKey.TryGetValue(key, out s)) CallAsync(s, tSession, "TryTogglePlayPauseAsync");
+            });
+        }
         public void Next() { Simple("TrySkipNextAsync"); }
         public void Previous() { Simple("TrySkipPreviousAsync"); }
         public void Seek(TimeSpan t) { Simple("TryChangePlaybackPositionAsync", t.Ticks); }

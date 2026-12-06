@@ -31,6 +31,8 @@ namespace DropDeck
             var media = new MediaInfo { Title = "Midnight City", Artist = "M83", Album = "Hurry Up, We're Dreaming", App = "Spotify", Playing = true,
                                         CanPlayPause = true, CanNext = true, CanPrev = true, CanSeek = true, CanShuffle = true, CanRepeat = true, Repeat = 2,
                                         Pos = TimeSpan.FromSeconds(83), End = TimeSpan.FromSeconds(243), PosAt = DateTime.Now, SessionCount = 1 };
+            media.Others.Add(new MediaInfo { Title = "Lo-fi beats to fish to", Artist = "Chillhop", App = "Firefox", Playing = false, CanPlayPause = true, Key = "ff#0" });
+            media.Others.Add(new MediaInfo { Title = "Podcast: Carp tactics, ep. 12", Artist = "", App = "Media Player", Playing = false, CanPlayPause = true, Key = "mp#0" });
             string tmp = Path.Combine(Path.GetTempPath(), "ddprev");
             Directory.CreateDirectory(tmp);
             var files = new List<string>();

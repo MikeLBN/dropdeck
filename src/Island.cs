@@ -562,7 +562,16 @@ namespace DropDeck
                 hits.Add(new Hit { Id = "next", R = new RectangleF(cx + 26, cy - 16, 40, 32) });
                 hits.Add(new Hit { Id = "repeat", R = new RectangleF(cx + 82, cy - 16, 36, 32) });
                 hits.Add(new Hit { Id = "app", R = new RectangleF(card.X + 88, y + 55, Math.Min(card.Width - 100, M(MediaOrigin(), T.Small) + 46), 24) });
-                y += 160;
+                y += 156;
+                // other sources, collapsed: click to make one the main card
+                for (int k = 0; k < media.Others.Count; k++)
+                {
+                    var row = new RectangleF(16, y, tw - 32, 44);
+                    hits.Add(new Hit { Id = "src" + k, R = row });
+                    hits.Add(new Hit { Id = "srcpp" + k, R = new RectangleF(row.Right - 42, y + 7, 30, 30) });
+                    y += 50;
+                }
+                y += 4;
             }
             else mediaY = -1;
             jobsY = y;
@@ -991,7 +1000,7 @@ namespace DropDeck
                 }
             }
 
-            if (mediaY >= 0 && media != null) DrawMediaCard(g, Tg, ca, accent);
+            if (mediaY >= 0 && media != null) { DrawMediaCard(g, Tg, ca, accent); DrawSources(g, Tg, ca, accent); }
 
             // jobs
             var run = app.Jobs.Running();
@@ -1114,9 +1123,35 @@ namespace DropDeck
             return m.ToString(m < 100 ? "0.0" : "0") + " MB/s";
         }
 
+        /// <summary>The other media sources as slim rows: art, title, app, play/pause.</summary>
+        void DrawSources(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            for (int k = 0; k < media.Others.Count; k++)
+            {
+                var h = hits.FirstOrDefault(x => x.Id == "src" + k);
+                if (h == null) break;
+                var o = media.Others[k];
+                var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
+                float hv = Math.Max(HL_("src" + k), HL_("srcpp" + k));
+                Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(12 + 14 * hv), 255, 255, 255), ca));
+                Art(g, o.Art, new RectangleF(r.X + 8, r.Y + 7, 30, 30), 7, ca, accent);
+                float tx = r.X + 48, tW = r.Width - 48 - 52;
+                Theme.Text(g, string.IsNullOrEmpty(o.Title) ? o.Artist : o.Title, T.BodyBold, Theme.A(o.Playing ? Theme.Fg : Theme.Sub, ca), new RectangleF(tx, r.Y + 5, tW, 18));
+                Theme.Text(g, o.App + (string.IsNullOrEmpty(o.Artist) || string.IsNullOrEmpty(o.Title) ? "" : " · " + o.Artist), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(tx, r.Y + 22, tW, 16));
+                var pp = hits.FirstOrDefault(x => x.Id == "srcpp" + k);
+                if (pp != null)
+                {
+                    float cx = Tg.X + pp.R.X + pp.R.Width / 2, cy = Tg.Y + pp.R.Y + pp.R.Height / 2;
+                    float hp = HL_("srcpp" + k);
+                    Theme.Circle(g, cx, cy, 14, Theme.A(Color.FromArgb((int)(30 + 40 * hp), 255, 255, 255), ca * (o.CanPlayPause ? 1f : 0.4f)));
+                    Theme.GlyphAt(g, o.Playing ? "pause" : "play", T.Tiny10, Theme.A(Theme.Fg, ca), cx, cy);
+                }
+            }
+        }
+
         string MediaOrigin()
         {
-            return media == null ? "" : media.App + (media.SessionCount > 1 ? "  ·  " + media.SessionCount + " playing" : "");
+            return media == null ? "" : media.App;
         }
 
         static string Fmt(TimeSpan t)
@@ -1280,6 +1315,35 @@ namespace DropDeck
             var m = media;
             var mw = app.Media;
             if (m == null || mw == null) return;
+            if (h.Id.StartsWith("srcpp"))
+            {
+                int k;
+                if (int.TryParse(h.Id.Substring(5), out k) && k < m.Others.Count)
+                {
+                    var o = m.Others[k];
+                    if (o.CanPlayPause) { mw.PlayPause(o.Key); o.Playing = !o.Playing; }
+                }
+                Kick();
+                return;
+            }
+            if (h.Id.StartsWith("src"))
+            {
+                int k;
+                if (int.TryParse(h.Id.Substring(3), out k) && k < m.Others.Count)
+                {
+                    // switch at once (the watcher confirms on its next poll)
+                    var o = m.Others[k];
+                    var rest = new List<MediaInfo>(m.Others);
+                    rest.RemoveAt(k);
+                    m.Others.Clear();
+                    rest.Insert(0, m);
+                    o.Others = rest;
+                    o.SessionCount = m.SessionCount;
+                    mw.Select(o.Key);
+                    OnMediaChanged(o);
+                }
+                return;
+            }
             switch (h.Id)
             {
                 case "app":
