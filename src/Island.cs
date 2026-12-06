@@ -439,10 +439,13 @@ namespace DropDeck
         {
             float cw = 92, chh = 30, gap = 6;
             float x0 = tw - 18 - (2 * cw + gap);
-            int col = 0, row = 0;
-            for (int i = 0; i < chips.Count && i < 6; i++)
+            int col = 0, row = 0, n = Math.Min(6, chips.Count);
+            int narrow = 0, lastNarrow = -1;
+            for (int i = 0; i < n; i++) if (chips[i].Item3 > -2) { narrow++; lastNarrow = i; }
+            for (int i = 0; i < n; i++)
             {
-                bool wide = chips[i].Item3 <= -2;
+                // wide: network, or the last chip of an odd count (no gap left in its row)
+                bool wide = chips[i].Item3 <= -2 || (narrow % 2 == 1 && i == lastNarrow && col == 0);
                 if (wide && col == 1) { row++; col = 0; }
                 float x = x0 + col * (cw + gap), y = 16 + row * (chh + gap);
                 rects.Add(new RectangleF(x, y, wide ? 2 * cw + gap : cw, chh));
