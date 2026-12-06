@@ -38,7 +38,8 @@ namespace DropDeck
     /// <summary>Fonts in logical pixels; the renderer applies the DPI scale as a transform.</summary>
     sealed class Theme : IDisposable
     {
-        public Font Clock, Big, Title, Body, BodyBold, Small, Tiny, Icon, IconSmall, IconBig;
+        public TFont Clock, Big, Title, Body, BodyBold, Small, Tiny, Medium;
+        public Font Icon, IconSmall, IconBig;
 
         public static readonly Color Bg = Color.FromArgb(255, 8, 8, 10);
         public static readonly Color Fg = Color.FromArgb(245, 255, 255, 255);
@@ -48,19 +49,18 @@ namespace DropDeck
         public static readonly Color Bad = Color.FromArgb(255, 255, 69, 58);
         public static readonly Color Warn = Color.FromArgb(255, 255, 159, 10);
 
-        public Theme()
+        public Theme(string family)
         {
-            string semi = First("Segoe UI Semibold", "Segoe UI");
-            string reg = First("Segoe UI", "Arial");
-            string icons = First("Segoe Fluent Icons", "Segoe MDL2 Assets", reg);
-            FontStyle semiStyle = semi == "Segoe UI Semibold" ? FontStyle.Regular : FontStyle.Bold;
-            Clock = new Font(semi, 15f, semiStyle, GraphicsUnit.Pixel);
-            Big = new Font(semi, 38f, semiStyle, GraphicsUnit.Pixel);
-            Title = new Font(semi, 14f, semiStyle, GraphicsUnit.Pixel);
-            Body = new Font(reg, 13f, FontStyle.Regular, GraphicsUnit.Pixel);
-            BodyBold = new Font(semi, 12.5f, semiStyle, GraphicsUnit.Pixel);
-            Small = new Font(reg, 11.5f, FontStyle.Regular, GraphicsUnit.Pixel);
-            Tiny = new Font(semi, 10f, semiStyle, GraphicsUnit.Pixel);
+            string f = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family;
+            Clock = new TFont(f, 15f, 600);
+            Big = new TFont(f, 40f, 600);
+            Title = new TFont(f, 14f, 600);
+            Body = new TFont(f, 13f, 400);
+            BodyBold = new TFont(f, 12.5f, 600);
+            Medium = new TFont(f, 12.5f, 500);
+            Small = new TFont(f, 11.5f, 400);
+            Tiny = new TFont(f, 10f, 600);
+            string icons = First("Segoe Fluent Icons", "Segoe MDL2 Assets", "Segoe UI Symbol");
             Icon = new Font(icons, 16f, FontStyle.Regular, GraphicsUnit.Pixel);
             IconSmall = new Font(icons, 13f, FontStyle.Regular, GraphicsUnit.Pixel);
             IconBig = new Font(icons, 18f, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -77,7 +77,7 @@ namespace DropDeck
 
         public void Dispose()
         {
-            foreach (var f in new[] { Clock, Big, Title, Body, BodyBold, Small, Tiny, Icon, IconSmall, IconBig }) f.Dispose();
+            foreach (var f in new[] { Icon, IconSmall, IconBig }) f.Dispose();
         }
 
         // ---- drawing helpers -------------------------------------------------
@@ -144,10 +144,17 @@ namespace DropDeck
             }
         }
 
-        public static void Text(Graphics g, string s, Font f, Color c, RectangleF r)
+        public static void Text(Graphics g, string s, TFont f, Color c, RectangleF r, StringAlignment h, bool wrap)
         {
-            Text(g, s, f, c, r, StringAlignment.Near, false);
+            GdiText.Draw(g, s, f, c, r, h, wrap);
         }
+
+        public static void Text(Graphics g, string s, TFont f, Color c, RectangleF r)
+        {
+            GdiText.Draw(g, s, f, c, r, StringAlignment.Near, false);
+        }
+
+        public static float Measure(string s, TFont f) { return GdiText.Measure(s, f); }
 
         public static void GlyphAt(Graphics g, string glyph, Font f, Color c, float cx, float cy)
         {

@@ -4,7 +4,9 @@ namespace DropDeck {
 static class TestMain {
   static int fails = 0;
   static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
-  public static int Main() {
+  [STAThread]
+  public static int Main(string[] argv) {
+    if (argv.Length > 1 && argv[0] == "--preview") return Preview.Run(argv[1], argv.Length > 2 ? argv[2] : null);
     var cfg = Config.Parse(Config.DefaultJson());
     Check(cfg.actions.Count == 18, "actions parsed: " + cfg.actions.Count);
     Check(cfg.actions[0].dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions[0].dest);

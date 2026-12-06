@@ -1,0 +1,59 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.Serialization;
+
+namespace DropDeck
+{
+    /// <summary>CI only: renders island states and settings pages to PNG (Tests.exe --preview DIR [FONTDIR]).</summary>
+    static class Preview
+    {
+        public static int Run(string outDir, string fontDir)
+        {
+            Directory.CreateDirectory(outDir);
+            var cfg = Config.Parse(Config.DefaultJson());
+            if (fontDir != null && Directory.Exists(fontDir))
+            {
+                // load a CFF (.otf) font privately to prove the GDI text path renders OpenType-CFF like SF Pro
+                foreach (var f in Directory.GetFiles(fontDir, "*.otf")) GdiText.LoadPrivateFont(f);
+                cfg.font = Environment.GetEnvironmentVariable("PREVIEW_FONT") ?? cfg.font;
+            }
+            var app = (App)FormatterServices.GetUninitializedObject(typeof(App));
+            app.Cfg = cfg;
+            app.Jobs = new JobManager(app);
+            var island = new Island(app);
+            app.Island = island;
+            island.Init();
+            Console.WriteLine("Text face: " + GdiText.FaceFor(new TFont(cfg.font, 13, 400)) + " / " + GdiText.FaceFor(new TFont(cfg.font, 40, 600)));
+
+            var media = new MediaInfo { Title = "Midnight City", Artist = "M83", Album = "Hurry Up, We're Dreaming", App = "Spotify", Playing = true,
+                                        CanPlayPause = true, CanNext = true, CanPrev = true, CanSeek = true, CanShuffle = true, CanRepeat = true, Repeat = 2,
+                                        Pos = TimeSpan.FromSeconds(83), End = TimeSpan.FromSeconds(243), PosAt = DateTime.Now, SessionCount = 1 };
+            string tmp = Path.Combine(Path.GetTempPath(), "ddprev");
+            Directory.CreateDirectory(tmp);
+            var files = new List<string>();
+            foreach (var n in new[] { "holiday.mp4", "beach.jpg" }) { string p = Path.Combine(tmp, n); File.WriteAllText(p, "x"); files.Add(p); }
+
+            Save(island.Snapshot(Mode.Idle, null, null, 2f), outDir, "1-idle-clock");
+            Save(island.Snapshot(Mode.Idle, null, media, 2f), outDir, "2-idle-media");
+            Save(island.Snapshot(Mode.Peek, Content.FromText("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), media, 2f), outDir, "3-peek");
+            Save(island.Snapshot(Mode.Drag, null, null, 2f), outDir, "4-drag");
+            Save(island.Snapshot(Mode.DragOver, Content.FromPaths(files), null, 2f), outDir, "5-dragover");
+            Save(island.Snapshot(Mode.Clip, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f), outDir, "6-clip");
+
+            string cfgPath = Path.Combine(tmp, "config.json");
+            cfg.Save(cfgPath);
+            SettingsApp.RenderPages(cfgPath, outDir);
+            Console.WriteLine("Previews written to " + outDir);
+            return 0;
+        }
+
+        static void Save(Bitmap b, string dir, string name)
+        {
+            b.Save(Path.Combine(dir, name + ".png"), ImageFormat.Png);
+            b.Dispose();
+        }
+    }
+}

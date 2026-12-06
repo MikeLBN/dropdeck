@@ -75,10 +75,9 @@ namespace DropDeck
         int tickCount;
         readonly Stats stats = new Stats();
         Theme T;
-        readonly Bitmap mBmp = new Bitmap(1, 1);
-        readonly Graphics mg;
         CultureInfo culture = CultureInfo.InvariantCulture;
         MediaInfo media;
+        string fontFamily;
 
         public Island(App app)
         {
@@ -90,9 +89,7 @@ namespace DropDeck
             AllowDrop = true;
             Text = "DropDeck";
             Size = new Size(1, 1);
-            mg = Graphics.FromImage(mBmp);
-            mg.TextRenderingHint = TextRenderingHint.AntiAlias;
-            T = new Theme();
+            T = new Theme(app.Cfg.font);
             anim.Tick += delegate { Frame(); };
             tick.Tick += delegate { OnTick(); };
             poll.Tick += delegate { OnPoll(); };
@@ -111,6 +108,14 @@ namespace DropDeck
         public void ApplyConfig()
         {
             try { culture = new CultureInfo(cfg.island.culture); } catch { culture = CultureInfo.InvariantCulture; }
+            if (fontFamily != cfg.font)
+            {
+                fontFamily = cfg.font;
+                GdiText.Reset();
+                var old = T;
+                T = new Theme(cfg.font);
+                if (old != null) old.Dispose();
+            }
             EnsureScreen(HomeScreen(), true);
             if (Mode == Mode.Idle) Relayout(); else SetMode(Mode);
         }
@@ -168,6 +173,7 @@ namespace DropDeck
                 surf = new Surface(w, h);
             }
             scale = sc;
+            GdiText.Scale = sc;
             Rectangle wa = s.WorkingArea;
             winX = wa.X + (wa.Width - w) / 2;
             winY = cfg.Bottom ? wa.Bottom - h : wa.Y;
@@ -352,7 +358,7 @@ namespace DropDeck
         string ClockText() { return DateTime.Now.ToString(cfg.island.timeFormat, culture); }
         string DateText() { return DateTime.Now.ToString(cfg.island.dateFormat, culture); }
 
-        float M(string s, Font f) { return Theme.Measure(mg, s, f); }
+        float M(string s, TFont f) { return Theme.Measure(s, f); }
 
         void Arrange()
         {
@@ -396,7 +402,7 @@ namespace DropDeck
             if (run.Count > 0) { tw = 320; return; }
             if (FlashActive()) { tw = Clamp(M(flashText, T.Title) + 64, 150, 460); return; }
             if (!cfg.island.enabled) { tw = 80; th = 12; tr = 6; return; }
-            if (ShowMediaCompact()) { tw = 330; return; }
+            if (ShowMediaCompact()) { tw = 360; return; }
             th = 32; tr = 16;
             float w = M(ClockText(), T.Clock);
             if (cfg.island.showDate) w += 10 + M(DateText(), T.Body);
@@ -620,10 +626,13 @@ namespace DropDeck
             {
                 Art(g, media.Art, new RectangleF(Tg.X + 6, Tg.Y + 5, 24, 24), 7, ca, accent);
                 Color tc = media.Playing ? Theme.Fg : Theme.Sub;
-                Theme.Text(g, media.Line, T.BodyBold, Theme.A(tc, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - 92, Tg.Height));
-                if (media.Playing) Bars(g, Tg.Right - 82, cy, accent, ca);
-                else Theme.GlyphAt(g, "", T.IconSmall, Theme.A(Theme.Sub, ca), Tg.Right - 74, cy);
-                Theme.Text(g, ClockText(), T.Clock, Theme.A(Theme.Fg, ca), new RectangleF(Tg.Right - 60, Tg.Y, 48, Tg.Height), StringAlignment.Far, false);
+                string remain = media.End > TimeSpan.Zero ? "-" + Fmt(media.End - media.LivePos) : "";
+                float rw = remain.Length > 0 ? M(remain, T.Medium) + 12 : 0;
+                float cw = M(ClockText(), T.Clock) + 14;
+                Theme.Text(g, media.Line, T.BodyBold, Theme.A(tc, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - cw - rw - 6, Tg.Height));
+                if (remain.Length > 0)
+                    Theme.Text(g, remain, T.Medium, Theme.A(media.Playing ? accent : Theme.Faint, ca), new RectangleF(Tg.Right - cw - rw, Tg.Y, rw, Tg.Height), StringAlignment.Far, false);
+                Theme.Text(g, ClockText(), T.Clock, Theme.A(Theme.Fg, ca), new RectangleF(Tg.Right - cw, Tg.Y, cw - 12, Tg.Height), StringAlignment.Far, false);
                 return;
             }
             string t = ClockText();
@@ -636,15 +645,6 @@ namespace DropDeck
                 Theme.Text(g, d, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(x + wt + 10, Tg.Y, wd + 4, Tg.Height));
             }
             else Theme.Text(g, t, T.Clock, Theme.A(Theme.Fg, ca), Tg, StringAlignment.Center, false);
-        }
-
-        /// <summary>Static "now playing" bars (no continuous animation, to stay idle on the CPU).</summary>
-        void Bars(Graphics g, float x, float cy, Color c, float ca)
-        {
-            float[] h = { 6, 11, 8, 13 };
-            using (var b = new SolidBrush(Theme.A(c, ca)))
-                for (int i = 0; i < h.Length; i++)
-                    using (var p = Theme.RR(new RectangleF(x + i * 4f, cy - h[i] / 2, 2.4f, h[i]), 1.2f)) g.FillPath(b, p);
         }
 
         void DrawDragPill(Graphics g, RectangleF Tg, float ca, Color accent)
@@ -819,7 +819,7 @@ namespace DropDeck
                             stats.DiskUsed > 90 ? Theme.Bad : Color.FromArgb(100, 210, 255))); break;
                     case "battery":
                         if (stats.Battery >= 0)
-                            l.Add(Tuple.Create(stats.Charging ? "BAT ⚡" : "BAT", stats.Battery + "%", stats.Battery / 100f,
+                            l.Add(Tuple.Create(stats.Charging ? "CHG" : "BAT", stats.Battery + "%", stats.Battery / 100f,
                                 stats.Battery <= 20 ? Theme.Bad : stats.Battery <= 40 ? Theme.Warn : Theme.Good));
                         break;
                     case "uptime":
@@ -843,7 +843,7 @@ namespace DropDeck
             Theme.Text(g, m.Title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(tx, card.Y + 14, tW, 20));
             Theme.Text(g, string.IsNullOrEmpty(m.Album) || m.Album == m.Title ? m.Artist : m.Artist + " — " + m.Album, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(tx, card.Y + 36, tW, 18));
             string origin = m.App + (m.SessionCount > 1 ? "  ·  " + m.SessionCount + " playing" : "");
-            Theme.Text(g, Glyphs.Get("audio", null), T.IconSmall, Theme.A(accent, ca), new RectangleF(tx, card.Y + 58, 16, 18));
+            Theme.GlyphAt(g, Glyphs.Get("audio", null), T.IconSmall, Theme.A(accent, ca), tx + 7, card.Y + 67);
             Theme.Text(g, origin, T.Small, Theme.A(Theme.Faint, ca), new RectangleF(tx + 20, card.Y + 58, tW - 20, 18));
 
             // seek bar
@@ -1054,6 +1054,44 @@ namespace DropDeck
             SetMode(Mode.Idle);
         }
 
+        // ---- CI preview ----------------------------------------------------------------------
+
+        /// <summary>Renders one state off-screen (used by the CI preview to check the look without a desktop).</summary>
+        public Bitmap Snapshot(Mode m, Content c, MediaInfo mi, float renderScale)
+        {
+            Mode = m;
+            content = c;
+            media = mi;
+            if (mi != null) lastPlaying = DateTime.Now;
+            acts = c == null ? new List<ActionDef>() : app.ActionsFor(c, m == Mode.DragOver ? "drag" : "clipboard");
+            hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "pp" : null;
+            hl.Clear();
+            if (hoverId != null) hl[hoverId] = 1f;
+            float oldScale = scale;
+            scale = renderScale;
+            GdiText.Scale = renderScale;
+            Arrange();
+            sw.Snap(); sh.Snap(); sr.Snap();
+            sw.V = sw.T = tw; sh.V = sh.T = th; sr.V = sr.T = tr;
+            RectangleF S = Shape(tw, th);
+            int pad = 16;
+            var bmp = new Bitmap((int)Math.Ceiling(tw * renderScale) + pad * 2, (int)Math.Ceiling(th * renderScale) + pad * 2, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.FromArgb(255, 196, 200, 210));   // a light desktop-ish backdrop
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.TranslateTransform(pad, pad);
+                g.ScaleTransform(renderScale, renderScale);
+                g.TranslateTransform(-S.X, -S.Y);
+                DrawScene(g, S);
+            }
+            scale = oldScale;
+            GdiText.Scale = oldScale;
+            return bmp;
+        }
+
         // ---- periodic ------------------------------------------------------------------------
 
         void OnTick()
@@ -1074,6 +1112,7 @@ namespace DropDeck
             if (media != null && !media.Playing && sincePlay > 30 && sincePlay < 32) relayout = true;   // paused long enough: back to the clock
             if (relayout && Mode == Mode.Idle) Relayout();
             else if (Mode == Mode.Peek || relayout) Kick();
+            else if (Mode == Mode.Idle && media != null && media.Playing && ShowMediaCompact()) Kick();   // remaining time ticks
             if (shown && tickCount % 5 == 0)
                 Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
@@ -1084,7 +1123,7 @@ namespace DropDeck
             {
                 anim.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
                 if (surf != null) surf.Dispose();
-                T.Dispose(); mg.Dispose(); mBmp.Dispose();
+                T.Dispose();
             }
             base.Dispose(disposing);
         }

@@ -31,6 +31,29 @@ jobs:
         shell: cmd
         run: build.bat test
 
+      - name: Get an OpenType-CFF test font (SF Pro is CFF too)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod -Headers @{ Authorization = "Bearer ${{ github.token }}" } https://api.github.com/repos/adobe-fonts/source-sans/releases/latest
+          $asset = $rel.assets | Where-Object { $_.name -like 'OTF*' } | Select-Object -First 1
+          Invoke-WebRequest $asset.browser_download_url -OutFile otf.zip
+          Expand-Archive otf.zip -DestinationPath otf
+          New-Item -ItemType Directory -Force fonts | Out-Null
+          Get-ChildItem otf -Recurse -Filter *.otf | Where-Object { $_.Name -match '-(Regular|Semibold|Medium)\.otf$' } | Copy-Item -Destination fonts
+          Get-ChildItem fonts | ForEach-Object { $_.Name }
+
+      - name: Render previews (island states + settings pages)
+        shell: cmd
+        env:
+          PREVIEW_FONT: Source Sans 3
+        run: tests\Tests.exe --preview previews fonts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: previews
+          path: previews/
+
       - name: Package
         shell: pwsh
         run: |

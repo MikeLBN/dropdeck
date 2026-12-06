@@ -1,0 +1,230 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace DropDeck
+{
+    /// <summary>A text style: family as configured ("SF Pro" by default), size in logical px, weight 400/600.</summary>
+    sealed class TFont
+    {
+        public readonly string Family;
+        public readonly float Px;
+        public readonly int Weight;
+        public TFont(string family, float px, int weight) { Family = family; Px = px; Weight = weight; }
+    }
+
+    /// <summary>
+    /// Text through GDI instead of GDI+, because GDI+ cannot draw OpenType-CFF fonts such as SF Pro.
+    /// GDI draws white-on-black grayscale-antialiased text into a small DIB; its coverage becomes an
+    /// alpha mask that is cached and tinted when drawn, so it composites correctly on the layered window.
+    /// </summary>
+    static class GdiText
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct LOGFONT
+        {
+            public int lfHeight, lfWidth, lfEscapement, lfOrientation, lfWeight;
+            public byte lfItalic, lfUnderline, lfStrikeOut, lfCharSet, lfOutPrecision, lfClipPrecision, lfQuality, lfPitchAndFamily;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string lfFaceName;
+        }
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
+
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFontIndirect(ref LOGFONT lf);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern int GetTextFace(IntPtr hdc, int n, StringBuilder sb);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool GetTextExtentPoint32(IntPtr hdc, string s, int c, out SIZE sz);
+        [DllImport("gdi32.dll")] static extern int SetTextColor(IntPtr hdc, int color);
+        [DllImport("gdi32.dll")] static extern int SetBkMode(IntPtr hdc, int mode);
+        [DllImport("gdi32.dll")] static extern bool GdiFlush();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int DrawText(IntPtr hdc, string s, int n, ref RECT r, uint flags);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern int AddFontResourceEx(string path, uint fl, IntPtr res);
+
+        const uint DT_CENTER = 0x1, DT_RIGHT = 0x2, DT_VCENTER = 0x4, DT_WORDBREAK = 0x10, DT_SINGLELINE = 0x20,
+                   DT_NOPREFIX = 0x800, DT_EDITCONTROL = 0x2000, DT_END_ELLIPSIS = 0x8000;
+
+        /// <summary>DPI scale of the island; logical px × Scale = device px.</summary>
+        public static float Scale = 1f;
+        public static string LastResolved = "";
+
+        static IntPtr dc;
+        static readonly Dictionary<string, IntPtr> fonts = new Dictionary<string, IntPtr>();
+        static readonly Dictionary<string, KeyValuePair<string, int>> faces = new Dictionary<string, KeyValuePair<string, int>>();
+        static readonly Dictionary<string, Bitmap> masks = new Dictionary<string, Bitmap>();
+
+        static IntPtr DC
+        {
+            get
+            {
+                if (dc == IntPtr.Zero) dc = Native.CreateCompatibleDC(IntPtr.Zero);
+                return dc;
+            }
+        }
+
+        /// <summary>Load font files for this process only (used by the CI preview to test a CFF font).</summary>
+        public static void LoadPrivateFont(string path) { AddFontResourceEx(path, 0x10, IntPtr.Zero); }
+
+        public static void Reset()
+        {
+            foreach (var h in fonts.Values) Native.DeleteObject(h);
+            fonts.Clear();
+            faces.Clear();
+            foreach (var b in masks.Values) b.Dispose();
+            masks.Clear();
+        }
+
+        static IntPtr Create(string face, int heightPx, int weight)
+        {
+            var lf = new LOGFONT
+            {
+                lfHeight = -Math.Max(1, heightPx),
+                lfWeight = weight,
+                lfCharSet = 1,          // DEFAULT_CHARSET
+                lfOutPrecision = 7,     // OUT_OUTLINE_PRECIS: prefer outline fonts (TrueType and CFF)
+                lfQuality = 4,          // ANTIALIASED_QUALITY: grayscale, no ClearType colour fringes
+                lfFaceName = face
+            };
+            return CreateFontIndirect(ref lf);
+        }
+
+        static bool Exists(string face)
+        {
+            IntPtr h = Create(face, 16, 400);
+            IntPtr old = Native.SelectObject(DC, h);
+            var sb = new StringBuilder(64);
+            GetTextFace(DC, sb.Capacity, sb);
+            Native.SelectObject(DC, old);
+            Native.DeleteObject(h);
+            return string.Equals(sb.ToString(), face, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Picks the installed face for a family/size/weight. "SF Pro" means Apple's system font (aka BlinkMacSystemFont).</summary>
+        static KeyValuePair<string, int> Resolve(string family, float px, int weight)
+        {
+            string fam = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family.Trim();
+            bool display = px >= 20;
+            string key = fam + "|" + display + "|" + weight;
+            KeyValuePair<string, int> r;
+            if (faces.TryGetValue(key, out r)) return r;
+
+            var fams = new List<string>();
+            if (fam.Equals("SF Pro", StringComparison.OrdinalIgnoreCase) || fam.Equals("Blink", StringComparison.OrdinalIgnoreCase)
+                || fam.Equals("BlinkMacSystemFont", StringComparison.OrdinalIgnoreCase) || fam.Equals("San Francisco", StringComparison.OrdinalIgnoreCase))
+                fams.AddRange(display ? new[] { "SF Pro Display", "SF Pro", "SF Pro Text" } : new[] { "SF Pro Text", "SF Pro", "SF Pro Display" });
+            else fams.Add(fam);
+            fams.Add(display ? "Segoe UI Variable Display" : "Segoe UI Variable Text");
+            fams.Add("Segoe UI");
+
+            string weightName = weight >= 700 ? "Bold" : weight >= 600 ? "Semibold" : weight >= 500 ? "Medium" : null;
+            foreach (var f in fams)
+            {
+                // Static OTF families often register each weight as its own family ("SF Pro Display Semibold")
+                if (weightName != null && Exists(f + " " + weightName)) { r = new KeyValuePair<string, int>(f + " " + weightName, 400); break; }
+                if (Exists(f)) { r = new KeyValuePair<string, int>(f, weight); break; }
+            }
+            if (r.Key == null) r = new KeyValuePair<string, int>("Segoe UI", weight);
+            faces[key] = r;
+            LastResolved = r.Key;
+            return r;
+        }
+
+        static IntPtr Font(TFont f, float devPx)
+        {
+            var face = Resolve(f.Family, f.Px, f.Weight);
+            int h = (int)Math.Round(devPx);
+            string key = face.Key + "|" + face.Value + "|" + h;
+            IntPtr hf;
+            if (!fonts.TryGetValue(key, out hf)) { hf = Create(face.Key, h, face.Value); fonts[key] = hf; }
+            return hf;
+        }
+
+        public static string FaceFor(TFont f) { return Resolve(f.Family, f.Px, f.Weight).Key; }
+
+        /// <summary>Width in logical px.</summary>
+        public static float Measure(string s, TFont f)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
+            IntPtr old = Native.SelectObject(DC, Font(f, f.Px * Scale));
+            SIZE sz;
+            GetTextExtentPoint32(DC, s, s.Length, out sz);
+            Native.SelectObject(DC, old);
+            return sz.cx / Scale;
+        }
+
+        /// <summary>Premultiplied white mask (alpha = coverage), w × h device pixels.</summary>
+        public static Bitmap Mask(string s, TFont f, int w, int h, float devPx, StringAlignment align, bool wrap)
+        {
+            string key = s + "\u0001" + f.Family + "|" + f.Weight + "|" + Math.Round(devPx, 2) + "|" + w + "x" + h + "|" + (int)align + (wrap ? "w" : "");
+            Bitmap bmp;
+            if (masks.TryGetValue(key, out bmp)) return bmp;
+            if (masks.Count > 400) { foreach (var b in masks.Values) b.Dispose(); masks.Clear(); }
+
+            var bi = new Native.BITMAPINFOHEADER();
+            bi.biSize = Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER));
+            bi.biWidth = w; bi.biHeight = -h; bi.biPlanes = 1; bi.biBitCount = 32;
+            IntPtr bits;
+            IntPtr hb = Native.CreateDIBSection(DC, ref bi, 0, out bits, IntPtr.Zero, 0);   // zero-filled = black
+            IntPtr oldB = Native.SelectObject(DC, hb);
+            IntPtr oldF = Native.SelectObject(DC, Font(f, devPx));
+            SetTextColor(DC, 0xFFFFFF);
+            SetBkMode(DC, 1);
+            var r = new RECT { Left = 0, Top = 0, Right = w, Bottom = h };
+            uint fl = DT_NOPREFIX | DT_END_ELLIPSIS | (align == StringAlignment.Center ? DT_CENTER : align == StringAlignment.Far ? DT_RIGHT : 0u);
+            fl |= wrap ? (DT_WORDBREAK | DT_EDITCONTROL) : (DT_SINGLELINE | DT_VCENTER);
+            DrawText(DC, s, s.Length, ref r, fl);
+            GdiFlush();
+
+            var px = new int[w * h];
+            Marshal.Copy(bits, px, 0, px.Length);
+            for (int i = 0; i < px.Length; i++)
+            {
+                int v = px[i];
+                int a = Math.Max((v >> 16) & 0xFF, Math.Max((v >> 8) & 0xFF, v & 0xFF));
+                px[i] = (a << 24) | (a << 16) | (a << 8) | a;
+            }
+            Native.SelectObject(DC, oldF);
+            Native.SelectObject(DC, oldB);
+            Native.DeleteObject(hb);
+
+            bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            for (int y = 0; y < h; y++) Marshal.Copy(px, y * w, data.Scan0 + y * data.Stride, w);
+            bmp.UnlockBits(data);
+            masks[key] = bmp;
+            return bmp;
+        }
+
+        /// <summary>Draws text in logical coordinates under the Graphics' current scale/translate transform, pixel-snapped.</summary>
+        public static void Draw(Graphics g, string s, TFont f, Color c, RectangleF r, StringAlignment align, bool wrap)
+        {
+            if (string.IsNullOrEmpty(s) || c.A == 0) return;
+            float[] e;
+            using (var m = g.Transform) e = m.Elements;
+            float sx = e[0], sy = e[3];
+            int x = (int)Math.Round(r.X * sx + e[4]), y = (int)Math.Round(r.Y * sy + e[5]);
+            int w = (int)Math.Ceiling(r.Width * sx), h = (int)Math.Ceiling(r.Height * sy);
+            if (w <= 0 || h <= 0) return;
+            var mask = Mask(s, f, w, h, f.Px * sy, align, wrap);
+            var st = g.Save();
+            g.ResetTransform();
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            using (var ia = new ImageAttributes())
+            {
+                var cm = new ColorMatrix(new[]
+                {
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, c.A / 255f, 0 },
+                    new float[] { c.R / 255f, c.G / 255f, c.B / 255f, 0, 1 }
+                });
+                ia.SetColorMatrix(cm);
+                g.DrawImage(mask, new Rectangle(x, y, w, h), 0, 0, w, h, GraphicsUnit.Pixel, ia);
+            }
+            g.Restore(st);
+        }
+    }
+}

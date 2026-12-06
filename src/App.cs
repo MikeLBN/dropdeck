@@ -27,7 +27,6 @@ namespace DropDeck
         ToolStripMenuItem miPause, miStartup;
         FileSystemWatcher fsw;
         readonly System.Windows.Forms.Timer reloadT = new System.Windows.Forms.Timer { Interval = 400 };
-        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         public App()
         {
@@ -100,17 +99,36 @@ namespace DropDeck
             miPause = new ToolStripMenuItem("Pause drag && clipboard popups", null, delegate { Paused = !Paused; miPause.Checked = Paused; });
             menu.Items.Add(miPause);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Edit settings…", null, delegate { Start("notepad.exe", "\"" + ConfigPath + "\""); });
+            menu.Items.Add("Settings…", null, delegate { OpenSettings(); });
+            menu.Items.Add("Edit settings file…", null, delegate { Start("notepad.exe", "\"" + ConfigPath + "\""); });
             menu.Items.Add("Reload settings", null, delegate { Reload(true); });
             menu.Items.Add("Open logs folder", null, delegate { Start("explorer.exe", "\"" + LogDir + "\""); });
-            miStartup = new ToolStripMenuItem("Start with Windows", null, delegate { ToggleStartup(); }) { Checked = IsStartup() };
+            miStartup = new ToolStripMenuItem("Start with Windows", null, delegate { Startup.Set(!Startup.IsEnabled()); miStartup.Checked = Startup.IsEnabled(); }) { Checked = Startup.IsEnabled() };
             menu.Items.Add(miStartup);
+            menu.Opening += delegate { miStartup.Checked = Startup.IsEnabled(); };
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, delegate { ExitThread(); });
 
             tray = new NotifyIcon { Text = "DropDeck", Icon = MakeIcon(), ContextMenuStrip = menu, Visible = true };
             tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) Island.Peek(true); };
         }
+
+        public static string ConfigFilePath()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DropDeck", "config.json");
+        }
+
+        public static void OpenSettings()
+        {
+            IntPtr h = FindWindow(null, SettingsTitle);
+            if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); return; }
+            Start(Application.ExecutablePath, "--settings");
+        }
+
+        public const string SettingsTitle = "DropDeck Settings";
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
 
         static void Start(string exe, string args)
         {
@@ -137,25 +155,6 @@ namespace DropDeck
             }
         }
 
-        static bool IsStartup()
-        {
-            try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("DropDeck") != null; }
-            catch { return false; }
-        }
-
-        void ToggleStartup()
-        {
-            try
-            {
-                using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-                {
-                    if (IsStartup()) k.DeleteValue("DropDeck", false);
-                    else k.SetValue("DropDeck", "\"" + Application.ExecutablePath + "\"");
-                }
-            }
-            catch { }
-            miStartup.Checked = IsStartup();
-        }
 
         // ---- config ----------------------------------------------------------------------------
 
@@ -186,7 +185,7 @@ namespace DropDeck
                 }
                 Cfg = Config.Parse(json ?? "");
                 Island.ApplyConfig();
-                Island.Flash("Settings reloaded", true, null);
+                if (announce) Island.Flash("Settings reloaded", true, null);
             }
             catch (Exception ex)
             {
@@ -221,11 +220,46 @@ namespace DropDeck
         }
     }
 
+    /// <summary>"Start with Windows" (HKCU Run key), shared by the tray menu and the settings window.</summary>
+    static class Startup
+    {
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        public static bool IsEnabled()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("DropDeck") != null; }
+            catch { return false; }
+        }
+
+        public static void Set(bool on)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (!on) k.DeleteValue("DropDeck", false);
+                    else k.SetValue("DropDeck", "\"" + System.Reflection.Assembly.GetEntryAssembly().Location + "\"");
+                }
+            }
+            catch { }
+        }
+    }
+
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--settings")
+            {
+                try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); } catch { }
+                bool first;
+                using (var m = new Mutex(true, @"Local\DropDeck.Settings", out first))
+                {
+                    if (first) SettingsApp.Run();
+                }
+                return;
+            }
             bool created;
             using (var mutex = new Mutex(true, @"Local\DropDeck.Island", out created))
             {

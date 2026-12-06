@@ -4,6 +4,8 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Globalization;
+using System.Linq;
 using System.Web.Script.Serialization;
 
 namespace DropDeck
@@ -57,6 +59,7 @@ namespace DropDeck
     public class Config
     {
         public string accent = "#5B8CFF";
+        public string font = "SF Pro";
         public string position = "top";
         public int offset = 8;
         public double scale = 1.0;
@@ -124,6 +127,15 @@ namespace DropDeck
 
         public bool Bottom { get { return position == "bottom"; } }
 
+        public void Save(string path)
+        {
+            string json = ConfigWriter.ToJson(this);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
+        }
+
         public bool ClipType(string t)
         {
             foreach (var s in clipboard.types) if (string.Equals(s, t, StringComparison.OrdinalIgnoreCase)) return true;
@@ -136,6 +148,120 @@ namespace DropDeck
         {
             if (string.IsNullOrEmpty(s)) return fallback;
             try { return ColorTranslator.FromHtml(s); } catch { return fallback; }
+        }
+    }
+
+    /// <summary>Writes the settings as readable, indented JSON (empty action fields are left out).</summary>
+    static class ConfigWriter
+    {
+        public static string ToJson(Config c)
+        {
+            var root = new List<KeyValuePair<string, object>>();
+            Add(root, "accent", c.accent);
+            Add(root, "font", c.font);
+            Add(root, "position", c.position);
+            Add(root, "offset", c.offset);
+            Add(root, "scale", c.scale);
+            Add(root, "dragDetection", c.dragDetection);
+            Add(root, "hideInFullscreen", c.hideInFullscreen);
+            Add(root, "columns", c.columns);
+            Add(root, "robocopyFlags", c.robocopyFlags);
+            var tools = new List<KeyValuePair<string, object>>();
+            foreach (var k in new[] { "7z", "ffmpeg", "yt-dlp" }) { string v; c.tools.TryGetValue(k, out v); Add(tools, k, v ?? ""); }
+            foreach (var kv in c.tools) if (kv.Key != "7z" && kv.Key != "ffmpeg" && kv.Key != "yt-dlp") Add(tools, kv.Key, kv.Value ?? "");
+            Add(root, "tools", tools);
+            var yt = new List<KeyValuePair<string, object>>();
+            Add(yt, "extraDomains", c.ytdlp.extraDomains);
+            Add(yt, "excludeDomains", c.ytdlp.excludeDomains);
+            Add(root, "ytdlp", yt);
+            var isl = new List<KeyValuePair<string, object>>();
+            var i = c.island;
+            Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);
+            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "info", i.info);
+            Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "monitor", i.monitor);
+            Add(root, "island", isl);
+            var cl = new List<KeyValuePair<string, object>>();
+            Add(cl, "enabled", c.clipboard.enabled); Add(cl, "seconds", c.clipboard.seconds);
+            Add(cl, "types", c.clipboard.types); Add(cl, "ignoreProcesses", c.clipboard.ignoreProcesses);
+            Add(root, "clipboard", cl);
+            var acts = new List<object>();
+            foreach (var a in c.actions)
+            {
+                var o = new List<KeyValuePair<string, object>>();
+                Opt(o, "name", a.name); Opt(o, "icon", a.icon); Opt(o, "type", a.type);
+                if (a.match != null && a.match.Count > 0) Add(o, "match", a.match);
+                Opt(o, "on", a.on); Opt(o, "dest", a.dest); Opt(o, "exe", a.exe); Opt(o, "outName", a.outName); Opt(o, "args", a.args);
+                if (a.perFile) Add(o, "perFile", true);
+                if (a.showWindow) Add(o, "showWindow", true);
+                Opt(o, "hint", a.hint); Opt(o, "color", a.color);
+                acts.Add(o);
+            }
+            Add(root, "actions", acts);
+            var sb = new StringBuilder();
+            Write(sb, root, 0);
+            sb.Append('\n');
+            return sb.ToString();
+        }
+
+        static void Add(List<KeyValuePair<string, object>> o, string k, object v) { o.Add(new KeyValuePair<string, object>(k, v)); }
+        static void Opt(List<KeyValuePair<string, object>> o, string k, string v) { if (!string.IsNullOrEmpty(v)) Add(o, k, v); }
+
+        static void Write(StringBuilder sb, object v, int ind)
+        {
+            var obj = v as List<KeyValuePair<string, object>>;
+            if (obj != null)
+            {
+                sb.Append("{\n");
+                for (int i = 0; i < obj.Count; i++)
+                {
+                    sb.Append(' ', ind + 2).Append(Str(obj[i].Key)).Append(": ");
+                    Write(sb, obj[i].Value, ind + 2);
+                    sb.Append(i < obj.Count - 1 ? ",\n" : "\n");
+                }
+                sb.Append(' ', ind).Append('}');
+                return;
+            }
+            var strs = v as List<string>;
+            if (strs != null) { sb.Append('[').Append(string.Join(", ", strs.Select(x => Str(x)).ToArray())).Append(']'); return; }
+            var list = v as List<object>;
+            if (list != null)
+            {
+                sb.Append("[\n");
+                for (int i = 0; i < list.Count; i++)
+                {
+                    sb.Append(' ', ind + 2);
+                    Write(sb, list[i], ind + 2);
+                    sb.Append(i < list.Count - 1 ? ",\n" : "\n");
+                }
+                sb.Append(' ', ind).Append(']');
+                return;
+            }
+            if (v == null) { sb.Append("null"); return; }
+            if (v is bool) { sb.Append((bool)v ? "true" : "false"); return; }
+            if (v is int) { sb.Append(((int)v).ToString(CultureInfo.InvariantCulture)); return; }
+            if (v is double) { sb.Append(((double)v).ToString("0.###", CultureInfo.InvariantCulture)); return; }
+            sb.Append(Str(v.ToString()));
+        }
+
+        static string Str(string s)
+        {
+            var sb = new StringBuilder("\"");
+            foreach (char ch in s ?? "")
+            {
+                switch (ch)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (ch < ' ') sb.Append("\\u").Append(((int)ch).ToString("x4"));
+                        else sb.Append(ch);
+                        break;
+                }
+            }
+            return sb.Append('"').ToString();
         }
     }
 }
