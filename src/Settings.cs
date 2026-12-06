@@ -409,7 +409,7 @@ namespace DropDeck
             Row(c, "Size", "Scales the whole island", SliderBox(50, 200, cfg.scale * 100, 5, v => v.ToString("0") + "%", v => cfg.scale = v / 100));
             Row(c, "Max width", "How wide the opened island and drop panel get", SliderBox(320, 640, cfg.maxWidth, 10, v => v.ToString("0") + " px", v => cfg.maxWidth = (int)v));
             Row(c, "Font", null, FontPicker());
-            Row(c, "Frosted glass", "Blurs what's behind the island. While on, the island doesn't appear in screenshots or screen sharing.", Toggle(cfg.glass, v => cfg.glass = v));
+            Row(c, "Frosted glass", "Blurs what's behind the island (Windows 10 2004 or later)", Toggle(cfg.glass, v => cfg.glass = v));
             Row(c, "Glass tint", "Lower is clearer, higher is darker", SliderBox(15, 95, cfg.glassTint * 100, 5, v => v.ToString("0") + "%", v => cfg.glassTint = v / 100));
             Row(c, "Settings window", null, Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
             {

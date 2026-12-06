@@ -25,14 +25,9 @@ namespace DropDeck
         static Bitmap noise;
 
         /// <summary>Hide the window from screen capture (Windows 10 2004+). Without it the glass would capture itself.</summary>
-        public void Exclude(IntPtr hwnd, bool on)
+        public void Exclude(IntPtr hwnd)
         {
-            try
-            {
-                if (on) Supported = SetWindowDisplayAffinity(hwnd, 0x11);   // WDA_EXCLUDEFROMCAPTURE
-                else { SetWindowDisplayAffinity(hwnd, 0); Supported = false; }   // visible to screenshots again, solid island
-            }
-            catch { Supported = false; }
+            try { Supported = SetWindowDisplayAffinity(hwnd, 0x11); } catch { Supported = false; }   // WDA_EXCLUDEFROMCAPTURE
         }
 
         public bool Covers(Rectangle r) { return Img != null && Area.Contains(r); }
