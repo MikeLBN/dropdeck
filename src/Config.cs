@@ -60,7 +60,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 3;
+        public const int CurrentVersion = 4;
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -72,6 +72,8 @@ namespace DropDeck
         public bool hideInFullscreen = true;
         public int columns = 3;
         public int maxWidth = 460;
+        public bool glass = true;
+        public double glassTint = 0.55;   // 0 = clear glass, 1 = solid
         public string robocopyFlags = "/R:1 /W:2 /NJH /NDL /NC /NS";
         public Dictionary<string, string> tools;
         public IslandCfg island;
@@ -123,6 +125,7 @@ namespace DropDeck
             YtdlpSites.ExcludeDomains = ytdlp.excludeDomains;
             columns = Math.Max(1, Math.Min(5, columns));
             if (scale < 0.5 || scale > 3) scale = 1.0;
+            glassTint = Math.Max(0.15, Math.Min(0.95, glassTint));
             if (offset < 0) offset = 0;
             if (string.IsNullOrEmpty(dragDetection)) dragDetection = "smart";
             dragDetection = dragDetection.ToLowerInvariant();
@@ -153,6 +156,7 @@ namespace DropDeck
                 d.since = 0;
                 actions.Insert(Math.Min(i, actions.Count), d);
             }
+            if (version < 4 && string.Equals(accent, "#5B8CFF", StringComparison.OrdinalIgnoreCase)) accent = "system";   // the old default becomes the Windows accent
             if (version < 3 && !island.info.Any(x => string.Equals(x, "volume", StringComparison.OrdinalIgnoreCase)))
             {
                 int k = island.info.FindIndex(x => x != null && x.StartsWith("net", StringComparison.OrdinalIgnoreCase));
@@ -177,7 +181,36 @@ namespace DropDeck
             return false;
         }
 
-        public Color AccentColor { get { return ParseColor(accent, Color.FromArgb(91, 140, 255)); } }
+        public Color AccentColor
+        {
+            get { return string.Equals(accent, "system", StringComparison.OrdinalIgnoreCase) ? SystemAccent() : ParseColor(accent, Color.FromArgb(91, 140, 255)); }
+        }
+
+        static Color sysAccent = Color.Empty;
+        static DateTime sysAccentRead;
+
+        /// <summary>The Windows accent colour (Settings → Personalisation → Colours), re-read every few seconds.</summary>
+        public static Color SystemAccent()
+        {
+            if (sysAccent != Color.Empty && (DateTime.Now - sysAccentRead).TotalSeconds < 5) return sysAccent;
+            sysAccentRead = DateTime.Now;
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                {
+                    object v = k == null ? null : k.GetValue("AccentColor");
+                    if (v is int)
+                    {
+                        int x = (int)v;   // ABGR
+                        sysAccent = Color.FromArgb(255, x & 0xFF, (x >> 8) & 0xFF, (x >> 16) & 0xFF);
+                        return sysAccent;
+                    }
+                }
+            }
+            catch { }
+            sysAccent = Color.FromArgb(255, 0, 120, 212);
+            return sysAccent;
+        }
 
         public static Color ParseColor(string s, Color fallback)
         {
@@ -203,6 +236,8 @@ namespace DropDeck
             Add(root, "hideInFullscreen", c.hideInFullscreen);
             Add(root, "columns", c.columns);
             Add(root, "maxWidth", c.maxWidth);
+            Add(root, "glass", c.glass);
+            Add(root, "glassTint", c.glassTint);
             Add(root, "robocopyFlags", c.robocopyFlags);
             var tools = new List<KeyValuePair<string, object>>();
             var known = new[] { "7z", "ffmpeg", "yt-dlp", "aria2c" };

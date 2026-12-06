@@ -56,6 +56,9 @@ namespace DropDeck
         float tw = 96, th = 32, tr = 16;
 
         readonly Timer anim = new Timer { Interval = 1 };
+        readonly Timer glassT = new Timer { Interval = 700 };
+        readonly Glass glass = new Glass();
+        const float ShadowSide = 18f, ShadowTop = 6f, ShadowBottom = 24f;   // logical px around the shape for the soft shadow
         readonly Timer tick = new Timer { Interval = 1000 };
         readonly Timer poll = new Timer { Interval = 50 };
         readonly Timer dwellT = new Timer();
@@ -106,6 +109,13 @@ namespace DropDeck
         public void Init()
         {
             IntPtr h = Handle;   // create the window now (needed for drops and BeginInvoke)
+            glass.Exclude(h);
+            glassT.Tick += delegate
+            {
+                // keep the frosted background in step with what's behind (cheap: quarter resolution)
+                if (shown && !anim.Enabled && GlassOn) { RefreshGlass(true); Render(); }
+            };
+            glassT.Start();
             ApplyConfig();
             stats.Sample(true, WantsNet());
             tick.Start();
@@ -632,6 +642,29 @@ namespace DropDeck
 
         // ---- rendering -----------------------------------------------------------------------
 
+        bool GlassOn { get { return cfg.glass && glass.Supported; } }
+
+        Rectangle DeviceRect(RectangleF l, float l1, float t1, float r1, float b1)
+        {
+            var R = Rectangle.FromLTRB((int)Math.Floor((l.Left - l1) * scale) - 2, (int)Math.Floor((l.Top - t1) * scale) - 2,
+                                       (int)Math.Ceiling((l.Right + r1) * scale) + 2, (int)Math.Ceiling((l.Bottom + b1) * scale) + 2);
+            R.Intersect(new Rectangle(0, 0, surf.W, surf.H));
+            return R;
+        }
+
+        /// <summary>Recaptures the backdrop for the current and target shapes (force) or only when they aren't covered.</summary>
+        void RefreshGlass(bool force)
+        {
+            if (!GlassOn || surf == null) return;
+            var cur = DeviceRect(Shape(sw.V, sh.V), 0, 0, 0, 0);
+            var tgt = DeviceRect(Shape(tw, th), 0, 0, 0, 0);
+            if (!force && glass.Covers(cur) && glass.Covers(tgt)) return;
+            var area = Rectangle.Union(cur, tgt);
+            area.Inflate((int)(10 * scale), (int)(10 * scale));
+            area.Intersect(new Rectangle(0, 0, surf.W, surf.H));
+            try { glass.Capture(winX, winY, area, (float)cfg.glassTint); } catch { }
+        }
+
         void Render()
         {
             if (surf == null || !IsHandleCreated) return;
@@ -641,10 +674,9 @@ namespace DropDeck
                 return;
             }
             RectangleF S = Shape(sw.V, sh.V);
-            var R = Rectangle.FromLTRB((int)Math.Floor(S.Left * scale) - 2, (int)Math.Floor(S.Top * scale) - 2,
-                                       (int)Math.Ceiling(S.Right * scale) + 2, (int)Math.Ceiling(S.Bottom * scale) + 2);
-            R.Intersect(new Rectangle(0, 0, surf.W, surf.H));
+            var R = DeviceRect(S, ShadowSide, ShadowTop, ShadowSide, ShadowBottom);
             if (R.Width <= 0 || R.Height <= 0) return;
+            if (GlassOn) RefreshGlass(false);
 
             using (var g = Graphics.FromImage(surf.Bmp))
             {
@@ -675,7 +707,17 @@ namespace DropDeck
             bool dragging = Mode == Mode.Drag || Mode == Mode.DragOver;
             using (var path = Theme.RR(S, sr.V))
             {
-                using (var b = new SolidBrush(Theme.Bg)) g.FillPath(b, path);
+                DrawShadow(g, S, sr.V);
+                if (cfg.glass && glass.Img != null && glass.Covers(new Rectangle((int)(S.X * scale), (int)(S.Y * scale), (int)(S.Width * scale), (int)(S.Height * scale))))
+                {
+                    // frosted glass: the blurred, tinted backdrop clipped to the shape
+                    var st0 = g.Save();
+                    g.SetClip(path, CombineMode.Intersect);
+                    g.InterpolationMode = InterpolationMode.Bilinear;
+                    g.DrawImage(glass.Img, new RectangleF(glass.Area.X / scale, glass.Area.Y / scale, glass.Area.Width / scale, glass.Area.Height / scale));
+                    g.Restore(st0);
+                }
+                else using (var b = new SolidBrush(Theme.Bg)) g.FillPath(b, path);
                 g.SetClip(path, CombineMode.Replace);
                 RectangleF Tg = Shape(tw, th);
                 switch (Mode)
@@ -696,8 +738,28 @@ namespace DropDeck
                 g.ResetClip();
                 var inset = RectangleF.Inflate(S, -0.5f, -0.5f);
                 using (var ip = Theme.RR(inset, sr.V - 0.5f))
-                using (var p = new Pen(dragging ? Theme.A(accent, 0.9f) : Color.FromArgb(30, 255, 255, 255), dragging ? 1.6f : 1f))
-                    g.DrawPath(p, ip);
+                {
+                    if (dragging)
+                        using (var p = new Pen(Theme.A(accent, 0.9f), 1.6f)) g.DrawPath(p, ip);
+                    else
+                        // the glass rim: brighter along the top edge, fading down (Fluent surface stroke / Apple highlight)
+                        using (var lb = new LinearGradientBrush(new RectangleF(S.X, S.Y - 1, S.Width, Math.Max(2, S.Height + 2)),
+                                                               Color.FromArgb(70, 255, 255, 255), Color.FromArgb(16, 255, 255, 255), 90f))
+                        using (var p = new Pen(lb, 1f)) g.DrawPath(p, ip);
+                }
+            }
+        }
+
+        /// <summary>Soft layered shadow (Fluent elevation), a little stronger below.</summary>
+        void DrawShadow(Graphics g, RectangleF S, float rad)
+        {
+            if (S.Width < 30 || S.Height < 10) return;
+            for (int i = 6; i >= 1; i--)
+            {
+                float grow = i * 2.6f;
+                var r = new RectangleF(S.X - grow, S.Y - grow * 0.4f + 3f, S.Width + grow * 2, S.Height + grow * 1.6f);
+                using (var p = Theme.RR(r, rad + grow))
+                using (var b = new SolidBrush(Color.FromArgb(11 - i, 0, 0, 0))) g.FillPath(b, p);
             }
         }
 
@@ -885,10 +947,9 @@ namespace DropDeck
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
                 Color ac = Config.ParseColor(a.color, accent);
                 var st = g.Save();
-                Theme.Fill(g, r, 18, Theme.A(Theme.Mix(Color.FromArgb(22, 255, 255, 255), Color.FromArgb(70, ac.R, ac.G, ac.B), hi), ca));
-                if (hi > 0.01f)
-                    using (var p = Theme.RR(RectangleF.Inflate(r, -0.6f, -0.6f), 17.4f))
-                    using (var pen = new Pen(Theme.A(ac, ca * hi), 1.3f)) g.DrawPath(pen, p);
+                Theme.Fill(g, r, 14, Theme.A(Theme.Mix(Color.FromArgb(20, 255, 255, 255), Color.FromArgb(64, ac.R, ac.G, ac.B), hi), ca));
+                using (var p = Theme.RR(RectangleF.Inflate(r, -0.5f, -0.5f), 13.5f))
+                using (var pen = new Pen(Theme.A(Theme.Mix(Color.FromArgb(22, 255, 255, 255), ac, hi), ca), hi > 0.01f ? 1.3f : 1f)) g.DrawPath(pen, p);
                 Theme.Circle(g, r.X + 28, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
                 Theme.GlyphAt(g, Glyphs.Get(a.icon, null), T.Icon, Theme.A(Color.White, ca), r.X + 28, r.Y + 28);
                 Theme.Text(g, a.name ?? a.type, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 12, r.Y + 50, r.Width - 20, 18));
@@ -1321,6 +1382,27 @@ namespace DropDeck
         // ---- CI preview ----------------------------------------------------------------------
 
         /// <summary>Renders one state off-screen (used by the CI preview to check the look without a desktop).</summary>
+        static Bitmap PreviewWallpaper(int w, int h)
+        {
+            var b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                using (var lg = new LinearGradientBrush(new Rectangle(0, 0, w, h), Color.FromArgb(255, 58, 123, 213), Color.FromArgb(255, 233, 100, 67), 35f))
+                    g.FillRectangle(lg, 0, 0, w, h);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                var rnd = new Random(3);
+                for (int i = 0; i < 14; i++)
+                {
+                    int r = rnd.Next(w / 12, w / 4);
+                    var c = Color.FromArgb(200, rnd.Next(80, 255), rnd.Next(80, 255), rnd.Next(80, 255));
+                    using (var br = new SolidBrush(c)) g.FillEllipse(br, rnd.Next(-r, w), rnd.Next(-r, h), r * 2, r * 2);
+                }
+                using (var br = new SolidBrush(Color.FromArgb(230, 255, 255, 255)))
+                    for (int y = 30; y < h; y += 46) g.FillRectangle(br, w / 6, y, w / 3 + (y * 7) % (w / 3), 9);
+            }
+            return b;
+        }
+
         public void PreviewDone(string title, List<string> files) { doneTitle = title; doneFiles = files; }
 
         public Bitmap Snapshot(Mode m, Content c, MediaInfo mi, float renderScale)
@@ -1342,11 +1424,18 @@ namespace DropDeck
             sw.Snap(); sh.Snap(); sr.Snap();
             sw.V = sw.T = tw; sh.V = sh.T = th; sr.V = sr.T = tr;
             RectangleF S = Shape(tw, th);
-            int pad = 16;
+            int pad = 30;
             var bmp = new Bitmap((int)Math.Ceiling(tw * renderScale) + pad * 2, (int)Math.Ceiling(th * renderScale) + pad * 2, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(bmp))
             {
-                g.Clear(Color.FromArgb(255, 196, 200, 210));   // a light desktop-ish backdrop
+                // a colourful stand-in wallpaper, so the frosted glass has something to blur
+                var dev = new Rectangle((int)(S.X * renderScale) - pad, (int)(S.Y * renderScale) - pad, bmp.Width, bmp.Height);
+                using (var wall = PreviewWallpaper((int)(WL * renderScale), (int)(HL * renderScale)))
+                {
+                    g.DrawImage(wall, new Rectangle(0, 0, bmp.Width, bmp.Height), dev, GraphicsUnit.Pixel);
+                    var area = new Rectangle((int)(S.X * renderScale), (int)(S.Y * renderScale), (int)(S.Width * renderScale) + 2, (int)(S.Height * renderScale) + 2);
+                    if (cfg.glass) glass.BuildFromImage(wall, area, (float)cfg.glassTint);
+                }
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -1389,7 +1478,7 @@ namespace DropDeck
         {
             if (disposing)
             {
-                anim.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
+                anim.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose(); glassT.Dispose(); glass.Dispose();
                 if (surf != null) surf.Dispose();
                 T.Dispose();
             }
