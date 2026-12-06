@@ -268,7 +268,7 @@ namespace DropDeck
             btn.FontSize = 10;
             btn.Margin = new Thickness(6, 0, 0, 0);
             DockPanel.SetDock(btn, Dock.Right);
-            var list = new ListBox { MaxHeight = 300, Width = 250, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+            var list = new ListBox { MaxHeight = 300, Width = 250, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = P("Text") };
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             list.Items.Add("SF Pro");
             try { foreach (var ff in Fonts.SystemFontFamilies.Select(f => f.Source).Distinct().OrderBy(n => n)) list.Items.Add(ff); } catch { }
@@ -284,8 +284,8 @@ namespace DropDeck
                 popup.IsOpen = false;
             };
             dp.Children.Add(btn);
+            dp.Children.Add(popup);   // zero-size; the text box must stay last so it fills the row
             dp.Children.Add(box);
-            dp.Children.Add(popup);
             return dp;
         }
 
@@ -477,7 +477,7 @@ namespace DropDeck
 
             var left = new StackPanel();
             var listCard = new Border { Background = P("Card"), CornerRadius = new CornerRadius(12), Padding = new Thickness(6) };
-            var list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Height = 470 };
+            var list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Height = 470, Foreground = P("Text") };
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             listCard.Child = list;
             left.Children.Add(listCard);
