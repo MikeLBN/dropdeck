@@ -77,9 +77,16 @@ namespace DropDeck
 
         // ---- SVG path data → GraphicsPath --------------------------------------------------------
 
+        /// <summary>Parses icon data: SVG path data, one part per original SVG element, separated by '|'.</summary>
         public static GraphicsPath Parse(string d)
         {
             var gp = new GraphicsPath(FillMode.Winding);
+            foreach (var part in d.Split('|')) ParseInto(gp, part);   // each part starts at (0,0), like its own <path>
+            return gp;
+        }
+
+        static void ParseInto(GraphicsPath gp, string d)
+        {
             var s = new Scanner(d);
             PointF cur = PointF.Empty, start = PointF.Empty, lastCtrl = PointF.Empty;
             char cmd = ' ', prev = ' ';
@@ -141,11 +148,10 @@ namespace DropDeck
                         prev = 'Z';
                         continue;
                     default:
-                        return gp;
+                        return;
                 }
                 prev = char.ToUpperInvariant(cmd);
             }
-            return gp;
         }
 
         static PointF Add(PointF o, float x, float y) { return new PointF(o.X + x, o.Y + y); }

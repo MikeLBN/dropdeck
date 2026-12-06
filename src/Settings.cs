@@ -266,6 +266,14 @@ namespace DropDeck
             return new FontFamily(f + ", Segoe UI");
         }
 
+        static Geometry IconGeometry(string data)
+        {
+            var g = new GeometryGroup { FillRule = FillRule.Nonzero };
+            foreach (var part in data.Split('|')) g.Children.Add(Geometry.Parse(part));   // each part like its own <path>
+            g.Freeze();
+            return g;
+        }
+
         /// <summary>A Lucide icon as WPF vector shapes; stroke follows the parent control's text colour when <paramref name="stroke"/> is null.</summary>
         static FrameworkElement Ico(string name, double size, Brush stroke)
         {
@@ -273,7 +281,7 @@ namespace DropDeck
             if (!VectorIcons.Data.TryGetValue(name ?? "", out d) && !VectorIcons.Data.TryGetValue("star", out d)) return new Border { Width = size, Height = size };
             var path = new System.Windows.Shapes.Path
             {
-                Data = Geometry.Parse(d.Value),
+                Data = IconGeometry(d.Value),
                 StrokeThickness = 2,
                 StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round,
