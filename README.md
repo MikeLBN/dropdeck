@@ -101,6 +101,10 @@ Links are checked against yt-dlp's own patterns for its ~1,800 supported sites (
 * Settings → Tools → **Download through aria2** makes yt-dlp use aria2 for faster downloads (install it with `winget install aria2.aria2`).
 * To refresh the site list after yt-dlp adds sites: `pip install -U yt-dlp`, then `python tools/gen_ytdlp_sites.py ytdlp-sites.txt.gz`, then run `build.bat`.
 
+## Updates
+
+Settings → **About** shows the version, checks for updates and installs them: it downloads the newest release, swaps the exe and restarts. The repository is private, so this needs a GitHub fine-grained token with *Contents: read-only* on this repository, which is stored encrypted for your Windows account. Without a token, **Check for updates** opens the releases page instead.
+
 ## Building on GitHub
 
 `.github/workflows/build.yml` runs on every push to `main`, on pull requests, and every Monday. Each run:

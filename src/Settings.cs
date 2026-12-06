@@ -54,8 +54,8 @@ namespace DropDeck
 
     sealed class SettingsWindow : Window
     {
-        public static readonly string[] Pages = { "General", "Island", "Clipboard", "Folders", "Actions", "Tools" };
-        static readonly string[] PageGlyphs = { "settings", "monitor", "clipboard", "folder", "zap", "wrench" };
+        public static readonly string[] Pages = { "General", "Island", "Clipboard", "Folders", "Actions", "Tools", "About" };
+        static readonly string[] PageGlyphs = { "settings", "monitor", "clipboard", "folder", "zap", "wrench", "info" };
 
         readonly string path;
         Config cfg;
@@ -345,6 +345,7 @@ namespace DropDeck
                 case "Folders": PageFolders(); break;
                 case "Actions": PageActions(); break;
                 case "Tools": PageTools(); break;
+                case "About": PageAbout(); break;
             }
             scroller.ScrollToTop();
             loading = false;
@@ -807,6 +808,131 @@ namespace DropDeck
                 ShowPage("General");
             }));
             pageHost.Children.Add(bar);
+        }
+
+        void PageAbout()
+        {
+            // header: logo, name, version
+            var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 22) };
+            var logo = new Border { Width = 64, Height = 34, CornerRadius = new CornerRadius(17), Background = Br("#0A0A0C"), Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
+            var dot = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 10, 0) };
+            dot.SetResourceReference(Border.BackgroundProperty, "Accent");
+            logo.Child = dot;
+            head.Children.Add(logo);
+            var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            names.Children.Add(new TextBlock { Text = "DropDeck", FontSize = 22, FontWeight = FontWeights.SemiBold });
+            string built = "";
+            try { built = " · built " + File.GetLastWriteTime(System.Reflection.Assembly.GetEntryAssembly().Location).ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-GB")); } catch { }
+            names.Children.Add(new TextBlock { Text = "Version " + BuildInfo.Version + " (" + Updater.CommitShort + ")" + built, Foreground = P("Sub") });
+            head.Children.Add(names);
+            pageHost.Children.Add(head);
+
+            Caption("Updates");
+            var c = Card();
+            var status = new TextBlock { Foreground = P("Sub"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            var bar = new StackPanel { Orientation = Orientation.Horizontal };
+            Button check = null, install = null;
+            UpdateInfo found = null;
+            Action<string, bool> say = (t, bad) => { status.Text = t; status.Foreground = bad ? Br("#FF453A") : P("Sub"); };
+            install = Btn("Update now", true, delegate
+            {
+                if (found == null) return;
+                string token = Updater.Unprotect(cfg.updateToken);
+                install.IsEnabled = false; check.IsEnabled = false;
+                var th = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        Updater.Install(found, token, t => Dispatcher.BeginInvoke(new Action(() => say(t, false))));
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            try { Process.Start(System.Reflection.Assembly.GetEntryAssembly().Location, "--settings --after " + Process.GetCurrentProcess().Id); } catch { }
+                            Close();
+                        }));
+                    }
+                    catch (Exception ex)
+                    {
+                        Dispatcher.BeginInvoke(new Action(() => { say("Update failed: " + ex.Message, true); install.IsEnabled = true; check.IsEnabled = true; }));
+                    }
+                }) { IsBackground = true };
+                th.Start();
+            });
+            install.Visibility = Visibility.Collapsed;
+            check = Btn("Check for updates", false, delegate
+            {
+                string token = Updater.Unprotect(cfg.updateToken);
+                if (token.Length == 0)
+                {
+                    say("No GitHub token yet (the repository is private), so the releases page was opened in your browser.", false);
+                    Try(() => Process.Start(Updater.ReleasesUrl));
+                    return;
+                }
+                check.IsEnabled = false;
+                say("Checking…", false);
+                var th = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        var u = Updater.Check(token);
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            found = u;
+                            check.IsEnabled = true;
+                            if (u.IsNewer) { say("Version " + u.Latest + " is available.", false); install.Visibility = Visibility.Visible; }
+                            else say("You're up to date (latest is " + u.Latest + ").", false);
+                        }));
+                    }
+                    catch (Exception ex) { Dispatcher.BeginInvoke(new Action(() => { say(ex.Message, true); check.IsEnabled = true; })); }
+                }) { IsBackground = true };
+                th.Start();
+            });
+            check.Margin = new Thickness(0, 0, 8, 0);
+            install.Margin = new Thickness(0);
+            bar.Children.Add(check);
+            bar.Children.Add(install);
+            var left = new StackPanel();
+            left.Children.Add(new TextBlock { Text = "DropDeck " + BuildInfo.Version, FontSize = 13.5 });
+            left.Children.Add(status);
+            RowCustom(c, left, bar);
+            Row(c, "Check automatically", "When DropDeck starts and once a day; the island tells you when there's a new version", Toggle(cfg.autoUpdateCheck, v => cfg.autoUpdateCheck = v));
+
+            var tokenBox = new PasswordBox { Width = 260, Padding = new Thickness(7, 5, 7, 5), Background = P("Field"), Foreground = P("Text"), BorderThickness = new Thickness(0), CaretBrush = P("Text") };
+            if (!string.IsNullOrEmpty(cfg.updateToken)) tokenBox.Password = "••••••••••••";
+            bool tokenTouched = false;
+            tokenBox.PasswordChanged += delegate
+            {
+                if (loading) return;
+                tokenTouched = true;
+                cfg.updateToken = Updater.Protect(tokenBox.Password.Trim());
+                Changed();
+            };
+            tokenBox.GotKeyboardFocus += delegate { if (!tokenTouched && !string.IsNullOrEmpty(cfg.updateToken)) { loading = true; tokenBox.Password = ""; loading = false; } };
+            WideRow(c, "GitHub token", "The repository is private, so checking needs a token: github.com → Settings → Developer settings → Fine-grained tokens, " +
+                    "repository " + BuildInfo.Repo + ", permission Contents: read-only. It's stored encrypted for your Windows account.", tokenBox);
+
+            Caption("Links");
+            var links = new WrapPanel();
+            links.Children.Add(LinkBtn("GitHub repository", Updater.RepoUrl));
+            links.Children.Add(LinkBtn("All releases", Updater.ReleasesUrl));
+            links.Children.Add(LinkBtn("Changes", Updater.RepoUrl + "/commits/main"));
+            pageHost.Children.Add(links);
+
+            Caption("Credits");
+            c = Card();
+            Para("Icons: Lucide (lucide.dev), ISC licence. Video sites: yt-dlp's extractor list (Unlicense). Downloads and conversions use yt-dlp, aria2, ffmpeg, 7-Zip and robocopy, which you install separately.", c);
+        }
+
+        Button LinkBtn(string text, string url)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var ic = Ico("external-link", 14, null);
+            ic.Margin = new Thickness(0, 0, 8, 0);
+            row.Children.Add(ic);
+            row.Children.Add(new TextBlock { Text = text });
+            var b = Btn("", false, delegate { Try(() => Process.Start(url)); });
+            b.Content = row;
+            b.ToolTip = url;
+            return b;
         }
 
         static List<string> SplitList(string v)

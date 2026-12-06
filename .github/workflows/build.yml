@@ -29,6 +29,10 @@ jobs:
 
       - name: Build and test (Windows' own csc.exe, .NET Framework 4.8)
         shell: cmd
+        env:
+          DD_VERSION: 1.0.${{ github.run_number }}
+          DD_COMMIT: ${{ github.sha }}
+          DD_REPO: ${{ github.repository }}
         run: build.bat test
 
       - name: Get an OpenType-CFF test font (SF Pro is CFF too)

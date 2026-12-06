@@ -27,6 +27,28 @@ namespace DropDeck
         ToolStripMenuItem miPause, miStartup;
         FileSystemWatcher fsw;
         readonly System.Windows.Forms.Timer reloadT = new System.Windows.Forms.Timer { Interval = 400 };
+        readonly System.Windows.Forms.Timer updateT = new System.Windows.Forms.Timer { Interval = 20000 };
+        string announced;
+
+        void CheckForUpdate()
+        {
+            if (!Cfg.autoUpdateCheck) return;
+            string token = Updater.Unprotect(Cfg.updateToken);
+            if (token.Length == 0) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    var u = Updater.Check(token);
+                    if (u.IsNewer && u.Tag != announced)
+                    {
+                        announced = u.Tag;
+                        Island.BeginInvoke((MethodInvoker)delegate { Island.Flash("DropDeck " + u.Tag.TrimStart('v') + " is available · Settings → About", true, null); });
+                    }
+                }
+                catch { }
+            });
+        }
 
         public App()
         {
@@ -58,6 +80,20 @@ namespace DropDeck
             ThreadPool.QueueUserWorkItem(delegate { Prune(); });
 
             if (err != null) Island.Flash("Settings error: " + err, false, null);
+
+            Updater.CleanUp();
+            // an update (from the settings window) asks this instance to quit through a named event
+            var exitEv = new EventWaitHandle(false, EventResetMode.AutoReset, Updater.ExitEventName);
+            var exitWatch = new Thread(() =>
+            {
+                exitEv.WaitOne();
+                try { Island.BeginInvoke((MethodInvoker)delegate { ExitThread(); }); } catch { }
+            }) { IsBackground = true };
+            exitWatch.Start();
+
+            // automatic update check: shortly after start, then daily
+            updateT.Tick += delegate { updateT.Interval = 24 * 3600 * 1000; CheckForUpdate(); };
+            updateT.Start();
         }
 
         void OnDisplayChanged(object s, EventArgs e)
@@ -110,7 +146,7 @@ namespace DropDeck
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, delegate { ExitThread(); });
 
-            tray = new NotifyIcon { Text = "DropDeck", Icon = MakeIcon(), ContextMenuStrip = menu, Visible = true };
+            tray = new NotifyIcon { Text = "DropDeck " + BuildInfo.Version, Icon = MakeIcon(), ContextMenuStrip = menu, Visible = true };
             tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) Island.Peek(true); };
         }
 
@@ -273,6 +309,9 @@ namespace DropDeck
         {
             if (args.Length > 0 && args[0] == "--settings")
             {
+                int after;
+                if (args.Length > 2 && args[1] == "--after" && int.TryParse(args[2], out after))
+                    try { Process.GetProcessById(after).WaitForExit(8000); } catch { }   // reopened after an update
                 try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); } catch { }
                 bool first;
                 using (var m = new Mutex(true, @"Local\DropDeck.Settings", out first))
