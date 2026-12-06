@@ -73,6 +73,7 @@ namespace DropDeck
         string page;
         int segN;
         int selAction;
+        ActionDef undoAction; int undoIndex = -1;
         bool stacked;   // narrow editor column: labels above their fields
 
         public SettingsWindow(string path)
@@ -130,6 +131,12 @@ namespace DropDeck
             saveT.Tick += delegate { saveT.Stop(); Save(); };
             savedT.Tick += delegate { savedT.Stop(); savedLabel.Text = "Changes apply instantly"; savedLabel.Foreground = P("Faint"); };
             ShowPage("General");
+        }
+
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            if (saveT.IsEnabled) { saveT.Stop(); Save(); }   // don't lose the last change
+            base.OnClosing(e);
         }
 
         public void PreviewTheme(string t)
@@ -293,6 +300,7 @@ namespace DropDeck
 
         public void ShowPage(string name)
         {
+            if (name != "Folders") undoAction = null;
             page = name;
             loading = true;
             RadioButton rb;
@@ -428,13 +436,45 @@ namespace DropDeck
         void PageFolders()
         {
             Para("Where copy, move, backup and download actions put things. Network paths work (\\\\serverus\\Movies), and so do placeholders: {computer}, {date}, {desktop}, {downloads} …");
+            if (undoAction != null)
+            {
+                var bar = new Border { Background = P("Card"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 8, 8), Margin = new Thickness(0, 0, 0, 14) };
+                var dp = new DockPanel();
+                var undo = Btn("Undo", true, delegate
+                {
+                    cfg.actions.Insert(Math.Min(undoIndex, cfg.actions.Count), undoAction);
+                    undoAction = null;
+                    Changed();
+                    ShowPage("Folders");
+                });
+                undo.Margin = new Thickness(8, 0, 0, 0);
+                DockPanel.SetDock(undo, Dock.Right);
+                dp.Children.Add(undo);
+                dp.Children.Add(new TextBlock { Text = "Removed \u201C" + (undoAction.name ?? undoAction.type) + "\u201D", VerticalAlignment = VerticalAlignment.Center });
+                bar.Child = dp;
+                pageHost.Children.Add(bar);
+            }
             var c = Card();
             int shown = 0;
             foreach (var a in cfg.actions)
             {
                 if (!HasFolder(a)) continue;
                 var act = a;
-                Row(c, a.name ?? a.type, TypeLabel(a), FolderBox(a.dest, v => act.dest = v, 300));
+                var line = new StackPanel { Orientation = Orientation.Horizontal };
+                line.Children.Add(FolderBox(a.dest, v => act.dest = v, 260));
+                var del = Btn("\uE74D", false, delegate
+                {
+                    undoIndex = cfg.actions.IndexOf(act);
+                    undoAction = act;
+                    cfg.actions.Remove(act);
+                    Changed();
+                    ShowPage("Folders");
+                });
+                del.FontFamily = IconFont;
+                del.ToolTip = "Remove this target";
+                del.Margin = new Thickness(6, 0, 0, 0);
+                line.Children.Add(del);
+                Row(c, a.name ?? a.type, TypeLabel(a), line);
                 shown++;
             }
             if (shown == 0) Row(c, "No actions use a folder yet", null, null);

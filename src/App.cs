@@ -207,8 +207,22 @@ namespace DropDeck
             catch { }
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
         protected override void ExitThreadCore()
         {
+            // close the settings window too (it saves pending changes on close)
+            try
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    IntPtr h = FindWindow(null, SettingsTitle);
+                    if (h == IntPtr.Zero) break;
+                    PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
+                    Thread.Sleep(150);
+                }
+            }
+            catch { }
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             if (detector != null) detector.Dispose();
