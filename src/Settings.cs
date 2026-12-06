@@ -31,8 +31,13 @@ namespace DropDeck
         {
             Directory.CreateDirectory(outDir);
             var w = new SettingsWindow(configPath);
-            foreach (var p in SettingsWindow.Pages)
+            var shots = new List<string[]>();
+            foreach (var p in SettingsWindow.Pages) shots.Add(new[] { p, "dark" });
+            shots.Add(new[] { "General", "light" });
+            foreach (var shot in shots)
             {
+                string p = shot[0];
+                w.PreviewTheme(shot[1]);
                 w.ShowPage(p);
                 var root = w.DetachRoot();
                 root.Measure(new Size(920, 680));
@@ -42,7 +47,7 @@ namespace DropDeck
                 bmp.Render(root);
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(bmp));
-                using (var f = File.Create(Path.Combine(outDir, "settings-" + p.ToLowerInvariant() + ".png"))) enc.Save(f);
+                using (var f = File.Create(Path.Combine(outDir, "settings-" + p.ToLowerInvariant() + (shot[1] == "light" ? "-light" : "") + ".png"))) enc.Save(f);
             }
         }
     }
@@ -58,6 +63,8 @@ namespace DropDeck
         readonly DispatcherTimer savedT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
         bool loading;
         Grid root;
+        Border side;
+        Dictionary<string, SolidColorBrush> pal;
         readonly ResourceDictionary res;
         readonly StackPanel pageHost = new StackPanel { Margin = new Thickness(32, 26, 32, 40), MaxWidth = 780, HorizontalAlignment = HorizontalAlignment.Stretch };
         readonly ScrollViewer scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -77,11 +84,11 @@ namespace DropDeck
             LoadConfig();
 
             res = (ResourceDictionary)XamlReader.Parse(Xaml);
-            root = new Grid { Background = Br("#F2F2F7"), Resources = res };
+            root = new Grid { Resources = res };
             root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(224) });
             root.ColumnDefinitions.Add(new ColumnDefinition());
 
-            var side = new Border { Background = Br("#E9E9EE"), BorderBrush = Br("#D9D9DE"), BorderThickness = new Thickness(0, 0, 1, 0) };
+            side = new Border { BorderThickness = new Thickness(0, 0, 1, 0) };
             var sp = new DockPanel { Margin = new Thickness(14, 20, 14, 16), LastChildFill = true };
             side.Child = sp;
 
@@ -95,7 +102,6 @@ namespace DropDeck
             DockPanel.SetDock(head, Dock.Top);
             sp.Children.Add(head);
 
-            savedLabel.Foreground = Br("#8E8E93");
             savedLabel.Text = "Changes apply instantly";
             DockPanel.SetDock(savedLabel, Dock.Bottom);
             sp.Children.Add(savedLabel);
@@ -122,8 +128,14 @@ namespace DropDeck
 
             ApplyLook();
             saveT.Tick += delegate { saveT.Stop(); Save(); };
-            savedT.Tick += delegate { savedT.Stop(); savedLabel.Text = "Changes apply instantly"; savedLabel.Foreground = Br("#8E8E93"); };
+            savedT.Tick += delegate { savedT.Stop(); savedLabel.Text = "Changes apply instantly"; savedLabel.Foreground = P("Faint"); };
             ShowPage("General");
+        }
+
+        public void PreviewTheme(string t)
+        {
+            cfg.settingsTheme = t;
+            ApplyLook();
         }
 
         public Grid DetachRoot()
@@ -169,12 +181,70 @@ namespace DropDeck
             }
         }
 
+        static readonly string[] PalKeys = { "Bg", "Side", "SideBorder", "Card", "Text", "Sub", "Faint", "Sep", "Ctrl", "SegSel", "Field", "FieldFocus", "NavHover", "ListHover", "ListSel", "TrackOff", "ScrollThumb", "Popup" };
+        static readonly string[] Light = { "#F2F2F7", "#E9E9EE", "#D9D9DE", "#FFFFFF", "#1C1C1E", "#6C6C70", "#8E8E93", "#E5E5EA", "#E9E9EE", "#FFFFFF", "#F2F2F7", "#FFFFFF", "#DCDCE1", "#F2F2F7", "#E5E5EA", "#E3E3E8", "#C7C7CC", "#FFFFFF" };
+        static readonly string[] Dark = { "#1C1C1E", "#252527", "#38383A", "#2C2C2E", "#F2F2F7", "#AEAEB2", "#8E8E93", "#3A3A3C", "#3A3A3C", "#636366", "#3A3A3C", "#1C1C1E", "#38383A", "#3A3A3C", "#48484A", "#48484A", "#5A5A5E", "#2C2C2E" };
+
+        bool IsDark()
+        {
+            string t = (cfg.settingsTheme ?? "dark").ToLowerInvariant();
+            if (t == "light") return false;
+            if (t == "system")
+            {
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                        return v is int && (int)v == 0;
+                    }
+                }
+                catch { return false; }
+            }
+            return true;
+        }
+
+        SolidColorBrush P(string key) { return pal[key]; }
+
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+
+        void DarkTitleBar()
+        {
+            try
+            {
+                IntPtr h = new WindowInteropHelper(this).Handle;
+                if (h == IntPtr.Zero) return;
+                int on = IsDark() ? 1 : 0;
+                DwmSetWindowAttribute(h, 20, ref on, 4);   // DWMWA_USE_IMMERSIVE_DARK_MODE
+            }
+            catch { }
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            DarkTitleBar();
+        }
+
         void ApplyLook()
         {
+            var cols = IsDark() ? Dark : Light;
+            pal = new Dictionary<string, SolidColorBrush>();
+            for (int i = 0; i < PalKeys.Length; i++)
+            {
+                var b = Br(cols[i]);
+                pal[PalKeys[i]] = b;
+                res[PalKeys[i]] = b;
+            }
+            root.Background = P("Bg");
+            side.Background = P("Side");
+            side.BorderBrush = P("SideBorder");
+            savedLabel.Foreground = P("Faint");
+            root.SetResourceReference(TextElement.ForegroundProperty, "Text");
+            DarkTitleBar();
             res["Accent"] = new SolidColorBrush(ToColor(cfg.accent, "#0A84FF"));
             TextElement.SetFontFamily(root, UiFont(cfg.font));
             TextElement.SetFontSize(root, 13);
-            TextElement.SetForeground(root, Br("#1C1C1E"));
             TextOptions.SetTextFormattingMode(root, TextFormattingMode.Ideal);
         }
 
@@ -188,10 +258,35 @@ namespace DropDeck
 
         static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
-        static bool SfProInstalled()
+        /// <summary>Text field plus a themed drop-down list of installed fonts (the stock ComboBox ignores dark mode).</summary>
+        FrameworkElement FontPicker()
         {
-            try { return Fonts.SystemFontFamilies.Any(ff => ff.Source.StartsWith("SF Pro", StringComparison.OrdinalIgnoreCase)); }
-            catch { return false; }
+            var dp = new DockPanel { Width = 250 };
+            var box = Field(cfg.font, double.NaN, v => { cfg.font = v.Trim(); ApplyLook(); });
+            var btn = Btn("\uE70D", false, null);
+            btn.FontFamily = IconFont;
+            btn.FontSize = 10;
+            btn.Margin = new Thickness(6, 0, 0, 0);
+            DockPanel.SetDock(btn, Dock.Right);
+            var list = new ListBox { MaxHeight = 300, Width = 250, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            list.Items.Add("SF Pro");
+            try { foreach (var ff in Fonts.SystemFontFamilies.Select(f => f.Source).Distinct().OrderBy(n => n)) list.Items.Add(ff); } catch { }
+            var popup = new Popup { PlacementTarget = box, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
+            var frame = new Border { Background = P("Popup"), CornerRadius = new CornerRadius(10), Padding = new Thickness(4), BorderBrush = P("Sep"), BorderThickness = new Thickness(1), Child = list };
+            TextElement.SetForeground(frame, P("Text"));
+            popup.Child = frame;
+            btn.Click += delegate { list.SelectedItem = list.Items.Contains(box.Text) ? box.Text : null; if (list.SelectedItem != null) list.ScrollIntoView(list.SelectedItem); popup.IsOpen = true; };
+            list.SelectionChanged += delegate
+            {
+                if (!popup.IsOpen || list.SelectedItem == null) return;
+                box.Text = (string)list.SelectedItem;
+                popup.IsOpen = false;
+            };
+            dp.Children.Add(btn);
+            dp.Children.Add(box);
+            dp.Children.Add(popup);
+            return dp;
         }
 
         // ---- pages -------------------------------------------------------------------------
@@ -222,19 +317,13 @@ namespace DropDeck
             Caption("Appearance");
             var c = Card();
             Row(c, "Size", "Scales the whole island", SliderBox(50, 200, cfg.scale * 100, 5, v => v.ToString("0") + "%", v => cfg.scale = v / 100));
-
-            var fonts = new ComboBox { IsEditable = true, Width = 240, Text = cfg.font };
-            fonts.Items.Add("SF Pro");
-            try { foreach (var ff in Fonts.SystemFontFamilies.Select(f => f.Source).OrderBy(s => s)) fonts.Items.Add(ff); } catch { }
-            fonts.Text = cfg.font;
-            fonts.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(delegate
+            Row(c, "Font", null, FontPicker());
+            Row(c, "Settings window", null, Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
             {
-                if (loading) return;
-                cfg.font = fonts.Text.Trim();
+                cfg.settingsTheme = v;
                 ApplyLook();
-                Changed();
+                Dispatcher.BeginInvoke(new Action(() => ShowPage("General")));
             }));
-            Row(c, "Font", SfProInstalled() ? "SF Pro (Blink) is installed and used" : "SF Pro (Blink) not found: Segoe UI is used until it is installed", fonts);
             Row(c, "Accent colour", "Drop zone, progress and highlights", AccentPicker());
 
             Caption("Position");
@@ -387,7 +476,7 @@ namespace DropDeck
             grid.ColumnDefinitions.Add(new ColumnDefinition());
 
             var left = new StackPanel();
-            var listCard = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(12), Padding = new Thickness(6) };
+            var listCard = new Border { Background = P("Card"), CornerRadius = new CornerRadius(12), Padding = new Thickness(6) };
             var list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Height = 470 };
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             listCard.Child = list;
@@ -471,7 +560,7 @@ namespace DropDeck
             g.Children.Add(circle);
             var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             t.Children.Add(new TextBlock { Text = a.name ?? "(unnamed)", FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            t.Children.Add(new TextBlock { Text = TypeLabel(a), FontSize = 11.5, Foreground = Br("#8E8E93"), TextTrimming = TextTrimming.CharacterEllipsis });
+            t.Children.Add(new TextBlock { Text = TypeLabel(a), FontSize = 11.5, Foreground = P("Faint"), TextTrimming = TextTrimming.CharacterEllipsis });
             Grid.SetColumn(t, 1);
             g.Children.Add(t);
             return g;
@@ -507,11 +596,17 @@ namespace DropDeck
             iconRow.Children.Add(Field(a.icon, 140, v => { a.icon = v; preview.Text = Glyphs.Get(v, null); refresh(); }));
             Row(c, "Icon", "copy, move, folder, zip, backup, image, video, movie, music, download, convert, link, save, cloud, server… or a code like E8C8", iconRow);
             var types = new[] { "copy", "move", "run", "copyPath", "saveText", "saveImage", "openUrl", "openFolder" };
-            var typeBox = new ComboBox { Width = 160 };
-            foreach (var t in types) typeBox.Items.Add(t);
-            typeBox.SelectedItem = types.FirstOrDefault(t => string.Equals(t, a.type, StringComparison.OrdinalIgnoreCase)) ?? "run";
-            typeBox.SelectionChanged += delegate { if (loading) return; a.type = (string)typeBox.SelectedItem; refresh(); Changed(); };
-            Row(c, "Does", "copy/move use robocopy · run starts a program", typeBox);
+            var typeNames = new[] { "Copy", "Move", "Run a program", "Copy path", "Save text", "Save picture", "Open link", "Open folder" };
+            var typeBox = new WrapPanel();
+            string grp = "type" + (segN++);
+            for (int k = 0; k < types.Length; k++)
+            {
+                string tv = types[k];
+                var rb = new RadioButton { Content = typeNames[k], GroupName = grp, Style = (Style)res["RadioChip"], IsChecked = string.Equals(tv, a.type, StringComparison.OrdinalIgnoreCase) };
+                rb.Click += delegate { a.type = tv; refresh(); Changed(); };
+                typeBox.Children.Add(rb);
+            }
+            Row(c, "Does", "Copy and Move use robocopy", typeBox);
             Row(c, "Shows for", "image, video, audio, archive, document, folder, file, any, text, url, ytdlp or .ext, comma-separated",
                 Field(a.match == null ? "" : string.Join(", ", a.match), 240, v =>
                 {
@@ -558,10 +653,10 @@ namespace DropDeck
             foreach (var t in new[] { new[] { "7z", "7-Zip", "winget install 7zip.7zip" }, new[] { "ffmpeg", "ffmpeg", "winget install Gyan.FFmpeg" }, new[] { "yt-dlp", "yt-dlp", "winget install yt-dlp.yt-dlp" } })
             {
                 string key = t[0], install = t[2];
-                var status = new TextBlock { FontSize = 11.5, Foreground = Br("#8E8E93"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+                var status = new TextBlock { FontSize = 11.5, Foreground = P("Faint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
                 Action check = delegate
                 {
-                    try { status.Text = "Using " + Tools.Resolve(key, cfg); status.Foreground = Br("#8E8E93"); }
+                    try { status.Text = "Using " + Tools.Resolve(key, cfg); status.Foreground = P("Faint"); }
                     catch { status.Text = "Not found: " + install + " (or choose the .exe)"; status.Foreground = Br("#FF3B30"); }
                 };
                 string cur;
@@ -632,14 +727,14 @@ namespace DropDeck
 
         void Caption(string s, Panel host)
         {
-            host.Children.Add(new TextBlock { Text = s.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Br("#8E8E93"), Margin = new Thickness(14, 4, 0, 6) });
+            host.Children.Add(new TextBlock { Text = s.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = P("Faint"), Margin = new Thickness(14, 4, 0, 6) });
         }
 
         void Para(string s) { Para(s, pageHost); }
 
         void Para(string s, Panel host)
         {
-            host.Children.Add(new TextBlock { Text = s, TextWrapping = TextWrapping.Wrap, Foreground = Br("#6C6C70"), Margin = new Thickness(2, 0, 0, 14) });
+            host.Children.Add(new TextBlock { Text = s, TextWrapping = TextWrapping.Wrap, Foreground = P("Sub"), Margin = new Thickness(2, 0, 0, 14) });
         }
 
         StackPanel Card() { return Card(pageHost); }
@@ -647,13 +742,13 @@ namespace DropDeck
         StackPanel Card(Panel host)
         {
             var sp = new StackPanel();
-            host.Children.Add(new Border { Background = Brushes.White, CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 2, 16, 2), Margin = new Thickness(0, 0, 0, 20), Child = sp });
+            host.Children.Add(new Border { Background = P("Card"), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 2, 16, 2), Margin = new Thickness(0, 0, 0, 20), Child = sp });
             return sp;
         }
 
         void Divider(StackPanel card)
         {
-            if (card.Children.Count > 0) card.Children.Add(new Border { Height = 1, Background = Br("#E5E5EA") });
+            if (card.Children.Count > 0) card.Children.Add(new Border { Height = 1, Background = P("Sep") });
         }
 
         void Row(StackPanel card, string label, string hint, UIElement control)
@@ -668,7 +763,7 @@ namespace DropDeck
             }
             var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             left.Children.Add(new TextBlock { Text = label, FontSize = 13.5, TextWrapping = TextWrapping.Wrap });
-            if (hint != null) left.Children.Add(new TextBlock { Text = hint, FontSize = 11.5, Foreground = Br("#8E8E93"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            if (hint != null) left.Children.Add(new TextBlock { Text = hint, FontSize = 11.5, Foreground = P("Faint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
             RowCustom(card, left, control);
         }
 
@@ -696,7 +791,7 @@ namespace DropDeck
             Divider(card);
             var sp = new StackPanel { Margin = new Thickness(0, 11, 0, 12) };
             sp.Children.Add(new TextBlock { Text = label, FontSize = 13.5 });
-            if (hint != null) sp.Children.Add(new TextBlock { Text = hint, FontSize = 11.5, Foreground = Br("#8E8E93"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) });
+            if (hint != null) sp.Children.Add(new TextBlock { Text = hint, FontSize = 11.5, Foreground = P("Faint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) });
             else control.Margin = new Thickness(0, 8, 0, 0);
             sp.Children.Add(control);
             card.Children.Add(sp);
@@ -718,7 +813,7 @@ namespace DropDeck
 
         FrameworkElement Seg(string[] labels, string[] values, string cur, Action<string> set)
         {
-            var b = new Border { Background = Br("#E9E9EE"), CornerRadius = new CornerRadius(8), Padding = new Thickness(1) };
+            var b = new Border { Background = P("Ctrl"), CornerRadius = new CornerRadius(8), Padding = new Thickness(1) };
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
             string group = "seg" + (segN++);
             for (int i = 0; i < labels.Length; i++)
@@ -737,7 +832,7 @@ namespace DropDeck
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
             var s = new Slider { Minimum = min, Maximum = max, Value = Math.Max(min, Math.Min(max, val)), Width = 210, TickFrequency = step,
                                  IsSnapToTickEnabled = true, IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center };
-            var t = new TextBlock { Text = fmt(s.Value), Width = 58, TextAlignment = TextAlignment.Right, Foreground = Br("#3C3C43"), VerticalAlignment = VerticalAlignment.Center };
+            var t = new TextBlock { Text = fmt(s.Value), Width = 58, TextAlignment = TextAlignment.Right, Foreground = P("Sub"), VerticalAlignment = VerticalAlignment.Center };
             s.ValueChanged += delegate
             {
                 t.Text = fmt(s.Value);
@@ -811,7 +906,7 @@ namespace DropDeck
             TextBox hex = null;
             Action mark = delegate
             {
-                foreach (var r in rings) r.BorderBrush = string.Equals((string)r.Tag, cfg.accent, StringComparison.OrdinalIgnoreCase) ? Br("#1C1C1E") : Brushes.Transparent;
+                foreach (var r in rings) r.BorderBrush = string.Equals((string)r.Tag, cfg.accent, StringComparison.OrdinalIgnoreCase) ? P("Text") : Brushes.Transparent;
             };
             foreach (var p in presets)
             {
@@ -849,7 +944,7 @@ namespace DropDeck
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='CheckBox'>
         <Grid Width='42' Height='26' Background='Transparent'>
-          <Border x:Name='track' CornerRadius='13' Background='#E3E3E8'/>
+          <Border x:Name='track' CornerRadius='13' Background='{DynamicResource TrackOff}'/>
           <Ellipse x:Name='thumb' Width='22' Height='22' Fill='White' HorizontalAlignment='Left' Margin='2,0,0,0'>
             <Ellipse.Effect><DropShadowEffect BlurRadius='4' ShadowDepth='1' Opacity='0.22'/></Ellipse.Effect>
           </Ellipse>
@@ -870,7 +965,7 @@ namespace DropDeck
     <Setter Property='Margin' Value='0,0,6,0'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='CheckBox'>
-        <Border x:Name='b' CornerRadius='14' Background='#EFEFF4' Padding='12,5'>
+        <Border x:Name='b' CornerRadius='14' Background='{DynamicResource Ctrl}' Padding='12,5'>
           <ContentPresenter x:Name='c' HorizontalAlignment='Center' VerticalAlignment='Center'/>
         </Border>
         <ControlTemplate.Triggers>
@@ -883,6 +978,58 @@ namespace DropDeck
     </Setter.Value></Setter>
   </Style>
 
+  <Style x:Key='RadioChip' TargetType='RadioButton'>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Margin' Value='0,0,6,6'/>
+    <Setter Property='Template'><Setter.Value>
+      <ControlTemplate TargetType='RadioButton'>
+        <Border x:Name='b' CornerRadius='14' Background='{DynamicResource Ctrl}' Padding='12,5'>
+          <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsChecked' Value='True'>
+            <Setter TargetName='b' Property='Background' Value='{DynamicResource Accent}'/>
+            <Setter Property='Foreground' Value='White'/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key='Blank' TargetType='RepeatButton'>
+    <Setter Property='Focusable' Value='False'/>
+    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType='ScrollBar'>
+    <Setter Property='Width' Value='10'/>
+    <Setter Property='MinWidth' Value='10'/>
+    <Setter Property='Template'><Setter.Value>
+      <ControlTemplate TargetType='ScrollBar'>
+        <Track x:Name='PART_Track' IsDirectionReversed='True'>
+          <Track.DecreaseRepeatButton><RepeatButton Command='{x:Static ScrollBar.PageUpCommand}' Style='{StaticResource Blank}'/></Track.DecreaseRepeatButton>
+          <Track.IncreaseRepeatButton><RepeatButton Command='{x:Static ScrollBar.PageDownCommand}' Style='{StaticResource Blank}'/></Track.IncreaseRepeatButton>
+          <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border CornerRadius='3' Margin='2,3' Background='{DynamicResource ScrollThumb}'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+        </Track>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+    <Style.Triggers>
+      <Trigger Property='Orientation' Value='Horizontal'>
+        <Setter Property='Width' Value='Auto'/>
+        <Setter Property='MinWidth' Value='0'/>
+        <Setter Property='Height' Value='10'/>
+        <Setter Property='Template'><Setter.Value>
+          <ControlTemplate TargetType='ScrollBar'>
+            <Track x:Name='PART_Track'>
+              <Track.DecreaseRepeatButton><RepeatButton Command='{x:Static ScrollBar.PageLeftCommand}' Style='{StaticResource Blank}'/></Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton><RepeatButton Command='{x:Static ScrollBar.PageRightCommand}' Style='{StaticResource Blank}'/></Track.IncreaseRepeatButton>
+              <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border CornerRadius='3' Margin='3,2' Background='{DynamicResource ScrollThumb}'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+            </Track>
+          </ControlTemplate>
+        </Setter.Value></Setter>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key='Seg' TargetType='RadioButton'>
     <Setter Property='Cursor' Value='Hand'/>
     <Setter Property='Template'><Setter.Value>
@@ -892,7 +1039,7 @@ namespace DropDeck
         </Border>
         <ControlTemplate.Triggers>
           <Trigger Property='IsChecked' Value='True'>
-            <Setter TargetName='b' Property='Background' Value='White'/>
+            <Setter TargetName='b' Property='Background' Value='{DynamicResource SegSel}'/>
             <Setter TargetName='b' Property='Effect'><Setter.Value><DropShadowEffect BlurRadius='3' ShadowDepth='0.5' Opacity='0.16'/></Setter.Value></Setter>
           </Trigger>
         </ControlTemplate.Triggers>
@@ -902,14 +1049,14 @@ namespace DropDeck
 
   <Style x:Key='Nav' TargetType='RadioButton'>
     <Setter Property='Cursor' Value='Hand'/>
-    <Setter Property='Foreground' Value='#1C1C1E'/>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='RadioButton'>
         <Border x:Name='b' CornerRadius='8' Background='Transparent' Padding='10,7' Margin='0,1'>
           <ContentPresenter/>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#DCDCE1'/></Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource NavHover}'/></Trigger>
           <Trigger Property='IsChecked' Value='True'>
             <Setter TargetName='b' Property='Background' Value='{DynamicResource Accent}'/>
             <Setter Property='Foreground' Value='White'/>
@@ -920,8 +1067,8 @@ namespace DropDeck
   </Style>
 
   <Style TargetType='Button'>
-    <Setter Property='Background' Value='#E9E9EE'/>
-    <Setter Property='Foreground' Value='#1C1C1E'/>
+    <Setter Property='Background' Value='{DynamicResource Ctrl}'/>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Cursor' Value='Hand'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='Button'>
@@ -941,7 +1088,9 @@ namespace DropDeck
   </Style>
 
   <Style TargetType='TextBox'>
-    <Setter Property='Background' Value='#F2F2F7'/>
+    <Setter Property='Background' Value='{DynamicResource Field}'/>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
+    <Setter Property='CaretBrush' Value='{DynamicResource Text}'/>
     <Setter Property='VerticalContentAlignment' Value='Center'/>
     <Setter Property='MinHeight' Value='30'/>
     <Setter Property='Template'><Setter.Value>
@@ -952,7 +1101,7 @@ namespace DropDeck
         <ControlTemplate.Triggers>
           <Trigger Property='IsKeyboardFocused' Value='True'>
             <Setter TargetName='b' Property='BorderBrush' Value='{DynamicResource Accent}'/>
-            <Setter TargetName='b' Property='Background' Value='White'/>
+            <Setter TargetName='b' Property='Background' Value='{DynamicResource FieldFocus}'/>
           </Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
@@ -965,8 +1114,8 @@ namespace DropDeck
       <ControlTemplate TargetType='ListBoxItem'>
         <Border x:Name='b' CornerRadius='8' Padding='8,6' Margin='0,1' Background='Transparent'><ContentPresenter/></Border>
         <ControlTemplate.Triggers>
-          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#F2F2F7'/></Trigger>
-          <Trigger Property='IsSelected' Value='True'><Setter TargetName='b' Property='Background' Value='#E5E5EA'/></Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource ListHover}'/></Trigger>
+          <Trigger Property='IsSelected' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource ListSel}'/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value></Setter>
@@ -981,7 +1130,7 @@ namespace DropDeck
   <Style x:Key='SliderRest' TargetType='RepeatButton'>
     <Setter Property='Focusable' Value='False'/>
     <Setter Property='Template'><Setter.Value>
-      <ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='#E3E3E8'/></ControlTemplate>
+      <ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='{DynamicResource TrackOff}'/></ControlTemplate>
     </Setter.Value></Setter>
   </Style>
   <Style x:Key='SliderThumb' TargetType='Thumb'>

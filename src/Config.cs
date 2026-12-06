@@ -60,6 +60,7 @@ namespace DropDeck
     {
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
+        public string settingsTheme = "dark";
         public string position = "top";
         public int offset = 8;
         public double scale = 1.0;
@@ -159,6 +160,7 @@ namespace DropDeck
             var root = new List<KeyValuePair<string, object>>();
             Add(root, "accent", c.accent);
             Add(root, "font", c.font);
+            Add(root, "settingsTheme", c.settingsTheme);
             Add(root, "position", c.position);
             Add(root, "offset", c.offset);
             Add(root, "scale", c.scale);
