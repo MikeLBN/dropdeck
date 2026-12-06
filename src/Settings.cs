@@ -389,7 +389,7 @@ namespace DropDeck
                 };
                 chips.Children.Add(cb);
             }
-            Row(c, "System info", "Click any of them in the island to open Task Manager", chips);
+            WideRow(c, "System info", "Click any of them in the island to open Task Manager", chips);
         }
 
         void PageClipboard()
@@ -412,7 +412,7 @@ namespace DropDeck
                 };
                 chips.Children.Add(cb);
             }
-            Row(c, "React to", null, chips);
+            WideRow(c, "React to", null, chips);
 
             Caption("Ignored apps");
             c = Card();
@@ -1004,7 +1004,7 @@ namespace DropDeck
 
   <Style x:Key='Chip' TargetType='CheckBox'>
     <Setter Property='Cursor' Value='Hand'/>
-    <Setter Property='Margin' Value='0,0,6,0'/>
+    <Setter Property='Margin' Value='0,0,6,6'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='CheckBox'>
         <Border x:Name='b' CornerRadius='14' Background='{DynamicResource Ctrl}' Padding='12,5'>
