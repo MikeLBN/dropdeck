@@ -635,7 +635,7 @@ namespace DropDeck
                 float cw = M(ClockText(), T.Clock) + 14;
                 Theme.Text(g, media.Line, T.BodyBold, Theme.A(tc, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - cw - rw - 6, Tg.Height));
                 if (remain.Length > 0)
-                    Theme.Text(g, remain, T.Medium, Theme.A(media.Playing ? accent : Theme.Faint, ca), new RectangleF(Tg.Right - cw - rw, Tg.Y, rw, Tg.Height), StringAlignment.Far, false);
+                    Theme.Text(g, remain, T.Medium, Theme.A(media.Playing ? accent : Theme.Faint, ca), new RectangleF(Tg.Right - cw - rw - 8, Tg.Y, rw, Tg.Height), StringAlignment.Far, false);
                 Theme.Text(g, ClockText(), T.Clock, Theme.A(Theme.Fg, ca), new RectangleF(Tg.Right - cw, Tg.Y, cw - 12, Tg.Height), StringAlignment.Far, false);
                 return;
             }
