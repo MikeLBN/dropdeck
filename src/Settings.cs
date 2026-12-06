@@ -317,6 +317,7 @@ namespace DropDeck
             Caption("Appearance");
             var c = Card();
             Row(c, "Size", "Scales the whole island", SliderBox(50, 200, cfg.scale * 100, 5, v => v.ToString("0") + "%", v => cfg.scale = v / 100));
+            Row(c, "Max width", "How wide the opened island and drop panel get", SliderBox(320, 640, cfg.maxWidth, 10, v => v.ToString("0") + " px", v => cfg.maxWidth = (int)v));
             Row(c, "Font", null, FontPicker());
             Row(c, "Settings window", null, Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
             {
@@ -607,7 +608,7 @@ namespace DropDeck
                 typeBox.Children.Add(rb);
             }
             Row(c, "Does", "Copy and Move use robocopy", typeBox);
-            Row(c, "Shows for", "image, video, audio, archive, document, folder, file, any, text, url, ytdlp or .ext, comma-separated",
+            Row(c, "Shows for", "image, video, audio, archive, document, folder, file, any, text, url, ytdlp, fileurl, magnet or .ext, comma-separated",
                 Field(a.match == null ? "" : string.Join(", ", a.match), 240, v =>
                 {
                     a.match = v.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
@@ -650,7 +651,7 @@ namespace DropDeck
         {
             Caption("Programs");
             var c = Card();
-            foreach (var t in new[] { new[] { "7z", "7-Zip", "winget install 7zip.7zip" }, new[] { "ffmpeg", "ffmpeg", "winget install Gyan.FFmpeg" }, new[] { "yt-dlp", "yt-dlp", "winget install yt-dlp.yt-dlp" } })
+            foreach (var t in new[] { new[] { "7z", "7-Zip", "winget install 7zip.7zip" }, new[] { "ffmpeg", "ffmpeg", "winget install Gyan.FFmpeg" }, new[] { "yt-dlp", "yt-dlp", "winget install yt-dlp.yt-dlp" }, new[] { "aria2c", "aria2", "winget install aria2.aria2" } })
             {
                 string key = t[0], install = t[2];
                 var status = new TextBlock { FontSize = 11.5, Foreground = P("Faint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
@@ -678,6 +679,7 @@ namespace DropDeck
             int known = 0;
             try { known = YtdlpSites.Count; } catch { }
             Para(known + " supported sites are recognised from yt-dlp's own list.", c);
+            Row(c, "Download through aria2", "Faster, many connections per file. Needs aria2 (above).", Toggle(cfg.ytdlp.useAria2, v => cfg.ytdlp.useAria2 = v));
             WideRow(c, "Always offer downloads for", "Sites, comma-separated, e.g. example.com",
                 Field(string.Join(", ", cfg.ytdlp.extraDomains), double.NaN, v => cfg.ytdlp.extraDomains = SplitList(v)));
             WideRow(c, "Never offer downloads for", "e.g. x.com if tweet links get annoying",

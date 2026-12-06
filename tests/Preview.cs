@@ -45,6 +45,11 @@ namespace DropDeck
 
             Save(island.Snapshot(Mode.ClipOpen, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f), outDir, "7-clipopen");
 
+            var dl = Path.Combine(tmp, "Rick Astley - Never Gonna Give You Up [dQw4w9WgXcQ].mkv");
+            File.WriteAllText(dl, "x");
+            island.PreviewDone("Downloaded", new List<string> { dl });
+            Save(island.Snapshot(Mode.Done, null, null, 2f), outDir, "8-done");
+
             string cfgPath = Path.Combine(tmp, "config.json");
             cfg.Save(cfgPath);
             SettingsApp.RenderPages(cfgPath, outDir);

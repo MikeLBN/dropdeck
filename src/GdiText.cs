@@ -71,6 +71,7 @@ namespace DropDeck
             foreach (var h in fonts.Values) Native.DeleteObject(h);
             fonts.Clear();
             faces.Clear();
+            ClearTinted();
             foreach (var b in masks.Values) b.Dispose();
             masks.Clear();
         }
@@ -159,7 +160,7 @@ namespace DropDeck
             string key = s + "\u0001" + f.Family + "|" + f.Weight + "|" + Math.Round(devPx, 2) + "|" + w + "x" + h + "|" + (int)align + (wrap ? "w" : "");
             Bitmap bmp;
             if (masks.TryGetValue(key, out bmp)) return bmp;
-            if (masks.Count > 400) { foreach (var b in masks.Values) b.Dispose(); masks.Clear(); }
+            if (masks.Count > 400) { ClearTinted(); foreach (var b in masks.Values) b.Dispose(); masks.Clear(); }
 
             var bi = new Native.BITMAPINFOHEADER();
             bi.biSize = Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER));
@@ -196,6 +197,38 @@ namespace DropDeck
             return bmp;
         }
 
+        static readonly Dictionary<Bitmap, Dictionary<int, Bitmap>> tinted = new Dictionary<Bitmap, Dictionary<int, Bitmap>>();
+
+        static Bitmap Tinted(Bitmap mask, Color c)
+        {
+            Dictionary<int, Bitmap> byColor;
+            if (!tinted.TryGetValue(mask, out byColor)) { byColor = new Dictionary<int, Bitmap>(); tinted[mask] = byColor; }
+            Bitmap b;
+            if (byColor.TryGetValue(c.ToArgb(), out b)) return b;
+            int w = mask.Width, h = mask.Height;
+            var src = mask.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+            var px = new int[w * h];
+            for (int y = 0; y < h; y++) Marshal.Copy(src.Scan0 + y * src.Stride, px, y * w, w);
+            mask.UnlockBits(src);
+            for (int i = 0; i < px.Length; i++)
+            {
+                int a = (px[i] >> 24) & 0xFF;
+                px[i] = (a << 24) | ((c.R * a / 255) << 16) | ((c.G * a / 255) << 8) | (c.B * a / 255);
+            }
+            b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            var dst = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            for (int y = 0; y < h; y++) Marshal.Copy(px, y * w, dst.Scan0 + y * dst.Stride, w);
+            b.UnlockBits(dst);
+            byColor[c.ToArgb()] = b;
+            return b;
+        }
+
+        static void ClearTinted()
+        {
+            foreach (var d in tinted.Values) foreach (var b in d.Values) b.Dispose();
+            tinted.Clear();
+        }
+
         /// <summary>Draws text in logical coordinates under the Graphics' current scale/translate transform, pixel-snapped.</summary>
         public static void Draw(Graphics g, string s, TFont f, Color c, RectangleF r, StringAlignment align, bool wrap)
         {
@@ -211,6 +244,13 @@ namespace DropDeck
             g.ResetTransform();
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            if (c.A == 255)
+            {
+                // fully opaque colour (most frames): a cached pre-tinted copy, drawn on the fast path
+                g.DrawImage(Tinted(mask, c), new Rectangle(x, y, w, h), 0, 0, w, h, GraphicsUnit.Pixel);
+                g.Restore(st);
+                return;
+            }
             using (var ia = new ImageAttributes())
             {
                 var cm = new ColorMatrix(new[]

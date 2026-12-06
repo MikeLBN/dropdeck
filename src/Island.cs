@@ -11,14 +11,15 @@ using System.Windows.Forms;
 
 namespace DropDeck
 {
-    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert }
+    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert, Done }
 
     /// <summary>Damped spring (slight overshoot) for the island's morphing shape.</summary>
     sealed class Spring
     {
         public float V, Vel, T;
         public Spring(float v) { V = T = v; }
-        public void Step(float dt) { float a = (T - V) * 340f - Vel * 27f; Vel += a * dt; V += Vel * dt; }
+        // stiffness 420, damping 37: ζ ≈ 0.9, a hint of overshoot without the wobble
+        public void Step(float dt) { float a = (T - V) * 420f - Vel * 37f; Vel += a * dt; V += Vel * dt; }
         public bool Settled { get { return Math.Abs(T - V) < 0.25f && Math.Abs(Vel) < 2f; } }
         public void Snap() { V = T; Vel = 0; }
     }
@@ -37,7 +38,9 @@ namespace DropDeck
     /// </summary>
     sealed class Island : Form
     {
-        const float WL = 640f, HL = 660f;   // logical drawing canvas
+        const float HL = 700f;   // logical drawing canvas height
+        float WL { get { return Math.Max(640f, MaxW + 40); } }   // canvas width
+        float MaxW { get { return Math.Max(320, Math.Min(900, cfg.maxWidth)); } }
 
         readonly App app;
         Config cfg { get { return app.Cfg; } }
@@ -52,7 +55,7 @@ namespace DropDeck
         float alpha, alphaT = 1f;
         float tw = 96, th = 32, tr = 16;
 
-        readonly Timer anim = new Timer { Interval = 15 };
+        readonly Timer anim = new Timer { Interval = 1 };
         readonly Timer tick = new Timer { Interval = 1000 };
         readonly Timer poll = new Timer { Interval = 50 };
         readonly Timer dwellT = new Timer();
@@ -78,6 +81,7 @@ namespace DropDeck
         CultureInfo culture = CultureInfo.InvariantCulture;
         MediaInfo media;
         string fontFamily;
+        string doneTitle; List<string> doneFiles = new List<string>(); bool donePending; DateTime doneUntil;
         uint dismissedSeq;   // clipboard item the user dismissed: hidden until something new is copied
         bool clipHidden;
 
@@ -303,9 +307,29 @@ namespace DropDeck
             }
         }
 
+        /// <summary>The "finished" card: what was produced, with Open / Show in folder.</summary>
+        public void ShowDone(string title, List<string> files)
+        {
+            var existing = new List<string>();
+            foreach (var f in files) { try { if (File.Exists(f) || Directory.Exists(f)) existing.Add(f); } catch { } }
+            if (existing.Count == 0) { Flash(title, true, null); return; }
+            doneTitle = title;
+            doneFiles = existing;
+            doneUntil = DateTime.Now.AddSeconds(9);
+            if (Mode == Mode.Idle) SetMode(Mode.Done);
+            else if (Mode == Mode.Done) Relayout();
+            else donePending = true;
+        }
+
         public void OnJobChanged(Job j)
         {
-            if (j.State == JobState.Done) Flash("Done · " + j.Title, true, null);
+            if (j.State == JobState.Done)
+            {
+                List<string> outs;
+                lock (j.Outputs) outs = new List<string>(j.Outputs);
+                if (outs.Count > 0) ShowDone(j.DoneLabel ?? ("Done · " + j.Title), outs);
+                else Flash("Done · " + j.Title, true, null);
+            }
             else if (j.State == JobState.Failed) Flash("Failed · " + j.Title + (j.Error != null ? " (" + j.Error + ")" : ""), false, j.LogPath);
             if (Mode == Mode.Idle || Mode == Mode.Peek) Relayout(); else Kick();
         }
@@ -331,6 +355,7 @@ namespace DropDeck
         void SetMode(Mode m)
         {
             if (m == Mode.Idle && alertOn) m = Mode.Alert;
+            else if (m == Mode.Idle && donePending) { donePending = false; doneUntil = DateTime.Now.AddSeconds(9); m = Mode.Done; }
             Mode = m;
             hoverId = null;
             ghost = false;
@@ -340,7 +365,7 @@ namespace DropDeck
                 EnsureScreen(HomeScreen(), false);
                 if (m == Mode.Idle) { acts = new List<ActionDef>(); content = null; }
             }
-            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert;
+            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert || m == Mode.Done;
             if (interactive) poll.Start(); else poll.Stop();
             SetClickThrough(m == Mode.Idle);
             Relayout();
@@ -378,8 +403,21 @@ namespace DropDeck
 
         float M(string s, TFont f) { return Theme.Measure(s, f); }
 
+        Mode arrangedMode = (Mode)(-1);
+        double contentStart;
+
+        /// <summary>New content fades in on its own short timeline (not tied to the springy shape, which overshoots).</summary>
+        float ContentAlpha()
+        {
+            double t = (watch.Elapsed.TotalSeconds - contentStart - 0.06) / 0.16;
+            if (t <= 0) return 0f;
+            if (t >= 1) return 1f;
+            return (float)(t * t * (3 - 2 * t));
+        }
+
         void Arrange()
         {
+            if (Mode != arrangedMode) { arrangedMode = Mode; contentStart = watch.Elapsed.TotalSeconds; }
             hits.Clear();
             switch (Mode)
             {
@@ -388,21 +426,22 @@ namespace DropDeck
                 case Mode.Clip:
                 {
                     float w = M("Copied", T.Title) + M(content != null ? content.Snippet : "", T.Body) + 92;
-                    tw = Clamp(w, 220, 470); th = 42; tr = 21;
+                    tw = Clamp(w, 220, Math.Min(470, MaxW)); th = 42; tr = 21;
                     hits.Add(new Hit { Id = "dismiss", R = new RectangleF(tw - 37, 6, 30, 30) });
                     break;
                 }
                 case Mode.Alert:
                 {
                     float w = Math.Max(M(alertText, T.Title), M("Click for details · right-click to dismiss", T.Small)) + 76;
-                    tw = Clamp(w, 240, 520); th = 52; tr = 26; break;
+                    tw = Clamp(w, 240, Math.Min(520, MaxW)); th = 52; tr = 26; break;
                 }
                 case Mode.DragOver:
                 case Mode.ClipOpen:
                 {
                     int cols = Math.Max(1, Math.Min(cfg.columns, Math.Max(1, acts.Count)));
+                    while (cols > 1 && (MaxW - 32 - (cols - 1) * 8) / cols < 100) cols--;
                     float gridW = cols * 128 + (cols - 1) * 8;
-                    tw = Math.Max(340, gridW + 32);
+                    tw = Math.Min(MaxW, Math.Max(340, gridW + 32));
                     float gh = LayoutTiles(68, cols);
                     th = 68 + (acts.Count > 0 ? gh : 30) + 16;
                     tr = 28;
@@ -410,6 +449,16 @@ namespace DropDeck
                     break;
                 }
                 case Mode.Peek: LayoutPeek(); break;
+                case Mode.Done:
+                {
+                    tw = Math.Min(480, MaxW); th = 60; tr = 30;
+                    hits.Add(new Hit { Id = "dismiss", R = new RectangleF(tw - 44, 15, 30, 30) });
+                    var folder = new RectangleF(tw - 44 - 8 - 76, 16, 76, 28);
+                    hits.Add(new Hit { Id = "folder", R = folder });
+                    if (doneFiles.Count > 0 && File.Exists(doneFiles[0]))
+                        hits.Add(new Hit { Id = "open", R = new RectangleF(folder.X - 6 - 62, 16, 62, 28) });
+                    break;
+                }
             }
             sw.T = tw; sh.T = th; sr.T = tr;
         }
@@ -420,10 +469,10 @@ namespace DropDeck
         {
             tr = 17; th = 34;
             var run = app.Jobs.Running();
-            if (run.Count > 0) { tw = 320; return; }
+            if (run.Count > 0) { tw = Math.Min(320, MaxW); return; }
             if (FlashActive()) { tw = Clamp(M(flashText, T.Title) + 64, 150, 460); return; }
             if (!cfg.island.enabled) { tw = 80; th = 12; tr = 6; return; }
-            if (ShowMediaCompact()) { tw = 360; return; }
+            if (ShowMediaCompact()) { tw = Math.Min(360, MaxW); return; }
             th = 32; tr = 16;
             float w = M(ClockText(), T.Clock);
             if (cfg.island.showDate) w += 10 + M(DateText(), T.Body);
@@ -434,7 +483,8 @@ namespace DropDeck
         {
             int n = acts.Count;
             if (n == 0) return 0;
-            float tileW = 128, tileH = 88, gap = 8;
+            float gap = 8, tileH = 88;
+            float tileW = Math.Max(96, (tw - 32 - (cols - 1) * gap) / cols);   // tiles stretch/shrink to the panel width
             float gridW = cols * tileW + (cols - 1) * gap;
             float x0 = (tw - gridW) / 2f;
             for (int i = 0; i < n; i++)
@@ -470,7 +520,7 @@ namespace DropDeck
 
         void LayoutPeek()
         {
-            tw = 440; tr = 30;
+            tw = MaxW; tr = 30;
             var chipRects = new List<RectangleF>();
             float chipsBottom = LayoutChips(Chips(), chipRects);
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
@@ -499,17 +549,35 @@ namespace DropDeck
             else
             {
                 hits.Add(new Hit { Id = "clipdismiss", R = new RectangleF(tw - 52, y + 23, 30, 30) });
-                float gh = LayoutTiles(y + 66, 3);
+                int pc = 3;
+                while (pc > 1 && (tw - 32 - (pc - 1) * 8) / pc < 100) pc--;
+                float gh = LayoutTiles(y + 66, pc);
                 th = y + 66 + gh + (acts.Count > 0 ? 16 : 0);
             }
         }
 
         // ---- animation -----------------------------------------------------------------------
 
+        [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
+        [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmFlush();
+        bool hiRes;
+
+        void StopAnim()
+        {
+            anim.Stop();
+            if (hiRes) { timeEndPeriod(1); hiRes = false; }
+        }
+
         void Kick()
         {
             // never draw inline: Kick can be called from the low-level mouse hook, which must return fast
-            if (!anim.Enabled) { lastT = watch.Elapsed.TotalSeconds; anim.Start(); }
+            if (!anim.Enabled)
+            {
+                lastT = watch.Elapsed.TotalSeconds;
+                if (!hiRes) { try { timeBeginPeriod(1); hiRes = true; } catch { } }
+                anim.Start();
+            }
         }
 
         void Frame()
@@ -541,7 +609,9 @@ namespace DropDeck
             bool settled = sw.Settled && sh.Settled && sr.Settled;
             if (settled) { sw.Snap(); sh.Snap(); sr.Snap(); }
             Render();
-            if (settled && alpha == alphaT && !hlBusy) anim.Stop();
+            bool fading = watch.Elapsed.TotalSeconds - contentStart < 0.25;
+            if (settled && alpha == alphaT && !hlBusy && !fading) StopAnim();
+            else if (shown) { try { DwmFlush(); } catch { } }   // wait for the next composition: one frame per refresh, evenly spaced
         }
 
         float HL_(string id) { float v; return hl.TryGetValue(id, out v) ? v : 0f; }
@@ -586,7 +656,7 @@ namespace DropDeck
 
         void DrawScene(Graphics g, RectangleF S)
         {
-            float ca = Math.Max(0f, 1f - (Math.Abs(sw.V - tw) + Math.Abs(sh.V - th)) / 60f);
+            float ca = ContentAlpha();
             Color accent = cfg.AccentColor;
             bool dragging = Mode == Mode.Drag || Mode == Mode.DragOver;
             using (var path = Theme.RR(S, sr.V))
@@ -607,6 +677,7 @@ namespace DropDeck
                         DrawDismiss(g, Tg, ca);
                         break;
                     case Mode.Peek: DrawPeek(g, Tg, ca, accent); break;
+                    case Mode.Done: DrawDone(g, Tg, ca, accent); break;
                 }
                 g.ResetClip();
                 var inset = RectangleF.Inflate(S, -0.5f, -0.5f);
@@ -716,6 +787,33 @@ namespace DropDeck
             DrawDismiss(g, Tg, ca);
         }
 
+        void DrawDone(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            float cy = Tg.Y + Tg.Height / 2;
+            Theme.Circle(g, Tg.X + 30, cy, 15, Theme.A(Theme.Good, ca));
+            Theme.GlyphAt(g, Glyphs.Get("check", null), T.IconSmall, Theme.A(Color.Black, ca), Tg.X + 30, cy);
+            var first = hits.FirstOrDefault(x => x.Id == "open") ?? hits.FirstOrDefault(x => x.Id == "folder");
+            float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 10;
+            string name = doneFiles.Count > 0 ? Content.NameOf(doneFiles[0]) : "";
+            if (doneFiles.Count > 1) name += "  +" + (doneFiles.Count - 1) + " more";
+            Theme.Text(g, doneTitle, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
+            Theme.Text(g, name, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 56, Tg.Y + 30, textW, 17));
+            PillButton(g, Tg, "open", "Open", true, ca, accent);
+            PillButton(g, Tg, "folder", "Folder", false, ca, accent);
+            DrawDismiss(g, Tg, ca);
+        }
+
+        void PillButton(Graphics g, RectangleF Tg, string id, string text, bool primary, float ca, Color accent)
+        {
+            var h = hits.FirstOrDefault(x => x.Id == id);
+            if (h == null) return;
+            var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
+            float hi = HL_(id);
+            Color bg = primary ? Theme.Mix(accent, Color.White, 0.18f * hi) : Color.FromArgb((int)(36 + 34 * hi), 255, 255, 255);
+            Theme.Fill(g, r, r.Height / 2, Theme.A(bg, ca));
+            Theme.Text(g, text, T.BodyBold, Theme.A(Color.White, ca), r, StringAlignment.Center, false);
+        }
+
         void DrawDismiss(Graphics g, RectangleF Tg, float ca)
         {
             DrawDismiss(g, Tg, ca, "dismiss");
@@ -773,10 +871,6 @@ namespace DropDeck
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
                 Color ac = Config.ParseColor(a.color, accent);
                 var st = g.Save();
-                float s = 1f + 0.035f * hi;
-                g.TranslateTransform(r.X + r.Width / 2, r.Y + r.Height / 2);
-                g.ScaleTransform(s, s);
-                g.TranslateTransform(-(r.X + r.Width / 2), -(r.Y + r.Height / 2));
                 Theme.Fill(g, r, 18, Theme.A(Theme.Mix(Color.FromArgb(22, 255, 255, 255), Color.FromArgb(70, ac.R, ac.G, ac.B), hi), ca));
                 if (hi > 0.01f)
                     using (var p = Theme.RR(RectangleF.Inflate(r, -0.6f, -0.6f), 17.4f))
@@ -1016,9 +1110,13 @@ namespace DropDeck
             RectangleF r = ShapeScreen(true);
             r.Inflate(6 * scale, 6 * scale);
             bool inside = r.Contains(p);
-            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip) UpdateHover(p);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done) UpdateHover(p);
             switch (Mode)
             {
+                case Mode.Done:
+                    if (inside) { if (doneUntil < DateTime.Now.AddSeconds(2)) doneUntil = DateTime.Now.AddSeconds(2); }
+                    else if (DateTime.Now > doneUntil) SetMode(Mode.Idle);
+                    break;
                 case Mode.Clip:
                     if (inside && hoverId == "dismiss") clipUntil = DateTime.Now.AddSeconds(2);   // reaching for the x: don't open, don't vanish
                     else if (inside) SetMode(Mode.ClipOpen);
@@ -1037,7 +1135,7 @@ namespace DropDeck
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip) UpdateHover(Cursor.Position);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done) UpdateHover(Cursor.Position);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -1053,6 +1151,24 @@ namespace DropDeck
             if (e.Button != MouseButtons.Left) return;
             switch (Mode)
             {
+                case Mode.Done:
+                {
+                    var hd = HitAt(ToLogical(sp));
+                    if (hd == null || doneFiles.Count == 0) return;
+                    string f = doneFiles[0];
+                    try
+                    {
+                        if (hd.Id == "open") Process.Start(new ProcessStartInfo(f) { UseShellExecute = true });
+                        else if (hd.Id == "folder")
+                        {
+                            if (File.Exists(f)) Process.Start("explorer.exe", "/select,\"" + f + "\"");
+                            else Process.Start("explorer.exe", "\"" + f + "\"");
+                        }
+                    }
+                    catch { }
+                    SetMode(Mode.Idle);
+                    return;
+                }
                 case Mode.Alert:
                     alertOn = false;
                     if (alertLog != null && File.Exists(alertLog)) try { Process.Start("notepad.exe", "\"" + alertLog + "\""); } catch { }
@@ -1184,6 +1300,8 @@ namespace DropDeck
         // ---- CI preview ----------------------------------------------------------------------
 
         /// <summary>Renders one state off-screen (used by the CI preview to check the look without a desktop).</summary>
+        public void PreviewDone(string title, List<string> files) { doneTitle = title; doneFiles = files; }
+
         public Bitmap Snapshot(Mode m, Content c, MediaInfo mi, float renderScale)
         {
             Mode = m;
@@ -1191,7 +1309,7 @@ namespace DropDeck
             media = mi;
             if (mi != null) lastPlaying = DateTime.Now;
             acts = c == null ? new List<ActionDef>() : app.ActionsFor(c, m == Mode.DragOver ? "drag" : "clipboard");
-            hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "app" : null;
+            hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "app" : m == Mode.Done ? "folder" : null;
             hl.Clear();
             if (hoverId != null) hl[hoverId] = 1f;
             if (m == Mode.Peek) { System.Threading.Thread.Sleep(700); stats.Sample(false, true); }
@@ -1199,6 +1317,7 @@ namespace DropDeck
             scale = renderScale;
             GdiText.Scale = renderScale;
             Arrange();
+            contentStart = watch.Elapsed.TotalSeconds - 10;   // fully faded in
             sw.Snap(); sh.Snap(); sr.Snap();
             sw.V = sw.T = tw; sh.V = sh.T = th; sr.V = sr.T = tr;
             RectangleF S = Shape(tw, th);

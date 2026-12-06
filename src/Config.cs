@@ -54,6 +54,7 @@ namespace DropDeck
     {
         public List<string> extraDomains;    // always treat links from these sites as downloadable
         public List<string> excludeDomains;  // never offer downloads for these sites
+        public bool useAria2;                // let yt-dlp download through aria2 (faster)
     }
 
     public class Config
@@ -67,6 +68,7 @@ namespace DropDeck
         public string dragDetection = "smart";
         public bool hideInFullscreen = true;
         public int columns = 3;
+        public int maxWidth = 460;
         public string robocopyFlags = "/R:1 /W:2 /NJH /NDL /NC /NS";
         public Dictionary<string, string> tools;
         public IslandCfg island;
@@ -167,14 +169,17 @@ namespace DropDeck
             Add(root, "dragDetection", c.dragDetection);
             Add(root, "hideInFullscreen", c.hideInFullscreen);
             Add(root, "columns", c.columns);
+            Add(root, "maxWidth", c.maxWidth);
             Add(root, "robocopyFlags", c.robocopyFlags);
             var tools = new List<KeyValuePair<string, object>>();
-            foreach (var k in new[] { "7z", "ffmpeg", "yt-dlp" }) { string v; c.tools.TryGetValue(k, out v); Add(tools, k, v ?? ""); }
-            foreach (var kv in c.tools) if (kv.Key != "7z" && kv.Key != "ffmpeg" && kv.Key != "yt-dlp") Add(tools, kv.Key, kv.Value ?? "");
+            var known = new[] { "7z", "ffmpeg", "yt-dlp", "aria2c" };
+            foreach (var k in known) { string v; c.tools.TryGetValue(k, out v); Add(tools, k, v ?? ""); }
+            foreach (var kv in c.tools) if (!known.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)) Add(tools, kv.Key, kv.Value ?? "");
             Add(root, "tools", tools);
             var yt = new List<KeyValuePair<string, object>>();
             Add(yt, "extraDomains", c.ytdlp.extraDomains);
             Add(yt, "excludeDomains", c.ytdlp.excludeDomains);
+            Add(yt, "useAria2", c.ytdlp.useAria2);
             Add(root, "ytdlp", yt);
             var isl = new List<KeyValuePair<string, object>>();
             var i = c.island;

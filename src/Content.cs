@@ -24,6 +24,8 @@ namespace DropDeck
         public string Text;
         public bool IsUrl;
         public string Site;      // set when yt-dlp can download this link (e.g. "YouTube")
+        public bool IsMagnet;    // magnet:?xt=…
+        public bool IsFileUrl;   // a direct file (…/setup.exe, …/file.zip, .torrent) or a magnet: aria2 material
         public bool IsClipboard;
 
         static readonly HashSet<string> ImageExt = Set("jpg jpeg jfif png gif bmp webp tif tiff heic heif avif ico");
@@ -67,6 +69,19 @@ namespace DropDeck
             c.IsUrl = s.Length < 4000 && s.IndexOfAny(new[] { ' ', '\n', '\r', '\t' }) < 0
                       && Uri.TryCreate(s, UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https");
             if (c.IsUrl) { try { c.Site = YtdlpSites.Match(s); } catch { } }
+            if (s.StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase) && s.IndexOfAny(new[] { ' ', '\n', '\r' }) < 0)
+            {
+                c.IsUrl = c.IsMagnet = c.IsFileUrl = true;
+            }
+            else if (c.IsUrl && c.Site == null && Uri.TryCreate(s, UriKind.Absolute, out u))
+            {
+                string last = u.AbsolutePath.TrimEnd('/');
+                last = last.Substring(last.LastIndexOf('/') + 1);
+                int dot = last.LastIndexOf('.');
+                string ext = dot > 0 ? last.Substring(dot + 1).ToLowerInvariant() : "";
+                c.IsFileUrl = ext.Length >= 1 && ext.Length <= 8 && ext.All(char.IsLetterOrDigit)
+                              && !new[] { "html", "htm", "php", "asp", "aspx", "jsp", "cgi", "shtml", "xhtml" }.Contains(ext);
+            }
             return c;
         }
 
@@ -162,6 +177,8 @@ namespace DropDeck
                     if (k == "text") return true;
                     if (k == "url" && IsUrl) return true;
                     if ((k == "ytdlp" || k == "video-url") && Site != null) return true;
+                    if ((k == "fileurl" || k == "file-url") && IsFileUrl) return true;
+                    if (k == "magnet" && IsMagnet) return true;
                 }
                 return false;
             }
@@ -200,7 +217,7 @@ namespace DropDeck
                 switch (Kind)
                 {
                     case Kind.Image: return Glyphs.Get("image", null);
-                    case Kind.Text: return Glyphs.Get(Site != null ? "video" : IsUrl ? "link" : "text", null);
+                    case Kind.Text: return Glyphs.Get(Site != null ? "video" : IsFileUrl ? "download" : IsUrl ? "link" : "text", null);
                     case Kind.Files:
                         string c = Dominant();
                         if (c == "image" || c == "video" || c == "audio" || c == "folder" || c == "archive") return Glyphs.Get(c, null);
@@ -224,7 +241,7 @@ namespace DropDeck
                 {
                     case Kind.Files: return Paths.Count == 1 ? NameOf(Paths[0]) : Paths.Count + " items";
                     case Kind.Image: return "Image";
-                    case Kind.Text: return Site != null ? Site + " link" : IsUrl ? "Link" : "Text";
+                    case Kind.Text: return Site != null ? Site + " link" : IsMagnet ? "Magnet link" : IsFileUrl ? "File link" : IsUrl ? "Link" : "Text";
                 }
                 return "Unsupported content";
             }
@@ -263,7 +280,7 @@ namespace DropDeck
                 {
                     case Kind.Files: return Paths.Count == 1 ? NameOf(Paths[0]) : Paths.Count + " items";
                     case Kind.Image: return Img != null ? "image " + Img.Width + "×" + Img.Height : "image";
-                    case Kind.Text: return Site != null ? Site + " link" : "“" + OneLine(Text, 48) + "”";
+                    case Kind.Text: return Site != null ? Site + " link" : IsMagnet ? "magnet link" : IsFileUrl ? "file link" : "“" + OneLine(Text, 48) + "”";
                 }
                 return "";
             }

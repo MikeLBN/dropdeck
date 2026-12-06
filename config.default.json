@@ -7,17 +7,20 @@
   "dragDetection": "smart",
   "hideInFullscreen": true,
   "columns": 3,
+  "maxWidth": 460,
   "robocopyFlags": "/R:1 /W:2 /NJH /NDL /NC /NS",
 
   "tools": {
     "7z": "",
     "ffmpeg": "",
-    "yt-dlp": ""
+    "yt-dlp": "",
+    "aria2c": ""
   },
 
   "ytdlp": {
     "extraDomains": [],
-    "excludeDomains": []
+    "excludeDomains": [],
+    "useAria2": false
   },
 
   "island": {
@@ -181,6 +184,17 @@
       "args": "--newline --no-playlist -f \"ba/b\" -x --embed-metadata -P \"{dest}\" -o \"%(title).150B [%(id)s].%(ext)s\" {url}",
       "hint": "best audio · yt-dlp",
       "color": "#FF453A"
+    },
+    {
+      "name": "Download",
+      "icon": "download",
+      "type": "run",
+      "exe": "aria2c",
+      "match": ["fileurl"],
+      "dest": "{downloads}",
+      "args": "-d \"{dest}\" -x 16 -s 16 -k 1M --continue=true --file-allocation=none --seed-time=0 --summary-interval=1 --console-log-level=warn {url}",
+      "hint": "file / torrent · aria2",
+      "color": "#0A84FF"
     },
     {
       "name": "Save image",

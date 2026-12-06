@@ -22,6 +22,8 @@ namespace DropDeck
         public volatile JobState State = JobState.Running;
         public string LogPath;
         public string Error;
+        public string DoneLabel;                               // "Downloaded", "Done · To JPG" …
+        public readonly List<string> Outputs = new List<string>();   // files/folders the job produced
         public DateTime Started = DateTime.Now;
     }
 
@@ -30,6 +32,7 @@ namespace DropDeck
         public string Exe, Args, Dir;
         public bool Robocopy, Visible;
         public string Mkdir;
+        public bool ParseOutputs;   // yt-dlp / aria2: read the produced file paths from the output
     }
 
     class JobManager
@@ -78,7 +81,7 @@ namespace DropDeck
                     Directory.CreateDirectory(dir);
                     string p = Template.Unique(Path.Combine(dir, Template.Expand(a.outName ?? "Text {date} {time}", vars, null)), ".txt", null);
                     File.WriteAllText(p, c.Text, new UTF8Encoding(false));
-                    app.Island.Flash("Saved " + Path.GetFileName(p), true, null);
+                    app.Island.ShowDone("Saved", new List<string> { p });
                     return;
                 }
                 case "saveimage":
@@ -88,7 +91,7 @@ namespace DropDeck
                     Directory.CreateDirectory(dir);
                     string p = Template.Unique(Path.Combine(dir, Template.Expand(a.outName ?? "Image {date} {time}", vars, null)), ".png", null);
                     c.Img.Save(p, ImageFormat.Png);
-                    app.Island.Flash("Saved " + Path.GetFileName(p), true, null);
+                    app.Island.ShowDone("Saved", new List<string> { p });
                     return;
                 }
                 case "openurl":
@@ -114,6 +117,8 @@ namespace DropDeck
             var paths = urlAction ? new List<string>() : c.Materialize();
             var steps = new List<Step>();
             var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var outputs = new List<string>();
+            string doneLabel = "Done · " + name;
 
             if (type == "copy" || type == "move")
             {
@@ -132,22 +137,32 @@ namespace DropDeck
                     steps.Add(new Step { Exe = "robocopy.exe", Robocopy = true, Visible = a.showWindow,
                         Args = Template.Q(d) + " " + Template.Q(target) + " /E " + flags + (move ? " /MOVE" : "") });
                 }
+                foreach (var p in paths) outputs.Add(Path.Combine(dest, Content.NameOf(p)));
+                doneLabel = (move ? "Moved to " : "Copied to ") + Content.NameOf(dest);
             }
             else if (type == "run")
             {
                 string exe = Tools.Resolve(a.exe, app.Cfg);
                 string args = a.args ?? "";
                 bool ytdlp = Path.GetFileNameWithoutExtension(exe).StartsWith("yt-dlp", StringComparison.OrdinalIgnoreCase);
+                bool aria = Path.GetFileNameWithoutExtension(exe).StartsWith("aria2", StringComparison.OrdinalIgnoreCase);
                 if (ytdlp && args.IndexOf("--ffmpeg-location", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     // merging best video+audio and -x need ffmpeg; point yt-dlp at the one we found
                     try { args += " --ffmpeg-location " + Template.Q(Tools.Resolve("ffmpeg", app.Cfg)); } catch { }
                 }
+                if (ytdlp && args.IndexOf("--print", StringComparison.OrdinalIgnoreCase) < 0)
+                    args += " --print after_move:filepath --progress";   // final path (after merge / audio extraction), progress kept
+                if (ytdlp && app.Cfg.ytdlp.useAria2 && args.IndexOf("--downloader", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    try { args += " --downloader " + Template.Q(Tools.Resolve("aria2c", app.Cfg)) + " --downloader-args \"aria2c:-x 16 -s 16 -k 1M\""; } catch { }
+                }
+                if (ytdlp || aria) doneLabel = "Downloaded";
                 if (urlAction)
                 {
                     string dir = dest.Length > 0 ? dest : Template.Folder("downloads");
                     vars["dest"] = dir;
-                    steps.Add(new Step { Exe = exe, Args = Template.Expand(args, vars, null), Dir = dir, Visible = a.showWindow, Mkdir = dir });
+                    steps.Add(new Step { Exe = exe, Args = Template.Expand(args, vars, null), Dir = dir, Visible = a.showWindow, Mkdir = dir, ParseOutputs = ytdlp || aria });
                     name = name + (c.Site != null ? " · " + c.Site : "");
                 }
                 else if (a.perFile)
@@ -158,7 +173,7 @@ namespace DropDeck
                         Template.FileVars(v, p);
                         string baseDir = dest.Length > 0 ? dest : Path.GetDirectoryName(p);
                         string baseName = Template.Expand(a.outName ?? "{stem}", v, null);
-                        Func<string, string> outFn = suffix => Template.Unique(Path.Combine(baseDir, baseName), suffix, reserved);
+                        Func<string, string> outFn = suffix => { string o = Template.Unique(Path.Combine(baseDir, baseName), suffix, reserved); outputs.Add(o); return o; };
                         steps.Add(new Step { Exe = exe, Args = Template.Expand(args, v, outFn), Dir = Path.GetDirectoryName(p), Visible = a.showWindow });
                     }
                 }
@@ -168,8 +183,9 @@ namespace DropDeck
                     Template.BatchVars(v, paths);
                     string baseDir = dest.Length > 0 ? dest : v["firstdir"];
                     string baseName = Template.Expand(a.outName ?? "{first}", v, null);
-                    Func<string, string> outFn = suffix => Template.Unique(Path.Combine(baseDir, baseName), suffix, reserved);
+                    Func<string, string> outFn = suffix => { string o = Template.Unique(Path.Combine(baseDir, baseName), suffix, reserved); outputs.Add(o); return o; };
                     steps.Add(new Step { Exe = exe, Args = Template.Expand(args, v, outFn), Dir = v["firstdir"], Visible = a.showWindow });
+                    if (outputs.Count == 0 && dest.Length > 0) outputs.Add(dest);   // e.g. extract into a folder
                 }
             }
             else throw new Exception("unknown action type '" + a.type + "'");
@@ -179,7 +195,8 @@ namespace DropDeck
             Job job;
             lock (jobs)
             {
-                job = new Job { Id = nextId++, Title = name };
+                job = new Job { Id = nextId++, Title = name, DoneLabel = doneLabel };
+                job.Outputs.AddRange(outputs);
                 jobs.Add(job);
                 jobs.RemoveAll(j => j.State != JobState.Running && (DateTime.Now - j.Started).TotalMinutes > 30);
             }
@@ -234,9 +251,25 @@ namespace DropDeck
                         psi.StandardErrorEncoding = enc;
                         int stepIndex = i, total = steps.Count;
                         double duration = -1;
+                        var lineBuf = new StringBuilder();
+                        bool parse = s.ParseOutputs;
                         Action<string> onChunk = chunk =>
                         {
-                            lock (logLock) log.Append(chunk);
+                            lock (logLock)
+                            {
+                                log.Append(chunk);
+                                if (parse)
+                                {
+                                    lineBuf.Append(chunk);
+                                    string all = lineBuf.ToString();
+                                    int nl = all.LastIndexOf('\n');
+                                    if (nl >= 0)
+                                    {
+                                        foreach (var line in all.Substring(0, nl).Split('\n')) NoteOutput(job, line);
+                                        lineBuf.Remove(0, nl + 1);
+                                    }
+                                }
+                            }
                             float pct = -1;
                             var dm = DurRx.Match(chunk);
                             if (dm.Success) duration = Secs(dm);
@@ -282,6 +315,35 @@ namespace DropDeck
             }
             try { lock (logLock) File.WriteAllText(job.LogPath, log.ToString(), Encoding.UTF8); } catch { }
             Notify(job);
+        }
+
+        static readonly Regex AriaResultRx = new Regex(@"^[0-9a-f]{6}\|OK\s*\|[^|]*\|(.+)$", RegexOptions.Compiled);
+        static readonly Regex AriaCompleteRx = new Regex(@"Download complete:\s*(.+)$", RegexOptions.Compiled);
+        static readonly Regex MergerRx = new Regex(@"^\[(?:Merger|ExtractAudio|MoveFiles|VideoConvertor)\].*?(?:into|Destination:|to)\s+""?([^""]+)""?\s*$", RegexOptions.Compiled);
+
+        /// <summary>Picks produced file paths out of yt-dlp (--print after_move:filepath) and aria2 output.</summary>
+        static void NoteOutput(Job job, string line)
+        {
+            string l = line.Trim().Trim('\r');
+            if (l.Length < 4) return;
+            string p = null;
+            var m = AriaResultRx.Match(l);
+            if (m.Success) p = m.Groups[1].Value.Trim();
+            else if ((m = AriaCompleteRx.Match(l)).Success) p = m.Groups[1].Value.Trim();
+            else if ((m = MergerRx.Match(l)).Success) p = m.Groups[1].Value.Trim();
+            else if (l.Length > 3 && (l[1] == ':' || l.StartsWith("\\\\")) && l.IndexOfAny(Path.GetInvalidPathChars()) < 0) p = l;
+            if (p == null) return;
+            p = p.Replace('/', '\\');
+            try
+            {
+                if (!File.Exists(p) && !Directory.Exists(p)) return;
+                lock (job.Outputs)
+                {
+                    job.Outputs.RemoveAll(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase));
+                    job.Outputs.Add(p);
+                }
+            }
+            catch { }
         }
 
         static double Secs(Match m)
@@ -424,6 +486,9 @@ namespace DropDeck
             if (key == "yt-dlp" || key == "ytdlp" || key == "youtube-dl")
                 return Find(cfg, "yt-dlp", new[] { @"%LOCALAPPDATA%\Microsoft\WinGet\Links\yt-dlp.exe", @"%USERPROFILE%\scoop\shims\yt-dlp.exe", @"C:\yt-dlp\yt-dlp.exe" }, "yt-dlp.exe",
                     "yt-dlp not found — install it (winget install yt-dlp.yt-dlp) or set tools.yt-dlp in settings");
+            if (key == "aria2c" || key == "aria2")
+                return Find(cfg, "aria2c", new[] { @"%LOCALAPPDATA%\Microsoft\WinGet\Links\aria2c.exe", @"%USERPROFILE%\scoop\shims\aria2c.exe", @"C:\aria2\aria2c.exe" }, "aria2c.exe",
+                    "aria2 not found — install it (winget install aria2.aria2) or set tools.aria2c in settings");
             if (key == "ffmpeg")
                 return Find(cfg, "ffmpeg", new[] { @"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe", @"C:\ffmpeg\bin\ffmpeg.exe", @"%ProgramFiles%\ffmpeg\bin\ffmpeg.exe" }, "ffmpeg.exe",
                     "ffmpeg not found — install it or set tools.ffmpeg in settings");

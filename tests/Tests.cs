@@ -8,7 +8,7 @@ static class TestMain {
   public static int Main(string[] argv) {
     if (argv.Length > 1 && argv[0] == "--preview") return Preview.Run(argv[1], argv.Length > 2 ? argv[2] : null);
     var cfg = Config.Parse(Config.DefaultJson());
-    Check(cfg.actions.Count == 18, "actions parsed: " + cfg.actions.Count);
+    Check(cfg.actions.Count == 19, "actions parsed: " + cfg.actions.Count);
     Check(cfg.actions[0].dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions[0].dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
@@ -58,6 +58,12 @@ static class TestMain {
     string cmd = Template.Expand(cfg.actions.First(a=>a.name=="720p").args, yv, null);
     Console.WriteLine("  yt-dlp " + cmd);
     Check(cmd.Contains("-o \"%(title).150B [%(id)s] 720p.%(ext)s\"") && cmd.EndsWith("\"https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123\""), "yt-dlp args intact");
+    var file = Content.FromText("https://download.example.com/tools/setup-2.1.exe");
+    var mag = Content.FromText("magnet:?xt=urn:btih:abcdef&dn=ubuntu.iso");
+    var page = Content.FromText("https://fishhub.pl/wedki/karp.html");
+    Check(file.IsFileUrl && file.Matches(new List<string>{"fileurl"}) && mag.IsMagnet && mag.Matches(new List<string>{"fileurl"}) && !page.IsFileUrl && !yt.IsFileUrl,
+          "file links & magnets go to aria2, pages and videos don't");
+    Check(cfg.actions.Where(a => file.Matches(a.match)).Select(a => a.name).First() == "Download", "aria2 tile for file links");
     YtdlpSites.ExcludeDomains = new List<string>{"youtube.com"};
     Check(Content.FromText("https://m.youtube.com/watch?v=dQw4w9WgXcQ").Site == null, "exclude domain");
     YtdlpSites.ExcludeDomains = new List<string>(); YtdlpSites.ExtraDomains = new List<string>{"fishhub.pl"};

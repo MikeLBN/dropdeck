@@ -42,7 +42,7 @@ namespace DropDeck
         public Font Icon, IconSmall, IconBig, Tiny10;
 
         public static readonly Color Bg = Color.FromArgb(255, 8, 8, 10);
-        public static readonly Color Fg = Color.FromArgb(245, 255, 255, 255);
+        public static readonly Color Fg = Color.FromArgb(255, 244, 244, 247);
         public static readonly Color Sub = Color.FromArgb(255, 158, 158, 168);
         public static readonly Color Faint = Color.FromArgb(255, 105, 105, 115);
         public static readonly Color Good = Color.FromArgb(255, 48, 209, 88);
