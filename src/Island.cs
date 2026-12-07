@@ -639,7 +639,7 @@ namespace DropDeck
                     if (setup)
                     {
                         hits.Add(new Hit { Id = "tm-minus", R = new RectangleF(card.X + 12, y + 30, 32, 32) });
-                        hits.Add(new Hit { Id = "tm-plus", R = new RectangleF(card.X + 150, y + 30, 32, 32) });
+                        hits.Add(new Hit { Id = "tm-plus", R = new RectangleF(card.X + 182, y + 30, 32, 32) });
                         hits.Add(new Hit { Id = "tm-start", R = new RectangleF(card.Right - 64, y + 34, 46, 46) });
                         float px = card.X + 12;
                         for (int k = 0; k < TimerPresets.Length; k++)
@@ -1332,7 +1332,7 @@ namespace DropDeck
                     RoundBtn(g, Tg, "tm-plus", "plus", null, false, true, ca, accent);
                     string d = Clocks.Fmt(clocks.TmDuration, false);
                     float dw = M("0", T.Big) * d.Count(char.IsDigit) + M(":", T.Big) * d.Count(ch => ch == ':');
-                    DrawTime(g, d, T.Big, Theme.A(Theme.Fg, ca), card.X + 47 + (100 - dw) / 2, card.Y + 23, 46);
+                    DrawTime(g, d, T.Big, Theme.A(Theme.Fg, ca), card.X + 48 + (132 - dw) / 2, card.Y + 23, 46);
                     RoundBtn(g, Tg, "tm-start", "play", null, true, true, ca, accent);
                     for (int k = 0; k < TimerPresets.Length; k++)
                     {
