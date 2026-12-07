@@ -22,6 +22,7 @@ namespace DropDeck
         {
             this.island = island;
             keyT.Tick += delegate { keyT.Stop(); OnLockKeys(); };
+            InitAudio();
         }
 
         public void Apply(IslandCfg c)
@@ -131,19 +132,72 @@ namespace DropDeck
 
         string lastDev;
         public string OutputName = "";   // the volume tile shows it on hover
+        IMMDeviceEnumerator en;
+        AudioClient client;
+        readonly Timer audioT = new Timer { Interval = 300 };
+        readonly HashSet<string> logged = new HashSet<string>();
 
-        void PollAudio()
+        /// <summary>Windows tells us when the default output changes (one call per role, hence the short debounce); the 2-second poll stays as a fallback.</summary>
+        void InitAudio()
         {
-            string id, name, adapter; int form;
-            if (!DefaultOutput(out id, out name, out adapter, out form)) return;
-            if (name != null) OutputName = string.IsNullOrEmpty(adapter) ? name : name + " · " + adapter;
-            if (lastDev == null) { lastDev = id; return; }
-            if (id == lastDev) return;
-            lastDev = id;
-            if (!cfg.notifyAudio) return;
-            string icon = form == 3 || form == 5 ? "headphones" : form == 8 ? "monitor" : "speaker";
-            island.Osd(icon, string.IsNullOrEmpty(name) ? "Sound output" : name, string.IsNullOrEmpty(adapter) ? "Sound output changed" : adapter, null,
-                       Color.FromArgb(100, 210, 255), Theme.Fg, 2.6);
+            audioT.Tick += delegate { audioT.Stop(); CheckAudio(); };
+            try
+            {
+                en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+                client = new AudioClient(DefaultChanged);
+                int hr = en.RegisterEndpointNotificationCallback(client);
+                if (hr != 0) LogOnce(new Exception("RegisterEndpointNotificationCallback failed: 0x" + hr.ToString("X8")));
+            }
+            catch (Exception ex) { LogOnce(ex); }
+        }
+
+        internal void DefaultChanged()   // on a Windows audio thread
+        {
+            try { if (island.IsHandleCreated) island.BeginInvoke((MethodInvoker)delegate { audioT.Stop(); audioT.Start(); }); } catch { }
+        }
+
+        void LogOnce(Exception ex)
+        {
+            string k = ex.GetType().Name + ex.Message;
+            if (logged.Add(k)) Program.Log(new Exception("Sound output notification: " + ex.Message, ex));
+        }
+
+        void PollAudio() { CheckAudio(); }
+
+        void CheckAudio()
+        {
+            try
+            {
+                if (en == null) en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+                IMMDevice dev;
+                if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return;   // render, multimedia
+                string id;
+                if (dev.GetId(out id) != 0 || id == null) return;
+                bool first = lastDev == null;
+                if (!first && id == lastDev) return;
+                lastDev = id;
+                string name = null, adapter = null; int form = -1;
+                try { Describe(dev, out name, out adapter, out form); } catch (Exception ex) { LogOnce(ex); }   // a missing name mustn't stop the pop-up
+                if (name != null) OutputName = string.IsNullOrEmpty(adapter) ? name : name + " · " + adapter;
+                if (first || cfg == null || !cfg.notifyAudio) return;
+                string icon = form == 3 || form == 5 ? "headphones" : form == 8 ? "monitor" : "speaker";
+                island.Osd(icon, string.IsNullOrEmpty(name) ? "Sound output" : name, string.IsNullOrEmpty(adapter) ? "Sound output changed" : adapter, null,
+                           Color.FromArgb(100, 210, 255), Theme.Fg, 2.6);
+            }
+            catch (Exception ex) { LogOnce(ex); }
+        }
+
+        static void Describe(IMMDevice dev, out string name, out string adapter, out int form)
+        {
+            name = adapter = null; form = -1;
+            IPropertyStore ps;
+            if (dev.OpenPropertyStore(0, out ps) != 0 || ps == null) return;
+            name = Str(ps, new PropKey("a45c254e-df1c-4efd-8020-67d146a850e0", 2));      // device description: "Headphones", or what the user renamed it to
+            adapter = Str(ps, new PropKey("026e516e-b814-414b-83cd-856d6fef4822", 2));   // interface: "Realtek(R) Audio", "AirPods"
+            if (string.IsNullOrEmpty(name)) name = Str(ps, new PropKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14));
+            var k = new PropKey("1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0);                 // form factor
+            PropVariant v;
+            if (ps.GetValue(ref k, out v) == 0) { if (v.vt == 19) form = v.i; PropVariantClear(ref v); }
         }
 
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
@@ -153,6 +207,9 @@ namespace DropDeck
         {
             [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
             [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+            [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+            [PreserveSig] int RegisterEndpointNotificationCallback(IMMNotificationClient client);
+            [PreserveSig] int UnregisterEndpointNotificationCallback(IMMNotificationClient client);
         }
 
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -168,12 +225,9 @@ namespace DropDeck
         interface IPropertyStore
         {
             [PreserveSig] int GetCount(out int count);
-            [PreserveSig] int GetAt(int i, out PKey key);
-            [PreserveSig] int GetValue(ref PKey key, out PropVariant value);
+            [PreserveSig] int GetAt(int i, out PropKey key);
+            [PreserveSig] int GetValue(ref PropKey key, out PropVariant value);
         }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct PKey { public Guid fmtid; public int pid; public PKey(string g, int p) { fmtid = new Guid(g); pid = p; } }
 
         [StructLayout(LayoutKind.Explicit, Size = 24)]
         struct PropVariant
@@ -185,38 +239,7 @@ namespace DropDeck
 
         [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant pv);
 
-        IMMDeviceEnumerator en;
-
-        bool DefaultOutput(out string id, out string name, out string adapter, out int form)
-        {
-            id = name = adapter = null; form = -1;
-            if (en == null) en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
-            IMMDevice dev;
-            if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return false;   // render, multimedia
-            try
-            {
-                if (dev.GetId(out id) != 0 || id == null) return false;
-                if (lastDev != null && id == lastDev) return true;   // unchanged: skip the property reads
-                IPropertyStore ps;
-                if (dev.OpenPropertyStore(0, out ps) == 0 && ps != null)
-                {
-                    try
-                    {
-                        name = Str(ps, new PKey("a45c254e-df1c-4efd-8020-67d146a850e0", 2));      // device description: "Headphones", or what the user renamed it to
-                        adapter = Str(ps, new PKey("026e516e-b814-414b-83cd-856d6fef4822", 2));   // interface: "Realtek(R) Audio", "AirPods"
-                        if (string.IsNullOrEmpty(name)) name = Str(ps, new PKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14));
-                        var k = new PKey("1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0);                 // form factor
-                        PropVariant v;
-                        if (ps.GetValue(ref k, out v) == 0) { if (v.vt == 19) form = v.i; PropVariantClear(ref v); }
-                    }
-                    finally { }   // no explicit release: the audio objects are shared app-wide (the volume tile uses them too)
-                }
-                return true;
-            }
-            finally { }   // no explicit release: the audio objects are shared app-wide (the volume tile uses them too)
-        }
-
-        static string Str(IPropertyStore ps, PKey k)
+        static string Str(IPropertyStore ps, PropKey k)
         {
             PropVariant v;
             if (ps.GetValue(ref k, out v) != 0) return null;
@@ -311,6 +334,34 @@ namespace DropDeck
             RemoveHook();
             keyT.Dispose();
             if (btT != null) btT.Dispose();
+            try { if (en != null && client != null) en.UnregisterEndpointNotificationCallback(client); } catch { }
+            audioT.Dispose();
         }
     }
+    /// <summary>Windows audio device notifications (public: Windows calls into it).</summary>
+    [ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IMMNotificationClient
+    {
+        [PreserveSig] int OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string id, int state);
+        [PreserveSig] int OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string id);
+        [PreserveSig] int OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string id);
+        [PreserveSig] int OnDefaultDeviceChanged(int flow, int role, [MarshalAs(UnmanagedType.LPWStr)] string id);
+        [PreserveSig] int OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string id, PropKey key);
+    }
+
+    [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
+    public sealed class AudioClient : IMMNotificationClient
+    {
+        readonly Action changed;
+        public AudioClient(Action changed) { this.changed = changed; }
+        public int OnDeviceStateChanged(string id, int state) { changed(); return 0; }
+        public int OnDeviceAdded(string id) { return 0; }
+        public int OnDeviceRemoved(string id) { changed(); return 0; }
+        public int OnDefaultDeviceChanged(int flow, int role, string id) { if (flow == 0) changed(); return 0; }
+        public int OnPropertyValueChanged(string id, PropKey key) { return 0; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PropKey { public Guid fmtid; public int pid; public PropKey(string g, int p) { fmtid = new Guid(g); pid = p; } }
+
 }
