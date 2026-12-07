@@ -132,9 +132,9 @@ namespace DropDeck
                 {
                     var v = Endpoint(d);
                     if (v == null) return false;
-                    try { return v.GetMute(out muted) == 0; } finally { Marshal.ReleaseComObject(v); }
+                    return v.GetMute(out muted) == 0;
                 }
-                finally { Marshal.ReleaseComObject(d); }
+                finally { }   // no explicit release: the audio objects are shared app-wide (the volume tile uses them too)
             }
             catch { return false; }
         }
@@ -158,12 +158,12 @@ namespace DropDeck
                         try
                         {
                             var v = Endpoint(d);
-                            if (v != null) { v.SetMute(mute, ref ctx); Marshal.ReleaseComObject(v); }
+                            if (v != null) v.SetMute(mute, ref ctx);
                         }
-                        finally { Marshal.ReleaseComObject(d); }
+                        finally { }   // no explicit release: the audio objects are shared app-wide (the volume tile uses them too)
                     }
                 }
-                finally { Marshal.ReleaseComObject(all); }
+                finally { }   // no explicit release: the audio objects are shared app-wide (the volume tile uses them too)
             }
             catch { }
         }

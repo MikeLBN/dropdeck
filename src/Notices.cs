@@ -209,11 +209,11 @@ namespace DropDeck
                         PropVariant v;
                         if (ps.GetValue(ref k, out v) == 0) { if (v.vt == 19) form = v.i; PropVariantClear(ref v); }
                     }
-                    finally { Marshal.ReleaseComObject(ps); }
+                    finally { }   // no explicit release: the audio objects are shared app-wide (the volume tile uses them too)
                 }
                 return true;
             }
-            finally { Marshal.ReleaseComObject(dev); }
+            finally { }   // no explicit release: the audio objects are shared app-wide (the volume tile uses them too)
         }
 
         static string Str(IPropertyStore ps, PKey k)
@@ -311,7 +311,6 @@ namespace DropDeck
             RemoveHook();
             keyT.Dispose();
             if (btT != null) btT.Dispose();
-            try { if (en != null) Marshal.ReleaseComObject(en); } catch { }
         }
     }
 }

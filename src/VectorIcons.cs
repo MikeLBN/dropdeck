@@ -297,7 +297,7 @@ namespace DropDeck
                 if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;           // CLSCTX_ALL
                 return o as IAudioEndpointVolume;
             }
-            catch { return null; }
+            catch { en = null; return null; }   // a dead COM object: start fresh next time
         }
 
         public static bool TryGet(out float level, out bool muted)
