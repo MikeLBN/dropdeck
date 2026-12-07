@@ -1635,7 +1635,7 @@ namespace DropDeck
                     // network: down and up side by side; hovering slides them up and the local IP (with a copy button) in. The icon says wired / Wi-Fi.
                     Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 8, r.Y + 3, 40, 15));
                     if (stats.NetKind > 0)
-                        Theme.GlyphAt(g, stats.NetKind == 2 ? "wifi" : "ethernet-port", T.Tiny10, Theme.A(Theme.Faint, ca), r.X + 8 + M(c.Item1, T.Tiny) + 10, r.Y + 10);
+                        Theme.GlyphAt(g, stats.NetKind == 2 ? "wifi" : "ethernet-port", T.Tiny10, Theme.A(Theme.Faint, ca), r.X + 8 + M(c.Item1, T.Tiny) / 2, r.Y + 21.5f);   // under the label, clear of the speeds
                     float half = (r.Width - 44) / 2;
                     string[] parts = c.Item2.Split('|');
                     float oa = ca * (1 - hs), oy = -hs * 9;
