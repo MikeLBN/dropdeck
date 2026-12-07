@@ -56,8 +56,8 @@ namespace DropDeck
     sealed class SettingsWindow : Window
     {
         // controls (things you use) first, then settings (how DropDeck behaves)
-        public static readonly string[] Pages = { "Calendar", "Alarms", "General", "Island", "Clipboard", "Folders", "Actions", "Tools", "About" };
-        static readonly string[] PageGlyphs = { "calendar", "alarm-clock", "settings", "monitor", "clipboard", "folder", "zap", "wrench", "info" };
+        public static readonly string[] Pages = { "Calendar", "Alarms", "General", "Island", "Notifications", "Clipboard", "Folders", "Actions", "Tools", "About" };
+        static readonly string[] PageGlyphs = { "calendar", "alarm-clock", "settings", "monitor", "bell-ring", "clipboard", "folder", "zap", "wrench", "info" };
         const int FirstSettingsPage = 2;
 
         readonly string path;
@@ -435,6 +435,7 @@ namespace DropDeck
                 case "About": PageAbout(); break;
                 case "Calendar": PageCalendar(); break;
                 case "Alarms": PageAlarms(); break;
+                case "Notifications": PageNotifications(); break;
             }
             scroller.ScrollToTop();
             loading = false;
@@ -480,43 +481,23 @@ namespace DropDeck
         void PageIsland()
         {
             var i = cfg.island;
-            Caption("When idle");
+            Caption("Closed island");
             var c = Card();
-            Row(c, "Show the clock", "Off: the island only appears for drops, copies and jobs", Toggle(i.enabled, v => i.enabled = v));
+            Row(c, "Show the clock", "Off: the island only appears for drops, copies, jobs and pop-ups", Toggle(i.enabled, v => i.enabled = v));
             Row(c, "Show the date next to the time", null, Toggle(i.showDate, v => i.showDate = v));
-            Row(c, "Keep the island open", "Same as Keep open in the island's right-click menu", Toggle(i.keepOpen, v => i.keepOpen = v));
-            Row(c, "Camera and microphone switches", "Next to the clock in the opened island: mute every microphone, block apps from the camera",
-                Toggle(i.privacy, v => i.privacy = v));
-            Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
-
-            Caption("Timer, alarm and calendar sounds");
-            c = Card();
-            var so = cfg.sounds;
-            Row(c, "Timer", null, SoundPicker(so.timer, "Alarm01.wav", true, v => so.timer = v));
-            Row(c, "Alarm", null, SoundPicker(so.alarm, "Alarm02.wav", true, v => so.alarm = v));
-            Row(c, "Calendar notification", "Plays once", SoundPicker(so.calendar, Clocks.DefaultCalendarSound(), false, v => so.calendar = v));
-            Row(c, "Volume", null, SliderBox(0, 100, so.volume, 5, v => v.ToString("0") + "%", v => so.volume = (int)v));
-            Row(c, "Keep ringing for", "Timers and alarms; the card stays until you stop it", SliderBox(5, 300, so.ringSeconds, 5, v => v.ToString("0") + " s", v => so.ringSeconds = (int)v));
             Row(c, "Time format", "HH:mm, HH:mm:ss, h:mm tt …", Field(i.timeFormat, 160, v => i.timeFormat = v));
             Row(c, "Date format", "dddd, d MMMM · ddd d MMM · dd.MM.yyyy …", Field(i.dateFormat, 160, v => i.dateFormat = v));
             Row(c, "Language for dates", "en-GB, pl-PL …", Field(i.culture, 160, v => i.culture = v));
-            Row(c, "Opacity under the mouse", "It fades so you can click what's underneath", SliderBox(0, 100, i.ghostOpacity * 100, 5, v => v.ToString("0") + "%", v => i.ghostOpacity = v / 100));
-
-            Caption("Notifications");
-            c = Card();
-            Row(c, "Charger plugged in or out", null, Toggle(i.notifyPower, v => i.notifyPower = v));
-            Row(c, "Battery low", "At 20 % and 10 %", Toggle(i.notifyBattery, v => i.notifyBattery = v));
-            Row(c, "Sound output changed", "Headphones, speakers, monitor…", Toggle(i.notifyAudio, v => i.notifyAudio = v));
-            Row(c, "Bluetooth device connected", "With its battery level when the device reports one", Toggle(i.notifyBluetooth, v => i.notifyBluetooth = v));
-            Row(c, "Caps Lock and Num Lock", null, Toggle(i.notifyLocks, v => i.notifyLocks = v));
-
-            Caption("Media");
-            c = Card();
             Row(c, "Show what's playing", "Album art, title and time left. Opens to controls, seek bar and the source app.", Toggle(i.media, v => i.media = v));
+            Row(c, "Opacity under the mouse", "It fades so you can click what's underneath", SliderBox(0, 100, i.ghostOpacity * 100, 5, v => v.ToString("0") + "%", v => i.ghostOpacity = v / 100));
 
             Caption("Opened island");
             c = Card();
             Row(c, "Open after resting the mouse", "On the island or at the very top edge", SliderBox(0, 1500, i.peekDwellMs, 50, v => v.ToString("0") + " ms", v => i.peekDwellMs = (int)v));
+            Row(c, "Keep the island open", "Same as Keep open in the island's right-click menu", Toggle(i.keepOpen, v => i.keepOpen = v));
+            Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
+            Row(c, "Camera and microphone switches", "Next to the clock: mute every microphone, block apps from the camera",
+                Toggle(i.privacy, v => i.privacy = v));
             var chips = new WrapPanel();
             foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
             {
@@ -833,6 +814,29 @@ namespace DropDeck
             loading = false;
         }
 
+        // ---- notifications & sounds ---------------------------------------------------------------
+
+        void PageNotifications()
+        {
+            var i = cfg.island;
+            Caption("Pop-ups in the island");
+            var c = Card();
+            Row(c, "Charger plugged in or out", null, Toggle(i.notifyPower, v => i.notifyPower = v));
+            Row(c, "Battery low", "At 20 % and 10 %", Toggle(i.notifyBattery, v => i.notifyBattery = v));
+            Row(c, "Sound output changed", "Headphones, speakers, monitor…", Toggle(i.notifyAudio, v => i.notifyAudio = v));
+            Row(c, "Bluetooth device connected", "With its battery level when the device reports one", Toggle(i.notifyBluetooth, v => i.notifyBluetooth = v));
+            Row(c, "Caps Lock and Num Lock", "Not over full-screen apps", Toggle(i.notifyLocks, v => i.notifyLocks = v));
+
+            Caption("Sounds");
+            c = Card();
+            var so = cfg.sounds;
+            Row(c, "Timer", null, SoundPicker(so.timer, "Alarm01.wav", true, v => so.timer = v));
+            Row(c, "Alarm", null, SoundPicker(so.alarm, "Alarm02.wav", true, v => so.alarm = v));
+            Row(c, "Calendar notification", "Plays once", SoundPicker(so.calendar, Clocks.DefaultCalendarSound(), false, v => so.calendar = v));
+            Row(c, "Volume", null, SliderBox(0, 100, so.volume, 5, v => v.ToString("0") + "%", v => so.volume = (int)v));
+            Row(c, "Keep ringing for", "Timers and alarms; the card stays until you stop it", SliderBox(5, 300, so.ringSeconds, 5, v => v.ToString("0") + " s", v => so.ringSeconds = (int)v));
+        }
+
         // ---- alarms ----------------------------------------------------------------------------
 
         List<Alarm> alarmList;
@@ -851,7 +855,7 @@ namespace DropDeck
         {
             if (!alSaveT.IsEnabled) alarmList = PreviewAlarms ?? AlarmStore.Load();   // the island may have changed them
             var l = alarmList;
-            Para("Alarms ring in the island with the sound from Island → Timer, alarm and calendar sounds. " +
+            Para("Alarms ring in the island with the sound chosen in Settings → Notifications. " +
                  "Five minutes before, the island counts down with Snooze and Dismiss. You can also add and change alarms in the island: click the time, then Alarm.");
             var c = Card();
             if (l.Count == 0) Para("No alarms yet.", c);
