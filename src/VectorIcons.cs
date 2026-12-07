@@ -291,13 +291,27 @@ namespace DropDeck
             {
                 if (en == null) en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
                 IMMDevice dev;
-                if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return null;   // render, multimedia
+                int hr = en.GetDefaultAudioEndpoint(0, 1, out dev);                                   // render, multimedia
+                if (hr != 0 || dev == null) hr = en.GetDefaultAudioEndpoint(0, 0, out dev);            // render, console
+                if (hr != 0 || dev == null) { Note("no default output device (0x" + hr.ToString("X8") + ")"); return null; }
                 var iid = typeof(IAudioEndpointVolume).GUID;
                 object o;
-                if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;           // CLSCTX_ALL
-                return o as IAudioEndpointVolume;
+                hr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);                                  // CLSCTX_ALL
+                if (hr != 0 || o == null) { Note("couldn't open the volume control (0x" + hr.ToString("X8") + ")"); return null; }
+                var ep = o as IAudioEndpointVolume;
+                if (ep == null) Note("the device has no volume control interface");
+                return ep;
             }
-            catch { en = null; return null; }   // a dead COM object: start fresh next time
+            catch (Exception ex) { Note(ex.GetType().Name + ": " + ex.Message); en = null; return null; }   // a dead COM object: start fresh next time
+        }
+
+        static string lastNote;
+        /// <summary>Why the volume can't be read, once per distinct reason, to errors.log.</summary>
+        static void Note(string why)
+        {
+            if (why == lastNote) return;
+            lastNote = why;
+            Program.Log(new Exception("Volume tile: " + why));
         }
 
         public static bool TryGet(out float level, out bool muted)
@@ -305,8 +319,13 @@ namespace DropDeck
             level = 0; muted = false;
             var ep = Endpoint();
             if (ep == null) return false;
-            try { return ep.GetMasterVolumeLevelScalar(out level) == 0 && ep.GetMute(out muted) == 0; }
-            catch { return false; }
+            try
+            {
+                int a = ep.GetMasterVolumeLevelScalar(out level), b = ep.GetMute(out muted);
+                if (a != 0 || b != 0) { Note("reading the level failed (0x" + a.ToString("X8") + ", 0x" + b.ToString("X8") + ")"); return false; }
+                return true;
+            }
+            catch (Exception ex) { Note(ex.GetType().Name + ": " + ex.Message); return false; }
         }
 
         /// <summary>Adds <paramref name="delta"/> (0..1 scale); turning it up also unmutes.</summary>

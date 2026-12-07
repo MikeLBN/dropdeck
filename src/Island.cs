@@ -1625,6 +1625,7 @@ namespace DropDeck
                         float lv; bool mu;
                         if (Volume.TryGet(out lv, out mu))
                             l.Add(Tuple.Create("VOL", mu ? "Muted" : (lv * 100).ToString("0") + "%", mu ? 0f : lv, mu ? Theme.Faint : Color.FromArgb(255, 214, 10)));
+                        else l.Add(Tuple.Create("VOL", "–", 0f, Theme.Faint));   // enabled: always there (the reason it can't read goes to errors.log)
                         break;
                     }
                     case "net":
