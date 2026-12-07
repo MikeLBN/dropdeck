@@ -407,6 +407,7 @@ namespace DropDeck
             Row(c, "Charger plugged in or out", null, Toggle(i.notifyPower, v => i.notifyPower = v));
             Row(c, "Battery low", "At 20 % and 10 %", Toggle(i.notifyBattery, v => i.notifyBattery = v));
             Row(c, "Sound output changed", "Headphones, speakers, monitor…", Toggle(i.notifyAudio, v => i.notifyAudio = v));
+            Row(c, "Bluetooth device connected", "With its battery level when the device reports one", Toggle(i.notifyBluetooth, v => i.notifyBluetooth = v));
             Row(c, "Caps Lock and Num Lock", null, Toggle(i.notifyLocks, v => i.notifyLocks = v));
 
             Caption("Media");

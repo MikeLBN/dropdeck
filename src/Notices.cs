@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Threading;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Timer = System.Windows.Forms.Timer;
 
 namespace DropDeck
 {
@@ -25,6 +28,59 @@ namespace DropDeck
         {
             cfg = c;
             if (c.notifyLocks) InstallHook(); else RemoveHook();
+            if (c.notifyBluetooth && btT == null) btT = new System.Threading.Timer(delegate { BtPoll(); }, null, 1500, 3000);
+            else if (!c.notifyBluetooth && btT != null) { btT.Dispose(); btT = null; btLast = null; }
+        }
+
+        // ---- Bluetooth devices (background thread: the device tree walk takes a few ms) ----------
+
+        System.Threading.Timer btT;
+        Dictionary<string, Bluetooth.Dev> btLast;
+        readonly Dictionary<string, DateTime> btAwait = new Dictionary<string, DateTime>();   // connected, battery not reported yet
+        int btBusy;
+
+        void BtPoll()
+        {
+            if (Interlocked.Exchange(ref btBusy, 1) == 1) return;
+            try
+            {
+                var now = Bluetooth.Snapshot();
+                if (btLast != null)
+                {
+                    foreach (var d in now.Values)
+                    {
+                        Bluetooth.Dev old;
+                        btLast.TryGetValue(d.Address, out old);
+                        bool was = old != null && old.Connected;
+                        if (d.Connected && !was)
+                        {
+                            BtShow(d, true);
+                            if (d.Battery < 0) btAwait[d.Address] = DateTime.Now.AddSeconds(25);   // headsets often report it a few seconds later
+                        }
+                        else if (!d.Connected && was) { btAwait.Remove(d.Address); BtShow(d, false); }
+                        else if (d.Connected && d.Battery >= 0 && btAwait.ContainsKey(d.Address)) { btAwait.Remove(d.Address); BtShow(d, true); }
+                    }
+                    foreach (var k in new List<string>(btAwait.Keys)) if (DateTime.Now > btAwait[k]) btAwait.Remove(k);
+                }
+                btLast = now;
+            }
+            catch { }
+            finally { btBusy = 0; }
+        }
+
+        void BtShow(Bluetooth.Dev d, bool connected)
+        {
+            if (!island.IsHandleCreated) return;
+            string name = string.IsNullOrEmpty(d.Name) ? "Bluetooth device" : d.Name;
+            int bat = d.Battery;
+            island.BeginInvoke((MethodInvoker)delegate
+            {
+                if (cfg == null || !cfg.notifyBluetooth) return;
+                var blue = Color.FromArgb(10, 132, 255);
+                if (!connected) { island.Osd("bluetooth-off", name, "Disconnected", null, Theme.Sub, Theme.Fg, 2.2); return; }
+                Color bc = bat < 0 ? Theme.Fg : bat <= 20 ? Theme.Bad : bat <= 40 ? Theme.Warn : Theme.Good;
+                island.Osd("bluetooth-connected", name, "Connected", bat >= 0 ? bat + "%" : null, blue, bc, 3);
+            });
         }
 
         public void Poll(int tick)
@@ -252,6 +308,7 @@ namespace DropDeck
         {
             RemoveHook();
             keyT.Dispose();
+            if (btT != null) btT.Dispose();
             try { if (en != null) Marshal.ReleaseComObject(en); } catch { }
         }
     }

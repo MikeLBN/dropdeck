@@ -1033,12 +1033,28 @@ namespace DropDeck
             }
             if (run.Count > 0)
             {
-                var j = run[0];
-                Ring(g, Tg.X + 20, cy, 8.5f, j.Progress, accent, ca);
-                string title = j.Title + (run.Count > 1 ? "  +" + (run.Count - 1) : "");
-                Theme.Text(g, title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - 58, Tg.Height));
+                // several at once: take turns, each slides/fades in from below and out upwards
+                const double per = 3.5, fade = 0.35;
+                int idx = 0;
+                float a = 1f, dy = 0f;
+                if (run.Count > 1)
+                {
+                    marqueeActive = true;   // keep frames coming for the crossfade
+                    double t = watch.Elapsed.TotalSeconds, ph = t % per;
+                    idx = (int)(t / per) % run.Count;
+                    a = (float)Math.Max(0, Math.Min(1, Math.Min(ph / fade, (per - ph) / fade)));
+                    a = a * a * (3 - 2 * a);
+                    dy = (ph < per / 2 ? 1 : -1) * (1 - a) * 7;
+                }
+                var j = run[idx];
+                float ja = ca * a;
+                string count = run.Count > 1 ? (idx + 1) + "/" + run.Count : "";
+                float cw = count.Length > 0 ? M(count, T.Small) + 10 : 0;
+                Ring(g, Tg.X + 20, cy + dy, 8.5f, j.Progress, accent, ja);
+                Theme.Text(g, j.Title, T.BodyBold, Theme.A(Theme.Fg, ja), new RectangleF(Tg.X + 38, Tg.Y + dy, Tg.Width - 38 - 58 - cw, Tg.Height));
                 string pct = j.Progress < 0 ? "…" : ((int)(j.Progress * 100)) + "%";
-                Theme.Text(g, pct, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.Right - 60, Tg.Y, 46, Tg.Height), StringAlignment.Far, false);
+                Theme.Text(g, pct, T.Body, Theme.A(Theme.Sub, ja), new RectangleF(Tg.Right - 60, Tg.Y + dy, 46, Tg.Height), StringAlignment.Far, false);
+                if (count.Length > 0) Theme.Text(g, count, T.Small, Theme.A(Theme.Faint, ja), new RectangleF(Tg.Right - 60 - cw, Tg.Y + dy, cw, Tg.Height), StringAlignment.Far, false);
                 return;
             }
             if (FlashActive())
@@ -2074,6 +2090,7 @@ namespace DropDeck
             if (kind == 2) Osd("headphones", "Headphones", "Realtek(R) Audio", null, Color.FromArgb(100, 210, 255), Theme.Fg, 3600);
             if (kind == 3) Osd("battery-warning", "Battery low", "Plug in the charger", "18%", Theme.Bad, Theme.Bad, 3600);
             if (kind == 4) Osd("battery-charging", "Charging", null, "64%", Theme.Good, Theme.Good, 3600);
+            if (kind == 5) Osd("bluetooth-connected", "WH-1000XM4", "Connected", "80%", Color.FromArgb(10, 132, 255), Theme.Good, 3600);
             osdT.Stop();
         }
 

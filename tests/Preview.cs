@@ -55,7 +55,7 @@ namespace DropDeck
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "9d-peek-calendar-alarms");
             island.PreviewPanel(0, false);
             int k = 0;
-            foreach (var n in new[] { "caps", "audio", "battery-low", "charging" })
+            foreach (var n in new[] { "caps", "audio", "battery-low", "charging", "bluetooth" })
             {
                 island.Mode = Mode.Idle;
                 island.PreviewOsd(++k);
