@@ -1544,8 +1544,8 @@ namespace DropDeck
                 Color tc = a.on ? Theme.Fg : Theme.Faint;
                 if (HL_(hh.Id) > 0.01f) Theme.Fill(g, hr, 8, Theme.A(Color.FromArgb((int)(30 * HL_(hh.Id)), 255, 255, 255), ca));
                 if (HL_(mm.Id) > 0.01f) Theme.Fill(g, mr, 8, Theme.A(Color.FromArgb((int)(30 * HL_(mm.Id)), 255, 255, 255), ca));
-                DrawTime(g, H.ToString("00"), T.Secs, Theme.A(tc, ca), hr.X + 3, hr.Y, hr.Height);
-                Theme.Text(g, ":", T.Secs, Theme.A(tc, ca), new RectangleF(hr.Right, hr.Y, mr.X - hr.Right + 4, hr.Height));
+                float hEnd = DrawTime(g, H.ToString("00"), T.Secs, Theme.A(tc, ca), hr.X + 3, hr.Y, hr.Height);
+                Theme.Text(g, ":", T.Secs, Theme.A(tc, ca), new RectangleF(hEnd, hr.Y, mr.X + 3 - hEnd, hr.Height), StringAlignment.Center, false);
                 DrawTime(g, Mi.ToString("00"), T.Secs, Theme.A(tc, ca), mr.X + 3, mr.Y, mr.Height);
                 Theme.Fill(g, dr, 12, Theme.A(a.daily ? Theme.Mix(accent, Color.Black, 0.35f) : Color.FromArgb((int)(22 + 26 * HL_(dd.Id)), 255, 255, 255), ca));
                 Theme.Text(g, a.daily ? "Daily" : "Once", T.BodyBold, Theme.A(a.daily ? Color.White : Theme.Sub, ca), dr, StringAlignment.Center, false);
