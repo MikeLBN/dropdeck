@@ -210,9 +210,9 @@ namespace DropDeck
         }
 
         /// <summary>A short system moment (charger, battery, sound output, lock keys) in the idle island.</summary>
-        public void Osd(string icon, string title, string sub, string value, Color color, Color valColor, double secs)
+        public void Osd(string icon, string title, string sub, string value, Color color, Color valColor, double secs, bool overFullscreen = true)
         {
-            if (fullscreen && cfg.hideInFullscreen) return;
+            if (fullscreen && cfg.hideInFullscreen && !overFullscreen) return;
             if (Mode != Mode.Idle) return;   // opened, dropping, ringing…: not now
             osdIcon = icon; osdTitle = title; osdSub = sub; osdValue = value; osdColor = color; osdValColor = valColor;
             osdUntil = DateTime.Now.AddSeconds(secs);
@@ -618,7 +618,7 @@ namespace DropDeck
             if (Mode == Mode.Peek && Pinned && fullscreen && cfg.hideInFullscreen) alphaT = 0f;   // pinned, but not over games/videos
             else if (Mode == Mode.Idle)
             {
-                if (fullscreen && cfg.hideInFullscreen) alphaT = 0f;
+                if (fullscreen && cfg.hideInFullscreen && !OsdActive()) alphaT = 0f;   // system pop-ups still show briefly
                 else if (!cfg.island.enabled && !busy) alphaT = 0f;
                 else alphaT = ghost ? (float)cfg.island.ghostOpacity : 1f;
             }
@@ -1512,12 +1512,14 @@ namespace DropDeck
                     var sf = sec != null && M(sec, T.BodyBold) > r.Width - 16 - right ? T.Small : T.BodyBold;
                     float la = sec != null && wide ? 1 - hs : 1;
                     if (la > 0.01f) Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca * la), new RectangleF(r.X + 8, r.Y + 3 - (1 - la) * 8, 40, 15));
+                    // tiles with a bar keep the text in the top line; tiles without one (uptime) centre it
+                    float vy = c.Item3 >= 0 ? r.Y + 2 : r.Y, vh = c.Item3 >= 0 ? 17 : r.Height;
                     if (sec == null || hs < 0.99f)
-                        Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (sec == null ? 1 : 1 - hs)), new RectangleF(r.X + 30, r.Y + 2 - (sec == null ? 0 : hs * 8), r.Width - 30 - right, 17), StringAlignment.Far, false);
+                        Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (sec == null ? 1 : 1 - hs)), new RectangleF(r.X + 30, vy - (sec == null ? 0 : hs * 8), r.Width - 30 - right, vh), StringAlignment.Far, false);
                     if (sec != null && hs > 0.01f)
                     {
                         float sx = wide ? r.X + 8 : r.X + 26;
-                        Theme.Text(g, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, r.Y + 2 + (1 - hs) * 8, r.Right - right - sx, 17), StringAlignment.Far, false);
+                        Theme.Text(g, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, vy + (1 - hs) * 8, r.Right - right - sx, vh), StringAlignment.Far, false);
                     }
                     if (key == "disk" && cv > 0.01f) Theme.GlyphAt(g, active ? "chevron-up" : "chevron-down", T.Tiny10, Theme.A(Theme.Sub, ca * cv), r.Right - 12, r.Y + 10.5f);
                 }
@@ -2555,7 +2557,7 @@ namespace DropDeck
             if (cfg.hideInFullscreen)
             {
                 bool fs = false;
-                try { fs = Native.ForegroundFullscreen(); } catch { }
+                try { fs = Native.ForegroundFullscreen(scr); } catch { }
                 if (fs != fullscreen) { fullscreen = fs; UpdateAlphaTarget(); Kick(); }
             }
             string c = ClockText();

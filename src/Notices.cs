@@ -293,7 +293,7 @@ namespace DropDeck
                 caps = s == caps ? !caps : s;
                 if (cfg != null && cfg.notifyLocks)
                     island.Osd(caps ? "arrow-big-up-dash" : "arrow-big-up", "Caps Lock", null, caps ? "On" : "Off",
-                               caps ? island.Accent : Theme.Sub, caps ? island.Accent : Theme.Faint, 1.4);
+                               caps ? island.Accent : Theme.Sub, caps ? island.Accent : Theme.Faint, 1.4, false);   // not over games
             }
             if (pendNum)
             {
@@ -301,7 +301,7 @@ namespace DropDeck
                 bool s = (GetKeyState(VK_NUMLOCK) & 1) != 0;
                 num = s == num ? !num : s;
                 if (cfg != null && cfg.notifyLocks)
-                    island.Osd("hash", "Num Lock", null, num ? "On" : "Off", num ? island.Accent : Theme.Sub, num ? island.Accent : Theme.Faint, 1.4);
+                    island.Osd("hash", "Num Lock", null, num ? "On" : "Off", num ? island.Accent : Theme.Sub, num ? island.Accent : Theme.Faint, 1.4, false);
             }
         }
 

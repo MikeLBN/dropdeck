@@ -112,15 +112,29 @@ namespace DropDeck
         }
 
         /// <summary>True when the foreground window covers its whole monitor (games, F11 video, presentations).</summary>
-        public static bool ForegroundFullscreen()
+        [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hwnd);
+
+        /// <summary>
+        /// A real full-screen app (game, F11 browser, full-screen video) in front, on the island's monitor.
+        /// Asks Windows first (the same test it uses to hold back its own notifications), so a maximised window
+        /// with an auto-hiding taskbar doesn't count.
+        /// </summary>
+        public static bool ForegroundFullscreen(Screen on)
         {
             IntPtr h = GetForegroundWindow();
             if (h == IntPtr.Zero) return false;
             string cls = ClassOf(h);
             if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd") return false;
+            Screen fs = Screen.FromHandle(h);
+            if (on != null && fs.DeviceName != on.DeviceName) return false;   // full screen on another monitor: not in our way
+            int st;
+            if (SHQueryUserNotificationState(out st) == 0)
+                return st == 2 || st == 3 || st == 4;   // QUNS_BUSY (full-screen app), QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+            if (IsZoomed(h)) return false;          // maximised, not full screen
             RECT r;
             if (!GetWindowRect(h, out r)) return false;
-            Rectangle b = Screen.FromHandle(h).Bounds;
+            Rectangle b = fs.Bounds;
             return r.Left <= b.Left && r.Top <= b.Top && r.Right >= b.Right && r.Bottom >= b.Bottom;
         }
     }
