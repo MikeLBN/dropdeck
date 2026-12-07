@@ -1137,6 +1137,30 @@ namespace DropDeck
         /// Text that scrolls when it doesn't fit (only while media plays): rests at the start, glides, loops with a gap,
         /// soft-faded edges. <paramref name="bg"/> is the colour underneath, for the fades.
         /// </summary>
+        readonly Dictionary<string, double> scrollSince = new Dictionary<string, double>();
+
+        /// <summary>Text that fits sits right-aligned; text that doesn't pauses a moment, then scrolls through (clipped to the rect).</summary>
+        void Scroll(Graphics g, string key, bool on, string s, TFont f, Color c, RectangleF r)
+        {
+            double now = watch.Elapsed.TotalSeconds;
+            if (!on) { scrollSince.Remove(key); }
+            else if (!scrollSince.ContainsKey(key)) scrollSince[key] = now;
+            float w = M(s, f);
+            if (w <= r.Width) { Theme.Text(g, s, f, c, r, StringAlignment.Far, false); return; }
+            const float gap = 28f, speed = 32f, pause = 0.9f;
+            float span = w + gap;
+            double since;
+            double t = scrollSince.TryGetValue(key, out since) ? now - since : 0;
+            double cycle = pause + span / speed, tt = t % cycle;
+            float off = tt < pause ? 0f : (float)((tt - pause) * speed);
+            if (on) marqueeActive = true;
+            var st = g.Save();
+            g.IntersectClip(r);
+            Theme.Text(g, s, f, c, new RectangleF(r.X - off, r.Y, w + 4, r.Height));
+            if (off > 0) Theme.Text(g, s, f, c, new RectangleF(r.X - off + span, r.Y, w + 4, r.Height));
+            g.Restore(st);
+        }
+
         void Marquee(Graphics g, string s, TFont f, Color c, RectangleF r, Color bg)
         {
             float w = M(s, f);
@@ -1539,7 +1563,7 @@ namespace DropDeck
                         Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36 + half, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
                     }
                     if (hs > 0.01f)
-                        Theme.Text(g, sec, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44 - actW, 26), StringAlignment.Far, false);
+                        Scroll(g, key, hs > 0.5f, sec, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44 - actW, 26));
                 }
                 else
                 {
@@ -1557,7 +1581,7 @@ namespace DropDeck
                     if (sec != null && hs > 0.01f)
                     {
                         float sx = wide ? r.X + 8 : r.X + 26;
-                        Theme.Text(g, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, vy + (1 - hs) * 8, r.Right - right - sx, vh), StringAlignment.Far, false);
+                        Scroll(g, key, hs > 0.5f, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, vy + (1 - hs) * 8, r.Right - right - sx, vh));
                     }
                     if (key == "disk" && cv > 0.01f) Theme.GlyphAt(g, active ? "chevron-up" : "chevron-down", T.Tiny10, Theme.A(Theme.Sub, ca * cv), r.Right - 12, r.Y + 10.5f);
                 }
