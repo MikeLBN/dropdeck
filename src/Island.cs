@@ -127,7 +127,11 @@ namespace DropDeck
             Size = new Size(1, 1);
             T = new Theme(app.Cfg.font);
             anim.Tick += delegate { Frame(); };
-            tick.Tick += delegate { OnTick(); };
+            tick.Tick += delegate
+            {
+                KeepOnTop();   // first, so nothing below can stop it
+                try { OnTick(); } catch (Exception ex) { Program.Log(ex); }
+            };
             marqueeT.Tick += delegate
             {
                 if (!marqueeActive || !shown) { marqueeT.Stop(); return; }
@@ -1088,6 +1092,7 @@ namespace DropDeck
                 Show();
                 shown = true;
                 Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                HookForeground();
             }
             surf.Present(Handle, winX + R.X, winY + R.Y, R, (byte)Math.Max(0, Math.Min(255, alpha * 255)));
             if (marqueeActive && !marqueeT.Enabled) marqueeT.Start();
@@ -2578,14 +2583,36 @@ namespace DropDeck
             else if (Mode == Mode.Peek || relayout) Kick();
             else if (Mode == Mode.Idle && media != null && media.Playing && ShowMediaCompact()) Kick();   // remaining time ticks
             else if (Mode == Mode.Idle && (clocks.TmRunning || clocks.Sw.IsRunning)) Kick();
-            if (shown && tickCount % 5 == 0)
-                Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
+
+        // ---- staying on top -------------------------------------------------------------------------
+        // Other "always on top" windows (the taskbar, Task Manager, video players…) go above us whenever they're
+        // activated. So: re-assert the moment any window comes to the front, and once a second as a fallback.
+
+        delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+        WinEventProc fgProc;
+        IntPtr fgHook;
+
+        void HookForeground()
+        {
+            if (fgHook != IntPtr.Zero) return;
+            fgProc = delegate { KeepOnTop(); };
+            fgHook = SetWinEventHook(3, 3, IntPtr.Zero, fgProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context (delivered on this thread)
+        }
+
+        void KeepOnTop()
+        {
+            if (!shown || !IsHandleCreated || fullscreen) return;
+            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
                 anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();

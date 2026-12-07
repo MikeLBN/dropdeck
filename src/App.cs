@@ -336,7 +336,7 @@ namespace DropDeck
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
-        static void Log(Exception ex)
+        internal static void Log(Exception ex)
         {
             try
             {
