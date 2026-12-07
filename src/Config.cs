@@ -38,7 +38,9 @@ namespace DropDeck
         public bool showDate = false;
         public bool media = true;
         public bool keepOpen;          // pinned: the opened island stays open
-        public bool tools = true;      // stopwatch & timer
+        public bool tools = true;      // stopwatch, timer, alarms (click the time in the opened island)
+        public string style = "pill";  // pill | notch (flush with the screen edge)
+        public bool notifyPower = true, notifyBattery = true, notifyAudio = true, notifyLocks = true;
         public List<string> info;
         public int peekDwellMs = 400;
         public double ghostOpacity = 0.2;
@@ -134,6 +136,7 @@ namespace DropDeck
             position = (position ?? "top").ToLowerInvariant();
             if (Array.IndexOf(new[] { "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right" }, position) < 0) position = "top";
             if (island.peekDwellMs < 0) island.peekDwellMs = 0;
+            island.style = string.Equals(island.style, "notch", StringComparison.OrdinalIgnoreCase) ? "notch" : "pill";
             island.ghostOpacity = Math.Max(0, Math.Min(1, island.ghostOpacity));
         }
 
@@ -229,7 +232,8 @@ namespace DropDeck
             var isl = new List<KeyValuePair<string, object>>();
             var i = c.island;
             Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);
-            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "tools", i.tools); Add(isl, "info", i.info);
+            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "tools", i.tools); Add(isl, "style", i.style);
+            Add(isl, "notifyPower", i.notifyPower); Add(isl, "notifyBattery", i.notifyBattery); Add(isl, "notifyAudio", i.notifyAudio); Add(isl, "notifyLocks", i.notifyLocks); Add(isl, "info", i.info);
             Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "monitor", i.monitor);
             Add(root, "island", isl);
             var cl = new List<KeyValuePair<string, object>>();

@@ -57,8 +57,19 @@ namespace DropDeck
 
         readonly Timer anim = new Timer { Interval = 1 };
         readonly Clocks clocks = new Clocks();
-        int toolOpen;              // 0 none, 1 stopwatch card, 2 timer card (opened from the buttons)
-        float swY = -1, tmY = -1;
+        int toolOpen, lastTab = 1;  // clock panel: 0 closed, 1 stopwatch, 2 timer, 3 alarms (opened by clicking the time)
+        float swY = -1, tmY = -1, tabsY = -1, alY = -1, calY = -1;
+        bool calOpen;               // opened by clicking the date
+        DateTime calMonth = ThisMonth();
+        List<Alarm> alarms = AlarmStore.Load();
+        readonly Timer alarmSaveT = new Timer { Interval = 700 };
+        readonly Notices notices;
+        string osdIcon, osdTitle, osdSub, osdValue; Color osdColor, osdValColor; DateTime osdUntil;
+        readonly Timer osdT = new Timer();
+
+        public Color Accent { get { return cfg.AccentColor; } }
+        bool Notch { get { return cfg.island.style == "notch"; } }
+        static DateTime ThisMonth() { var t = DateTime.Today; return new DateTime(t.Year, t.Month, 1); }
         readonly Timer marqueeT = new Timer { Interval = 33 };   // ~30 fps, only while a playing title overflows
         bool marqueeActive;
         double marqueeStart;
@@ -113,7 +124,25 @@ namespace DropDeck
             poll.Tick += delegate { OnPoll(); };
             dwellT.Tick += delegate { dwellT.Stop(); OnDwell(); };
             endDragT.Tick += delegate { endDragT.Stop(); if (Mode == Mode.Drag || Mode == Mode.DragOver) SetMode(Mode.Idle); };
+            alarmSaveT.Tick += delegate { alarmSaveT.Stop(); AlarmStore.Save(alarms); };
+            osdT.Tick += delegate { osdT.Stop(); osdTitle = null; if (Mode == Mode.Idle) Relayout(); };
+            notices = new Notices(this);
         }
+
+        void SaveAlarmsSoon() { alarmSaveT.Stop(); alarmSaveT.Start(); }
+
+        /// <summary>A short system moment (charger, battery, sound output, lock keys) in the idle island.</summary>
+        public void Osd(string icon, string title, string sub, string value, Color color, Color valColor, double secs)
+        {
+            if (fullscreen && cfg.hideInFullscreen) return;
+            if (Mode != Mode.Idle) return;   // opened, dropping, ringing…: not now
+            osdIcon = icon; osdTitle = title; osdSub = sub; osdValue = value; osdColor = color; osdValColor = valColor;
+            osdUntil = DateTime.Now.AddSeconds(secs);
+            osdT.Stop(); osdT.Interval = Math.Max(300, (int)(secs * 1000)); osdT.Start();
+            Relayout();
+        }
+
+        bool OsdActive() { return osdTitle != null && DateTime.Now < osdUntil; }
 
         public void Init()
         {
@@ -134,6 +163,7 @@ namespace DropDeck
                 T = new Theme(cfg.font);
                 if (old != null) old.Dispose();
             }
+            notices.Apply(cfg.island);
             EnsureScreen(HomeScreen(), true);
             if (Mode == Mode.Idle) Relayout(); else SetMode(Mode);
         }
@@ -194,12 +224,13 @@ namespace DropDeck
             GdiText.Scale = sc;
             Rectangle wa = s.WorkingArea;
             winX = cfg.HAlign < 0 ? wa.X : cfg.HAlign > 0 ? wa.Right - w : wa.X + (wa.Width - w) / 2;
-            winY = cfg.Bottom ? wa.Bottom - h : wa.Y;
+            winY = cfg.Bottom ? wa.Bottom - h : (Notch ? s.Bounds.Y : wa.Y);   // a notch hangs from the very top of the screen
         }
 
         RectangleF Shape(float w, float h)
         {
-            float y = cfg.Bottom ? HL - cfg.offset - h : cfg.offset;
+            float off = Notch ? 0 : cfg.offset;   // a notch sits flush with the edge
+            float y = cfg.Bottom ? HL - off - h : off;
             float x = cfg.HAlign < 0 ? cfg.offset : cfg.HAlign > 0 ? WL - cfg.offset - w : (WL - w) / 2f;   // corners keep the margin; it grows away from them
             return new RectangleF(x, y, w, h);
         }
@@ -242,8 +273,21 @@ namespace DropDeck
         {
             switch (id)
             {
-                case "swbtn": toolOpen = 1; break;
-                case "tmbtn": toolOpen = 2; break;
+                case "clock": toolOpen = toolOpen > 0 ? 0 : (clocks.TmActive && !clocks.SwActive ? 2 : lastTab); break;
+                case "tab1": case "tab2": case "tab3": toolOpen = lastTab = id[3] - '0'; break;
+                case "tools-close": toolOpen = 0; break;
+                case "date": calOpen = !calOpen; calMonth = ThisMonth(); break;
+                case "cal-prev": calMonth = calMonth.AddMonths(-1); break;
+                case "cal-next": calMonth = calMonth.AddMonths(1); break;
+                case "cal-today": calMonth = ThisMonth(); break;
+                case "al-add":
+                {
+                    var a = new Alarm();
+                    a.Set(DateTime.Now.AddHours(1).Hour, 0);
+                    alarms.Add(a);
+                    SaveAlarmsSoon();
+                    break;
+                }
                 case "sw-start": clocks.SwToggle(); break;
                 case "sw-lap": clocks.SwLapOrReset(); break;
                 case "sw-close": clocks.SwClear(); if (toolOpen == 1) toolOpen = 0; break;
@@ -254,12 +298,17 @@ namespace DropDeck
                 case "tm-plus": clocks.TmAdjust(1); break;
                 case "tm-close": clocks.TmReset(); if (toolOpen == 2) toolOpen = 0; break;
                 default:
+                    int k;
                     if (id.StartsWith("tm-p"))
                     {
-                        int k;
                         if (int.TryParse(id.Substring(4), out k) && k < TimerPresets.Length) clocks.TmDuration = TimeSpan.FromMinutes(TimerPresets[k]);
                         break;
                     }
+                    if (id.StartsWith("al-daily") && int.TryParse(id.Substring(8), out k) && k < alarms.Count) { alarms[k].daily = !alarms[k].daily; alarms[k].on = true; SaveAlarmsSoon(); break; }
+                    if (id.StartsWith("al-del") && int.TryParse(id.Substring(6), out k) && k < alarms.Count) { alarms.RemoveAt(k); SaveAlarmsSoon(); break; }
+                    if (id.StartsWith("al-on") && int.TryParse(id.Substring(5), out k) && k < alarms.Count) { alarms[k].on = !alarms[k].on; SaveAlarmsSoon(); break; }
+                    if (id.StartsWith("al-h") && int.TryParse(id.Substring(4), out k)) { AdjustAlarm(k, true, 1); break; }
+                    if (id.StartsWith("al-m") && int.TryParse(id.Substring(4), out k)) { AdjustAlarm(k, false, 1); break; }
                     return false;
             }
             Relayout();
@@ -274,6 +323,19 @@ namespace DropDeck
             if (h != null && h.Id.StartsWith("tm-") && !clocks.TmActive)
             {
                 clocks.TmAdjust(delta > 0 ? 1 : -1);   // scroll over the timer to set it
+                Kick();
+                return true;
+            }
+            if (h != null && h.Id.StartsWith("cal-"))
+            {
+                calMonth = calMonth.AddMonths(delta > 0 ? -1 : 1);   // scroll over the calendar to change the month
+                Relayout();
+                return true;
+            }
+            if (h != null && (h.Id.StartsWith("al-h") || h.Id.StartsWith("al-m")))
+            {
+                int k;
+                if (int.TryParse(h.Id.Substring(4), out k)) AdjustAlarm(k, h.Id[3] == 'h', delta > 0 ? 1 : -1);
                 Kick();
                 return true;
             }
@@ -332,6 +394,7 @@ namespace DropDeck
         public void Peek(bool fromTray)
         {
             if (Mode == Mode.Drag || Mode == Mode.DragOver) return;
+            if (Mode != Mode.Peek) { toolOpen = 0; calOpen = false; calMonth = ThisMonth(); }
             LoadPeekContent(fromTray);
             SetMode(Mode.Peek);
         }
@@ -451,7 +514,7 @@ namespace DropDeck
 
         void UpdateAlphaTarget()
         {
-            bool busy = app.Jobs.AnyRunning() || FlashActive();
+            bool busy = app.Jobs.AnyRunning() || FlashActive() || OsdActive();
             if (Mode == Mode.Peek && Pinned && fullscreen && cfg.hideInFullscreen) alphaT = 0f;   // pinned, but not over games/videos
             else if (Mode == Mode.Idle)
             {
@@ -547,6 +610,14 @@ namespace DropDeck
 
         void LayoutIdle()
         {
+            if (OsdActive())
+            {
+                th = osdSub != null ? 48 : 38; tr = th / 2;
+                float vw = osdValue != null ? M(osdValue, T.Title) + 18 : 0;
+                float txt = Math.Max(M(osdTitle, T.Title), osdSub != null ? M(osdSub, T.Small) : 0);
+                tw = Clamp(th + 4 + txt + vw + 26, 200, Math.Min(420, MaxW));
+                return;
+            }
             tr = 17; th = 34;
             var run = app.Jobs.Running();
             if (run.Count > 0) { tw = Math.Min(320, MaxW); return; }
@@ -602,23 +673,41 @@ namespace DropDeck
         void LayoutPeek()
         {
             tw = MaxW; tr = 30;
+            // the time opens stopwatch / timer / alarms, the date opens the calendar (added first: the pin wins where they meet)
+            hits.Add(new Hit { Id = "clock", R = new RectangleF(12, 10, ClockWidth() + 20, 50) });
+            hits.Add(new Hit { Id = "date", R = new RectangleF(14, 57, M(DateText(), T.Body) + 20, 22) });
             var chipRects = new List<RectangleF>();
             float chipsBottom = LayoutChips(Chips(), chipRects);
             float pinX = Math.Max(150, (chipRects.Count > 0 ? chipRects[0].X : tw - 18) - 40);
             hits.Add(new Hit { Id = "pin", R = new RectangleF(pinX, 16, 30, 30) });
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
             float y = Math.Max(88, chipsBottom + 8);
-            swY = tmY = -1;
+            calY = -1;
+            if (calOpen)
+            {
+                calY = y;
+                var first = calMonth;
+                int lead = ((int)first.DayOfWeek - (int)culture.DateTimeFormat.FirstDayOfWeek + 7) % 7;
+                int rows = (lead + DateTime.DaysInMonth(first.Year, first.Month) + 6) / 7;
+                float ch = 60 + rows * 30 + 6;
+                hits.Add(new Hit { Id = "cal-card", R = new RectangleF(16, y, tw - 32, ch) });
+                hits.Add(new Hit { Id = "cal-next", R = new RectangleF(tw - 16 - 42, y + 8, 30, 30) });
+                hits.Add(new Hit { Id = "cal-prev", R = new RectangleF(tw - 16 - 78, y + 8, 30, 30) });
+                if (first != ThisMonth()) hits.Add(new Hit { Id = "cal-today", R = new RectangleF(tw - 16 - 78 - 68, y + 9, 60, 28) });
+                y += ch + 8;
+            }
+            swY = tmY = tabsY = alY = -1;
             if (cfg.island.tools)
             {
-                bool swShow = toolOpen == 1 || clocks.SwActive, tmShow = toolOpen == 2 || clocks.TmActive;
-                if (!swShow || !tmShow)
+                if (toolOpen > 0)
                 {
-                    float bx = 16;
-                    if (!swShow) { hits.Add(new Hit { Id = "swbtn", R = new RectangleF(bx, y, 122, 30) }); bx += 130; }
-                    if (!tmShow) hits.Add(new Hit { Id = "tmbtn", R = new RectangleF(bx, y, 96, 30) });
-                    y += 40;
+                    tabsY = y;
+                    float tabW = (tw - 32 - 38) / 3f;
+                    for (int k = 0; k < 3; k++) hits.Add(new Hit { Id = "tab" + (k + 1), R = new RectangleF(16 + k * tabW, y, tabW, 30) });
+                    hits.Add(new Hit { Id = "tools-close", R = new RectangleF(tw - 16 - 28, y + 2, 26, 26) });
+                    y += 38;
                 }
+                bool swShow = toolOpen == 1 || clocks.SwActive, tmShow = toolOpen == 2 || clocks.TmActive;
                 if (swShow)
                 {
                     swY = y;
@@ -656,6 +745,25 @@ namespace DropDeck
                         hits.Add(new Hit { Id = "tm-reset", R = new RectangleF(card.Right - 114, y + 47, 38, 38) });
                         hits.Add(new Hit { Id = "tm-add", R = new RectangleF(card.Right - 160, y + 47, 38, 38) });
                     }
+                    y += h + 8;
+                }
+                if (toolOpen == 3)
+                {
+                    alY = y;
+                    int n = alarms.Count;
+                    float h = 34 + n * 40 + (n < 6 ? 38 : 0) + 6;
+                    hits.Add(new Hit { Id = "al-card", R = new RectangleF(16, y, tw - 32, h) });
+                    float dw2 = 2 * M("0", T.Secs) + 6, colW = M(":", T.Secs) + 2, hx = 28;
+                    for (int k = 0; k < n; k++)
+                    {
+                        float y0 = y + 30 + k * 40;
+                        hits.Add(new Hit { Id = "al-h" + k, R = new RectangleF(hx, y0, dw2, 36) });
+                        hits.Add(new Hit { Id = "al-m" + k, R = new RectangleF(hx + dw2 + colW, y0, dw2, 36) });
+                        hits.Add(new Hit { Id = "al-daily" + k, R = new RectangleF(hx + 2 * dw2 + colW + 14, y0 + 6, 62, 24) });
+                        hits.Add(new Hit { Id = "al-on" + k, R = new RectangleF(tw - 16 - 96, y0 + 6, 42, 24) });
+                        hits.Add(new Hit { Id = "al-del" + k, R = new RectangleF(tw - 16 - 42, y0 + 5, 26, 26) });
+                    }
+                    if (n < 6) hits.Add(new Hit { Id = "al-add", R = new RectangleF(hx, y + 32 + n * 40 + 2, 124, 28) });
                     y += h + 8;
                 }
             }
@@ -770,8 +878,9 @@ namespace DropDeck
                 return;
             }
             RectangleF S = Shape(sw.V, sh.V);
-            var R = Rectangle.FromLTRB((int)Math.Floor(S.Left * scale) - 2, (int)Math.Floor(S.Top * scale) - 2,
-                                       (int)Math.Ceiling(S.Right * scale) + 2, (int)Math.Ceiling(S.Bottom * scale) + 2);
+            RectangleF SR = Notch ? RectangleF.Inflate(S, 12, 0) : S;   // the notch's ears reach a little past its sides
+            var R = Rectangle.FromLTRB((int)Math.Floor(SR.Left * scale) - 2, (int)Math.Floor(SR.Top * scale) - 2,
+                                       (int)Math.Ceiling(SR.Right * scale) + 2, (int)Math.Ceiling(SR.Bottom * scale) + 2);
             R.Intersect(new Rectangle(0, 0, surf.W, surf.H));
             if (R.Width <= 0 || R.Height <= 0) return;
 
@@ -831,7 +940,7 @@ namespace DropDeck
             float ca = ContentAlpha();
             Color accent = cfg.AccentColor;
             bool dragging = Mode == Mode.Drag || Mode == Mode.DragOver;
-            using (var path = Theme.RR(S, sr.V))
+            using (var path = IslandPath(S, sr.V, true))
             {
                 using (var b = new SolidBrush(Theme.Bg)) g.FillPath(b, path);
                 g.SetClip(path, CombineMode.Replace);
@@ -854,11 +963,19 @@ namespace DropDeck
                 }
                 g.ResetClip();
                 var inset = RectangleF.Inflate(S, -0.5f, -0.5f);
-                using (var ip = Theme.RR(inset, sr.V - 0.5f))
+                using (var ip = IslandPath(inset, sr.V - 0.5f, false))
                 using (var p = new Pen(dragging ? Theme.A(accent, 0.9f) : Color.FromArgb(30, 255, 255, 255), dragging ? 1.6f : 1f))
                     g.DrawPath(p, ip);
             }
         }
+
+        GraphicsPath IslandPath(RectangleF S, float rad, bool closed)
+        {
+            if (!Notch) return Theme.RR(S, rad);
+            return Theme.Notch(S, Math.Min(rad * 0.72f + 2, S.Height), Math.Min(10f, S.Height / 3f), cfg.Bottom, closed);
+        }
+
+        static RectangleF AtTg(RectangleF Tg, RectangleF r) { return new RectangleF(Tg.X + r.X, Tg.Y + r.Y, r.Width, r.Height); }
 
         void Ring(Graphics g, float cx, float cy, float r, float p, Color c, float ca)
         {
@@ -897,6 +1014,23 @@ namespace DropDeck
         {
             var run = app.Jobs.Running();
             float cy = Tg.Y + Tg.Height / 2;
+            if (OsdActive())
+            {
+                float r0 = Tg.Height / 2;
+                Theme.Circle(g, Tg.X + r0, cy, r0 - 6, Theme.A(Theme.Mix(osdColor, Color.Black, 0.72f), ca));
+                Theme.GlyphAt(g, osdIcon, T.IconSmall, Theme.A(osdColor, ca), Tg.X + r0, cy);
+                float vw = osdValue != null ? M(osdValue, T.Title) + 18 : 0;
+                float tx = Tg.X + r0 * 2 + 4, tW = Tg.Width - (tx - Tg.X) - vw - 14;
+                if (osdSub != null)
+                {
+                    Theme.Text(g, osdTitle, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(tx, Tg.Y + 6, tW, 19));
+                    Theme.Text(g, osdSub, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(tx, Tg.Y + 25, tW, 17));
+                }
+                else Theme.Text(g, osdTitle, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(tx, Tg.Y, tW, Tg.Height));
+                if (osdValue != null)
+                    Theme.Text(g, osdValue, T.Title, Theme.A(osdValColor, ca), new RectangleF(Tg.Right - vw - 12, Tg.Y, vw, Tg.Height), StringAlignment.Far, false);
+                return;
+            }
             if (run.Count > 0)
             {
                 var j = run[0];
@@ -1096,8 +1230,22 @@ namespace DropDeck
 
         void DrawPeek(Graphics g, RectangleF Tg, float ca, Color accent)
         {
-            // clock + date
-            Theme.Text(g, ClockText(), T.Big, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 22, Tg.Y + 12, 200, 46));
+            // clock with seconds + date; both are buttons (clock panel, calendar)
+            foreach (var id in new[] { "clock", "date" })
+            {
+                var hb = hits.FirstOrDefault(x => x.Id == id);
+                if (hb == null) continue;
+                bool open = id == "clock" ? toolOpen > 0 : calOpen;
+                float a = (open ? 18 : 0) + 22 * HL_(id);
+                if (a > 0.5f) Theme.Fill(g, AtTg(Tg, hb.R), id == "clock" ? 16 : 11, Theme.A(Color.FromArgb((int)a, 255, 255, 255), ca));
+            }
+            string pre, secs, post;
+            ClockParts(out pre, out secs, out post);
+            float clx = Tg.X + 22, wPre = M(pre, T.Big);
+            Theme.Text(g, pre, T.Big, Theme.A(Theme.Fg, ca), new RectangleF(clx, Tg.Y + 12, wPre + 8, 46));
+            clx += wPre + 1;
+            if (secs.Length > 0) clx = DrawTime(g, secs, T.Secs, Theme.A(Theme.Sub, ca), clx, Tg.Y + 26, 30) + 3;
+            if (post.Length > 0) Theme.Text(g, post, T.Title, Theme.A(Theme.Sub, ca), new RectangleF(clx, Tg.Y + 34, M(post, T.Title) + 6, 20));
             Theme.Text(g, DateText(), T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 24, Tg.Y + 58, 200, 18));
 
             // info chips: click opens Task Manager
@@ -1129,6 +1277,7 @@ namespace DropDeck
                 }
             }
 
+            DrawCalendar(g, Tg, ca, accent);
             DrawTools(g, Tg, ca, accent);
             var pinHit = hits.FirstOrDefault(x => x.Id == "pin");
             if (pinHit != null)
@@ -1289,16 +1438,31 @@ namespace DropDeck
 
         void DrawTools(Graphics g, RectangleF Tg, float ca, Color accent)
         {
-            foreach (var id in new[] { "swbtn", "tmbtn" })
-            {
-                var b = hits.FirstOrDefault(x => x.Id == id);
-                if (b == null) continue;
-                var r = new RectangleF(Tg.X + b.R.X, Tg.Y + b.R.Y, b.R.Width, b.R.Height);
-                Theme.Fill(g, r, 15, Theme.A(Color.FromArgb((int)(16 + 22 * HL_(id)), 255, 255, 255), ca));
-                Theme.GlyphAt(g, id == "swbtn" ? "timer" : "hourglass", T.IconSmall, Theme.A(Theme.Sub, ca), r.X + 18, r.Y + r.Height / 2);
-                Theme.Text(g, id == "swbtn" ? "Stopwatch" : "Timer", T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 34, r.Y, r.Width - 38, r.Height));
-            }
             var cardBg = Theme.A(Color.FromArgb(16, 255, 255, 255), ca);
+            if (tabsY >= 0)
+            {
+                var bar = new RectangleF(Tg.X + 16, Tg.Y + tabsY, Tg.Width - 32 - 38, 30);
+                Theme.Fill(g, bar, 15, cardBg);
+                string[] lbl = { "Stopwatch", "Timer", "Alarm" }, ico = { "timer", "hourglass", "alarm-clock" };
+                for (int k = 1; k <= 3; k++)
+                {
+                    var th2 = hits.FirstOrDefault(x => x.Id == "tab" + k);
+                    if (th2 == null) continue;
+                    var r = RectangleF.Inflate(AtTg(Tg, th2.R), -2, -2);
+                    bool sel = toolOpen == k;
+                    float hi = HL_(th2.Id);
+                    if (sel) Theme.Fill(g, r, 13, Theme.A(Color.FromArgb(52, 255, 255, 255), ca));
+                    else if (hi > 0.01f) Theme.Fill(g, r, 13, Theme.A(Color.FromArgb((int)(24 * hi), 255, 255, 255), ca));
+                    float lw = M(lbl[k - 1], T.BodyBold), sx = r.X + (r.Width - (lw + 20)) / 2;
+                    Color c = sel ? Theme.Fg : Theme.Mix(Theme.Sub, Theme.Fg, hi);
+                    Theme.GlyphAt(g, ico[k - 1], T.IconSmall, Theme.A(c, ca), sx + 7, r.Y + r.Height / 2);
+                    Theme.Text(g, lbl[k - 1], T.BodyBold, Theme.A(c, ca), new RectangleF(sx + 20, r.Y, lw + 4, r.Height));
+                    bool live = k == 1 ? clocks.Sw.IsRunning : k == 2 ? clocks.TmRunning : alarms.Any(x => x.on);
+                    if (live && !sel) Theme.Circle(g, r.Right - 9, r.Y + 8, 3, Theme.A(accent, ca));
+                }
+                DrawDismissAt(g, Tg, "tools-close", ca);
+            }
+            DrawAlarms(g, Tg, ca, accent, cardBg);
             if (swY >= 0)
             {
                 var card = new RectangleF(Tg.X + 16, Tg.Y + swY, Tg.Width - 32, 96);
@@ -1358,6 +1522,165 @@ namespace DropDeck
             }
         }
 
+        void DrawAlarms(Graphics g, RectangleF Tg, float ca, Color accent, Color cardBg)
+        {
+            var hc = hits.FirstOrDefault(x => x.Id == "al-card");
+            if (alY < 0 || hc == null) return;
+            var card = AtTg(Tg, hc.R);
+            Theme.Fill(g, card, 20, cardBg);
+            Theme.GlyphAt(g, "alarm-clock", T.Tiny10, Theme.A(Theme.Faint, ca), card.X + 20, card.Y + 17);
+            Theme.Text(g, alarms.Count > 0 ? "ALARMS · SCROLL TO SET" : "ALARMS", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 30, card.Y + 10, 240, 14));
+            var now = DateTime.Now;
+            for (int k = 0; k < alarms.Count; k++)
+            {
+                var a = alarms[k];
+                int H, Mi; a.Get(out H, out Mi);
+                var hh = hits.FirstOrDefault(x => x.Id == "al-h" + k);
+                var mm = hits.FirstOrDefault(x => x.Id == "al-m" + k);
+                var dd = hits.FirstOrDefault(x => x.Id == "al-daily" + k);
+                var oo = hits.FirstOrDefault(x => x.Id == "al-on" + k);
+                if (hh == null || mm == null || dd == null || oo == null) break;
+                RectangleF hr = AtTg(Tg, hh.R), mr = AtTg(Tg, mm.R), dr = AtTg(Tg, dd.R), or = AtTg(Tg, oo.R);
+                Color tc = a.on ? Theme.Fg : Theme.Faint;
+                if (HL_(hh.Id) > 0.01f) Theme.Fill(g, hr, 8, Theme.A(Color.FromArgb((int)(30 * HL_(hh.Id)), 255, 255, 255), ca));
+                if (HL_(mm.Id) > 0.01f) Theme.Fill(g, mr, 8, Theme.A(Color.FromArgb((int)(30 * HL_(mm.Id)), 255, 255, 255), ca));
+                DrawTime(g, H.ToString("00"), T.Secs, Theme.A(tc, ca), hr.X + 3, hr.Y, hr.Height);
+                Theme.Text(g, ":", T.Secs, Theme.A(tc, ca), new RectangleF(hr.Right, hr.Y, mr.X - hr.Right + 4, hr.Height));
+                DrawTime(g, Mi.ToString("00"), T.Secs, Theme.A(tc, ca), mr.X + 3, mr.Y, mr.Height);
+                Theme.Fill(g, dr, 12, Theme.A(a.daily ? Theme.Mix(accent, Color.Black, 0.35f) : Color.FromArgb((int)(22 + 26 * HL_(dd.Id)), 255, 255, 255), ca));
+                Theme.Text(g, a.daily ? "Daily" : "Once", T.BodyBold, Theme.A(a.daily ? Color.White : Theme.Sub, ca), dr, StringAlignment.Center, false);
+                if (a.on)
+                {
+                    var u = a.Until(now);
+                    string s = "in " + (u.TotalHours >= 1 ? (int)u.TotalHours + " h " + u.Minutes + " min" : Math.Max(1, (int)Math.Ceiling(u.TotalMinutes)) + " min");
+                    Theme.Text(g, s, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(dr.Right + 10, dr.Y, Math.Max(10, or.X - dr.Right - 14), dr.Height));
+                }
+                Switch(g, or, a.on, HL_(oo.Id), ca, accent);
+                DrawDismissAt(g, Tg, "al-del" + k, ca);
+            }
+            var ad = hits.FirstOrDefault(x => x.Id == "al-add");
+            if (ad != null)
+            {
+                var r = AtTg(Tg, ad.R);
+                Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(24 + 26 * HL_("al-add")), 255, 255, 255), ca));
+                Theme.GlyphAt(g, "plus", T.IconSmall, Theme.A(Theme.Fg, ca), r.X + 18, r.Y + r.Height / 2);
+                Theme.Text(g, "Add alarm", T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 32, r.Y, r.Width - 36, r.Height));
+                if (alarms.Count == 0)
+                    Theme.Text(g, "Then click or scroll the hours and minutes", T.Small, Theme.A(Theme.Faint, ca), new RectangleF(r.Right + 12, r.Y, card.Right - r.Right - 24, r.Height));
+            }
+        }
+
+        void Switch(Graphics g, RectangleF r, bool on, float hi, float ca, Color accent)
+        {
+            var track = new RectangleF(r.X, r.Y + (r.Height - 22) / 2, 40, 22);
+            Theme.Fill(g, track, 11, Theme.A(on ? Theme.Mix(accent, Color.White, 0.12f * hi) : Color.FromArgb((int)(55 + 30 * hi), 255, 255, 255), ca));
+            Theme.Circle(g, on ? track.Right - 11 : track.X + 11, track.Y + 11, 9, Theme.A(Color.White, ca));
+        }
+
+        void SmallBtn(Graphics g, RectangleF Tg, string id, string icon, float ca)
+        {
+            var h = hits.FirstOrDefault(x => x.Id == id);
+            if (h == null) return;
+            var r = AtTg(Tg, h.R);
+            float hi = HL_(id), cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+            Theme.Circle(g, cx, cy, 14, Theme.A(Color.FromArgb((int)(18 + 34 * hi), 255, 255, 255), ca));
+            Theme.GlyphAt(g, icon, T.IconSmall, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), cx, cy);
+        }
+
+        static int IsoWeek(DateTime d)
+        {
+            var cal = CultureInfo.InvariantCulture.Calendar;
+            var dow = cal.GetDayOfWeek(d);
+            if (dow >= DayOfWeek.Monday && dow <= DayOfWeek.Wednesday) d = d.AddDays(3);
+            return cal.GetWeekOfYear(d, CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday);
+        }
+
+        void DrawCalendar(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            var hc = hits.FirstOrDefault(x => x.Id == "cal-card");
+            if (calY < 0 || hc == null) return;
+            var card = AtTg(Tg, hc.R);
+            Theme.Fill(g, card, 20, Theme.A(Color.FromArgb(16, 255, 255, 255), ca));
+            var first = calMonth;
+            string title = first.ToString("MMMM yyyy", culture);
+            if (title.Length > 0) title = char.ToUpper(title[0], culture) + title.Substring(1);
+            Theme.Text(g, title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(card.X + 16, card.Y + 12, card.Width - 180, 22));
+            SmallBtn(g, Tg, "cal-prev", "chevron-left", ca);
+            SmallBtn(g, Tg, "cal-next", "chevron-right", ca);
+            PillButton(g, Tg, "cal-today", "Today", false, ca, accent);
+            var fdow = culture.DateTimeFormat.FirstDayOfWeek;
+            bool weeks = fdow == DayOfWeek.Monday;   // ISO week numbers where weeks start on Monday
+            float wk = weeks ? 26 : 0;
+            float x0 = card.X + 8 + wk, cw = (card.Width - 16 - wk) / 7f;
+            var names = culture.DateTimeFormat.ShortestDayNames;
+            for (int c = 0; c < 7; c++)
+            {
+                var dow = (DayOfWeek)(((int)fdow + c) % 7);
+                bool we = dow == DayOfWeek.Saturday || dow == DayOfWeek.Sunday;
+                Theme.Text(g, names[(int)dow].ToUpper(culture), T.Tiny, Theme.A(we ? Theme.Faint : Theme.Sub, ca),
+                           new RectangleF(x0 + c * cw, card.Y + 42, cw, 14), StringAlignment.Center, false);
+            }
+            int lead = ((int)first.DayOfWeek - (int)fdow + 7) % 7;
+            int rows = (lead + DateTime.DaysInMonth(first.Year, first.Month) + 6) / 7;
+            var today = DateTime.Today;
+            for (int r = 0; r < rows; r++)
+            {
+                float ry = card.Y + 60 + r * 30;
+                var rowStart = first.AddDays(r * 7 - lead);
+                if (weeks) Theme.Text(g, IsoWeek(rowStart).ToString(), T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 8, ry, wk, 28), StringAlignment.Center, false);
+                for (int c = 0; c < 7; c++)
+                {
+                    var d = rowStart.AddDays(c);
+                    float cx = x0 + c * cw + cw / 2, cy = ry + 14;
+                    bool inMonth = d.Month == first.Month, isToday = d == today;
+                    bool we = d.DayOfWeek == DayOfWeek.Saturday || d.DayOfWeek == DayOfWeek.Sunday;
+                    if (isToday) Theme.Circle(g, cx, cy, 13, Theme.A(accent, ca));
+                    Color col = isToday ? Color.White : !inMonth ? Color.FromArgb(70, 255, 255, 255) : we ? Theme.Sub : Theme.Fg;
+                    Theme.Text(g, d.Day.ToString(), isToday ? T.BodyBold : T.Body, Theme.A(col, ca), new RectangleF(cx - cw / 2, ry, cw, 28), StringAlignment.Center, false);
+                }
+            }
+        }
+
+        /// <summary>The time format split around where the seconds go: "14:05" + ":37" + " PM".</summary>
+        void ClockParts(out string pre, out string secs, out string post)
+        {
+            var now = DateTime.Now;
+            string f = string.IsNullOrEmpty(cfg.island.timeFormat) ? "HH:mm" : cfg.island.timeFormat;
+            pre = now.ToString(f, culture); secs = ""; post = "";
+            if (f.Contains("s")) return;   // the format already has seconds
+            int i = f.LastIndexOf("mm", StringComparison.Ordinal);
+            if (i < 0) return;
+            string f1 = f.Substring(0, i + 2), f2 = f.Substring(i + 2);
+            try
+            {
+                pre = now.ToString(f1.Length == 1 ? "%" + f1 : f1, culture);
+                secs = ":" + now.ToString("ss", culture);
+                post = f2.Length == 0 ? "" : now.ToString(f2.Length == 1 ? "%" + f2 : f2, culture);
+            }
+            catch { pre = now.ToString(f, culture); secs = post = ""; }
+        }
+
+        float ClockWidth()
+        {
+            string pre, secs, post;
+            ClockParts(out pre, out secs, out post);
+            float w = M(pre, T.Big) + 1;
+            if (secs.Length > 0) w += M(":", T.Secs) + 2 * M("0", T.Secs) + 3;
+            if (post.Length > 0) w += M(post, T.Title);
+            return w;
+        }
+
+        void AdjustAlarm(int k, bool hour, int step)
+        {
+            if (k < 0 || k >= alarms.Count) return;
+            int H, Mi; alarms[k].Get(out H, out Mi);
+            if (hour) H += step;
+            else Mi = step > 0 ? (Mi / 5 + 1) * 5 : (Mi % 5 != 0 ? Mi - Mi % 5 : Mi - 5);   // 5-minute steps
+            alarms[k].Set(H, Mi);
+            alarms[k].on = true;
+            SaveAlarmsSoon();
+        }
+
         void DrawDismissAt(Graphics g, RectangleF Tg, string id, float ca)
         {
             var h = hits.FirstOrDefault(x => x.Id == id);
@@ -1374,18 +1697,21 @@ namespace DropDeck
             Theme.GlyphAt(g, "bell-ring", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy);
             var first = hits.FirstOrDefault(x => x.Id == "ring-plus");
             float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 8;
-            Theme.Text(g, "Timer finished", T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
-            Theme.Text(g, Clocks.Fmt(clocks.TmTotal, false) + " timer · " + Clocks.Fmt(DateTime.Now - clocks.RingSince, false) + " ago", T.Small, Theme.A(Theme.Sub, ca),
+            Theme.Text(g, clocks.RingTitle, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
+            Theme.Text(g, clocks.RingSub + " · " + Clocks.Fmt(DateTime.Now - clocks.RingSince, false) + " ago", T.Small, Theme.A(Theme.Sub, ca),
                        new RectangleF(Tg.X + 56, Tg.Y + 30, textW, 17));
-            PillButton(g, Tg, "ring-plus", "+1 min", false, ca, accent);
+            PillButton(g, Tg, "ring-plus", clocks.RingAlarm ? "Snooze" : "+1 min", false, ca, accent);
             PillButton(g, Tg, "ring-stop", "Stop", true, ca, accent);
         }
 
         /// <summary>Called every second: a finished timer rings, the island shows it whatever it's doing.</summary>
         void CheckTimer()
         {
-            if (!clocks.CheckFinished()) return;
-            toolOpen = 0;
+            bool changed;
+            bool rang = clocks.CheckFinished();
+            if (clocks.CheckAlarms(alarms, out changed)) rang = true;
+            if (changed) SaveAlarmsSoon();
+            if (!rang) return;
             if (Mode == Mode.Drag || Mode == Mode.DragOver) return;   // shown when the drag ends
             SetMode(Mode.Ring);
         }
@@ -1514,8 +1840,12 @@ namespace DropDeck
                 {
                     var hr = HitAt(ToLogical(sp));
                     if (hr == null) return;
-                    clocks.StopRinging();
-                    if (hr.Id == "ring-plus") clocks.TmAddMinute();
+                    if (hr.Id == "ring-plus" && clocks.RingAlarm) clocks.Snooze(5);
+                    else
+                    {
+                        clocks.StopRinging();
+                        if (hr.Id == "ring-plus") clocks.TmAddMinute();
+                    }
                     SetMode(Mode.Idle);
                     return;
                 }
@@ -1729,6 +2059,24 @@ namespace DropDeck
             if (!sw && !tm) toolOpen = 2;
         }
 
+        public void PreviewPanel(int tab, bool calendar)
+        {
+            toolOpen = tab; calOpen = calendar; calMonth = ThisMonth();
+            alarms = new List<Alarm>();
+            var a = new Alarm { daily = true }; a.Set(7, 30); alarms.Add(a);
+            var b = new Alarm { on = false }; b.Set(13, 15); alarms.Add(b);
+        }
+
+        public void PreviewOsd(int kind)
+        {
+            osdTitle = null;
+            if (kind == 1) Osd("arrow-big-up-dash", "Caps Lock", null, "On", Accent, Accent, 3600);
+            if (kind == 2) Osd("headphones", "Headphones", "Realtek(R) Audio", null, Color.FromArgb(100, 210, 255), Theme.Fg, 3600);
+            if (kind == 3) Osd("battery-warning", "Battery low", "Plug in the charger", "18%", Theme.Bad, Theme.Bad, 3600);
+            if (kind == 4) Osd("battery-charging", "Charging", null, "64%", Theme.Good, Theme.Good, 3600);
+            osdT.Stop();
+        }
+
         public void PreviewDone(string title, List<string> files) { doneTitle = title; doneFiles = files; }
 
         public Bitmap Snapshot(Mode m, Content c, MediaInfo mi, float renderScale)
@@ -1774,7 +2122,8 @@ namespace DropDeck
         {
             tickCount++;
             CheckTimer();
-            if (clocks.Ringing && (DateTime.Now - clocks.RingSince).TotalSeconds > 60) clocks.StopRinging();   // sound stops after a minute; the card stays
+            if (clocks.Ringing && (DateTime.Now - clocks.RingSince).TotalSeconds > 60) clocks.Silence();   // sound stops after a minute; the card stays
+            notices.Poll(tickCount);
             if (Mode == Mode.Ring) Kick();
             stats.Sample(tickCount % 15 == 0, WantsNet());
             if (cfg.hideInFullscreen)
@@ -1801,7 +2150,9 @@ namespace DropDeck
         {
             if (disposing)
             {
-                anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
+                anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
+                if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
+                alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
                 if (surf != null) surf.Dispose();
                 T.Dispose();
             }

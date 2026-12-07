@@ -51,6 +51,22 @@ namespace DropDeck
             island.PreviewClocks(false, false);
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "9c-peek-timer-setup");
             island.PreviewClocks(false, false);
+            island.PreviewPanel(3, true);
+            Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "9d-peek-calendar-alarms");
+            island.PreviewPanel(0, false);
+            int k = 0;
+            foreach (var n in new[] { "caps", "audio", "battery-low", "charging" })
+            {
+                island.Mode = Mode.Idle;
+                island.PreviewOsd(++k);
+                Save(island.Snapshot(Mode.Idle, null, null, 2f), outDir, "10" + (char)('a' + k - 1) + "-osd-" + n);
+            }
+            island.Mode = Mode.Idle;
+            island.PreviewOsd(0);
+            cfg.island.style = "notch";
+            Save(island.Snapshot(Mode.Idle, null, media, 2f), outDir, "11a-notch-idle");
+            Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "11b-notch-peek");
+            cfg.island.style = "pill";
             Save(island.Snapshot(Mode.Drag, null, null, 2f), outDir, "4-drag");
             Save(island.Snapshot(Mode.DragOver, Content.FromPaths(files), null, 2f), outDir, "5-dragover");
             Save(island.Snapshot(Mode.Clip, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f), outDir, "6-clip");

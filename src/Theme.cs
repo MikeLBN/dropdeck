@@ -38,7 +38,7 @@ namespace DropDeck
     /// <summary>Fonts in logical pixels; the renderer applies the DPI scale as a transform.</summary>
     sealed class Theme : IDisposable
     {
-        public TFont Clock, Big, Title, Body, BodyBold, Small, Tiny, Medium;
+        public TFont Clock, Big, Title, Body, BodyBold, Small, Tiny, Medium, Secs;
         public Font Icon, IconSmall, IconBig, Tiny10;
 
         public static readonly Color Bg = Color.FromArgb(255, 8, 8, 10);
@@ -54,6 +54,7 @@ namespace DropDeck
             string f = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family;
             Clock = new TFont(f, 15f, 600);
             Big = new TFont(f, 40f, 600);
+            Secs = new TFont(f, 24f, 600);
             Title = new TFont(f, 14f, 600);
             Body = new TFont(f, 13f, 400);
             BodyBold = new TFont(f, 12.5f, 600);
@@ -82,6 +83,29 @@ namespace DropDeck
         }
 
         // ---- drawing helpers -------------------------------------------------
+
+        /// <summary>
+        /// Notch: flush with the screen edge (top, or bottom when <paramref name="bottom"/>), rounded on the open side,
+        /// with small inward-curved "ears" where it meets the edge. Open = sides and the free edge only (for the outline).
+        /// </summary>
+        public static GraphicsPath Notch(RectangleF r, float rad, float ear, bool bottom, bool closed)
+        {
+            rad = Math.Max(0.5f, Math.Min(rad, Math.Min(r.Width / 2f, r.Height - ear)));
+            ear = Math.Max(0.5f, Math.Min(ear, r.Height - rad));
+            float x = r.X, t = r.Y, R = r.Right, B = r.Bottom, d = rad * 2, e2 = ear * 2;
+            var p = new GraphicsPath();
+            p.AddArc(x - e2, t, e2, e2, 270, 90);           // left ear
+            p.AddLine(x, t + ear, x, B - rad);
+            p.AddArc(x, B - d, d, d, 180, -90);
+            p.AddLine(x + rad, B, R - rad, B);
+            p.AddArc(R - d, B - d, d, d, 90, -90);
+            p.AddLine(R, B - rad, R, t + ear);
+            p.AddArc(R, t, e2, e2, 180, 90);                // right ear
+            if (closed) p.CloseFigure();
+            if (bottom)
+                using (var m = new Matrix(1, 0, 0, -1, 0, t + B)) p.Transform(m);
+            return p;
+        }
 
         public static GraphicsPath RR(RectangleF r, float rad)
         {

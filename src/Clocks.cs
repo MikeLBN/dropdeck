@@ -1,11 +1,77 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Web.Script.Serialization;
 
 namespace DropDeck
 {
-    /// <summary>Stopwatch and countdown timer state (runtime only), plus the alarm sound.</summary>
+    /// <summary>An alarm clock entry ("HH:mm"); one-off alarms switch themselves off after ringing.</summary>
+    public sealed class Alarm
+    {
+        public string time = "07:00";
+        public bool on = true;
+        public bool daily;
+
+        public void Get(out int h, out int m)
+        {
+            h = 7; m = 0;
+            var p = (time ?? "").Split(':');
+            if (p.Length == 2) { int.TryParse(p[0], out h); int.TryParse(p[1], out m); }
+            h = ((h % 24) + 24) % 24; m = ((m % 60) + 60) % 60;
+        }
+
+        public void Set(int h, int m)
+        {
+            h = ((h % 24) + 24) % 24; m = ((m % 60) + 60) % 60;
+            time = h.ToString("00") + ":" + m.ToString("00");
+        }
+
+        /// <summary>Time until it next rings.</summary>
+        public TimeSpan Until(DateTime now)
+        {
+            int h, m; Get(out h, out m);
+            var at = now.Date.AddHours(h).AddMinutes(m);
+            if (at <= now) at = at.AddDays(1);
+            return at - now;
+        }
+    }
+
+    /// <summary>Alarms live in their own file, so the settings window (another process) never overwrites them.</summary>
+    static class AlarmStore
+    {
+        public static string FilePath
+        {
+            get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DropDeck"), "alarms.json"); }
+        }
+
+        public static List<Alarm> Load()
+        {
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    var l = new JavaScriptSerializer().Deserialize<List<Alarm>>(File.ReadAllText(FilePath));
+                    if (l != null) { foreach (var a in l) { int h, m; a.Get(out h, out m); a.Set(h, m); } return l; }
+                }
+            }
+            catch { }
+            return new List<Alarm>();
+        }
+
+        public static void Save(List<Alarm> l)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+                File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(l));
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>Stopwatch and countdown timer state (runtime only), alarm checks, plus the ringing sound.</summary>
     sealed class Clocks : IDisposable
     {
         // ---- stopwatch ----
@@ -28,6 +94,10 @@ namespace DropDeck
         public TimeSpan TmLeftPaused;
         public bool TmRunning, TmPaused, Ringing;
         public DateTime RingSince;
+        public string RingTitle = "Timer finished", RingSub = "";
+        public bool RingAlarm;
+        public DateTime SnoozeUntil = DateTime.MaxValue;
+        string snoozeLabel = "", lastAlarmKey;
 
         public bool TmActive { get { return TmRunning || TmPaused; } }
 
@@ -77,13 +147,52 @@ namespace DropDeck
         {
             if (!TmRunning || DateTime.Now < TmEnds) return false;
             TmRunning = false;
-            Ringing = true;
-            RingSince = DateTime.Now;
-            StartSound();
+            Ring("Timer finished", Fmt(TmTotal, false) + " timer", false);
             return true;
         }
 
+        /// <summary>True when an alarm (or a snoozed one) starts ringing. <paramref name="changed"/>: a one-off alarm switched itself off.</summary>
+        public bool CheckAlarms(List<Alarm> alarms, out bool changed)
+        {
+            changed = false;
+            var now = DateTime.Now;
+            if (now >= SnoozeUntil)
+            {
+                SnoozeUntil = DateTime.MaxValue;
+                Ring("Alarm", snoozeLabel + " · snoozed", true);
+                return true;
+            }
+            string key = now.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
+            if (key == lastAlarmKey) return false;
+            string hm = now.ToString("HH:mm", CultureInfo.InvariantCulture);
+            foreach (var a in alarms)
+            {
+                if (!a.on || a.time != hm) continue;
+                lastAlarmKey = key;
+                if (!a.daily) { a.on = false; changed = true; }
+                Ring("Alarm", a.time + (a.daily ? " · every day" : ""), true);
+                return true;
+            }
+            return false;
+        }
+
+        public void Snooze(int minutes)
+        {
+            snoozeLabel = RingSub.Split(' ')[0];
+            SnoozeUntil = DateTime.Now.AddMinutes(minutes);
+            StopRinging();
+        }
+
+        void Ring(string title, string sub, bool alarm)
+        {
+            RingTitle = title; RingSub = sub; RingAlarm = alarm;
+            RingSince = DateTime.Now;
+            if (!Ringing || player == null) StartSound();
+            Ringing = true;
+        }
+
         public void StopRinging() { Ringing = false; StopSound(); }
+        public void Silence() { StopSound(); }   // keeps showing, stops the noise
 
         // ---- sound ----
         System.Media.SoundPlayer player;
