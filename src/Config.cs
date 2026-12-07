@@ -87,6 +87,8 @@ namespace DropDeck
         public bool hideInFullscreen = true;
         public int columns = 3;
         public int maxWidth = 460;
+        public bool glass;               // frosted glass (Windows blur behind the island)
+        public double glassTint = 0.6;   // how dark the glass is, 0.2–0.95
         public string robocopyFlags = "/R:1 /W:2 /NJH /NDL /NC /NS";
         public Dictionary<string, string> tools;
         public IslandCfg island;
@@ -130,6 +132,7 @@ namespace DropDeck
             if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "volume", "net" };
             if (clipboard == null) clipboard = new ClipCfg();
             if (sounds == null) sounds = new SoundsCfg();
+            glassTint = Math.Max(0.2, Math.Min(0.95, glassTint));
             sounds.volume = Math.Max(0, Math.Min(100, sounds.volume));
             sounds.ringSeconds = Math.Max(3, Math.Min(600, sounds.ringSeconds));
             if (clipboard.types == null) clipboard.types = new List<string> { "files", "image", "text" };
@@ -257,6 +260,7 @@ namespace DropDeck
             Add(so, "timer", c.sounds.timer ?? ""); Add(so, "alarm", c.sounds.alarm ?? ""); Add(so, "calendar", c.sounds.calendar ?? "");
             Add(so, "volume", c.sounds.volume); Add(so, "ringSeconds", c.sounds.ringSeconds);
             Add(root, "sounds", so);
+            Add(root, "glass", c.glass); Add(root, "glassTint", c.glassTint);
             var acts = new List<object>();
             foreach (var a in c.actions)
             {

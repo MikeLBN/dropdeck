@@ -797,21 +797,38 @@ namespace DropDeck
         /// <summary>Chip rectangles (relative to the island) in two columns; network spans both. Returns the bottom edge.</summary>
         float LayoutChips(List<Tuple<string, string, float, Color>> chips, List<RectangleF> rects)
         {
+            // two rows beside the clock; anything more flows full width under it (four across), so there's no empty
+            // space under the clock. Only network is wide.
             float cw = 92, chh = 30, gap = 6;
             float x0 = tw - 18 - (2 * cw + gap);
-            int col = 0, row = 0, n = Math.Min(6, chips.Count);
+            const int fcols = 4;
+            float fcw = (tw - 32 - (fcols - 1) * gap) / fcols, ftop = 16 + 2 * (chh + gap);
+            int col = 0, row = 0, n = Math.Min(8, chips.Count);
+            bool full = false;
             for (int i = 0; i < n; i++)
             {
-                // only network is wide; everything else is a half-width tile like CPU (an odd one out leaves its row half empty)
                 bool wide = chips[i].Item3 <= -2;
-                if (wide && col == 1) { row++; col = 0; }
-                float x = x0 + col * (cw + gap), y = 16 + row * (chh + gap);
-                rects.Add(new RectangleF(x, y, wide ? 2 * cw + gap : cw, chh));
+                if (!full)
+                {
+                    if (wide && col == 1) { row++; col = 0; }
+                    if (row >= 2) { full = true; row = 0; col = 0; }
+                }
+                if (full)
+                {
+                    int span = wide ? 2 : 1;
+                    if (col + span > fcols) { row++; col = 0; }
+                    rects.Add(new RectangleF(16 + col * (fcw + gap), ftop + row * (chh + gap), span * fcw + (span - 1) * gap, chh));
+                    col += span;
+                    if (col >= fcols) { col = 0; row++; }
+                    continue;
+                }
+                rects.Add(new RectangleF(x0 + col * (cw + gap), 16 + row * (chh + gap), wide ? 2 * cw + gap : cw, chh));
                 if (wide) { row++; col = 0; }
                 else if (++col == 2) { col = 0; row++; }
+                if (row >= 2 && i < n - 1) { full = true; row = 0; col = 0; }
             }
             int rows = row + (col > 0 ? 1 : 0);
-            return 16 + rows * (chh + gap);
+            return (full ? ftop : 16) + rows * (chh + gap);
         }
 
         void LayoutPeek()
@@ -1148,7 +1165,45 @@ namespace DropDeck
                 HookForeground();
             }
             surf.Present(Handle, winX + R.X, winY + R.Y, R, (byte)Math.Max(0, Math.Min(255, alpha * 255)));
+            UpdateGlass(S, R);
             if (marqueeActive && !marqueeT.Enabled) marqueeT.Start();
+        }
+
+        bool blurOn;
+        string glassKey;
+
+        /// <summary>
+        /// Windows' blur sits behind the whole window and can't fade, so: clip the window to the island's shape,
+        /// and only blur while the island is fully shown (not while fading or see-through under the mouse).
+        /// </summary>
+        void UpdateGlass(RectangleF S, Rectangle R)
+        {
+            bool want = cfg.glass && alpha >= 0.97f && !ghost;
+            if (!want)
+            {
+                if (blurOn) { Glass.SetBlur(Handle, false); Glass.SetWindowRgn(Handle, IntPtr.Zero, false); blurOn = false; glassKey = null; }
+                return;
+            }
+            string key = R.ToString() + S.ToString() + sr.V.ToString("0.0") + Notch;
+            if (key != glassKey)
+            {
+                glassKey = key;
+                try
+                {
+                    using (var p = IslandPath(S, sr.V, true))
+                    using (var m = new Matrix())
+                    {
+                        m.Scale(scale, scale, MatrixOrder.Append);
+                        m.Translate(-R.X, -R.Y, MatrixOrder.Append);
+                        p.Transform(m);
+                        using (var rg = new Region(p))
+                        using (var gg = Graphics.FromHwnd(IntPtr.Zero))
+                            Glass.SetWindowRgn(Handle, rg.GetHrgn(gg), false);   // Windows owns the region now
+                    }
+                }
+                catch { }
+            }
+            if (!blurOn) blurOn = Glass.SetBlur(Handle, true);
         }
 
         /// <summary>
@@ -1216,7 +1271,7 @@ namespace DropDeck
             bool dragging = Mode == Mode.Drag || Mode == Mode.DragOver;
             using (var path = IslandPath(S, sr.V, true))
             {
-                using (var b = new SolidBrush(Theme.Bg)) g.FillPath(b, path);
+                using (var b = new SolidBrush(cfg.glass ? Color.FromArgb((int)(255 * cfg.glassTint), Theme.Bg) : Theme.Bg)) g.FillPath(b, path);
                 g.SetClip(path, CombineMode.Replace);
                 RectangleF Tg = Shape(tw, th);
                 switch (Mode)

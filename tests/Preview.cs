@@ -75,6 +75,13 @@ namespace DropDeck
             }
             island.Mode = Mode.Idle;
             island.PreviewOsd(0);
+            var oldInfo = cfg.island.info;
+            cfg.island.info = new System.Collections.Generic.List<string> { "cpu", "ram", "disk", "battery", "volume", "uptime", "net" };
+            Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3d-peek-all-tiles");
+            cfg.island.info = oldInfo;
+            cfg.glass = true;
+            Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "11c-glass-peek");
+            cfg.glass = false;
             cfg.island.style = "notch";
             Save(island.Snapshot(Mode.Idle, null, media, 2f), outDir, "11a-notch-idle");
             Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "11b-notch-peek");
