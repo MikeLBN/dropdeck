@@ -130,11 +130,13 @@ namespace DropDeck
         // ---- default sound output --------------------------------------------------------------
 
         string lastDev;
+        public string OutputName = "";   // the volume tile shows it on hover
 
         void PollAudio()
         {
             string id, name, adapter; int form;
             if (!DefaultOutput(out id, out name, out adapter, out form)) return;
+            if (name != null) OutputName = string.IsNullOrEmpty(adapter) ? name : name + " · " + adapter;
             if (lastDev == null) { lastDev = id; return; }
             if (id == lastDev) return;
             lastDev = id;

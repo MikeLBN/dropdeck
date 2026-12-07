@@ -65,6 +65,8 @@ namespace DropDeck
         int lastDiskCount;
         readonly List<string> chipKeys = new List<string>();
         string previewHoverKey;
+        double copiedAt = -10;
+        bool micOk, micMuted, camOff, micUse, camUse;   // camera / microphone switches
         bool calOpen;               // opened by clicking the date
         DateTime calMonth = ThisMonth(), calSel = DateTime.Today;
         readonly List<DateTime> calDays = new List<DateTime>();
@@ -236,6 +238,7 @@ namespace DropDeck
                 if (old != null) old.Dispose();
             }
             notices.Apply(cfg.island);
+            RefreshPrivacy();
             stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
             stats.WantFreq = true;
             stats.DisksChanged = delegate
@@ -719,7 +722,7 @@ namespace DropDeck
             if (cfg.island.tools && (clocks.TmRunning || clocks.Sw.IsRunning)) { tw = Math.Min(clocks.TmRunning && clocks.Sw.IsRunning ? 300 : 230, MaxW); return; }
             if (ShowMediaCompact()) { tw = Math.Min(360, MaxW); return; }
             th = 32; tr = 16;
-            float w = M(ClockText(), T.Clock);
+            float w = M(ClockText(), T.Clock) + PrivacyIconsW();
             if (cfg.island.showDate) w += 10 + M(DateText(), T.Body);
             tw = Math.Max(92, w + 44);
         }
@@ -774,7 +777,19 @@ namespace DropDeck
             float pinX = Math.Max(150, (chipRects.Count > 0 ? chipRects[0].X : tw - 18) - 40);
             hits.Add(new Hit { Id = "pin", R = new RectangleF(pinX, 16, 30, 30) });
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
+            for (int i = 0; i < chipRects.Count && i < chipKeys.Count; i++)
+                if (ChipAction(chipKeys[i]) != null)
+                {
+                    var cr = chipRects[i];
+                    hits.Add(new Hit { Id = "act-" + chipKeys[i], R = chipKeys[i] == "net" ? new RectangleF(cr.Right - 26, cr.Y + 3, 24, 24) : new RectangleF(cr.Right - 25, cr.Y, 24, 21) });
+                }
             float y = Math.Max(88, chipsBottom + 8);
+            if (cfg.island.privacy)
+            {
+                hits.Add(new Hit { Id = "mic", R = new RectangleF(pinX, 50, 30, 30) });
+                hits.Add(new Hit { Id = "cam", R = new RectangleF(pinX, 84, 30, 30) });
+                y = Math.Max(y, 122);
+            }
             disksY = -1;
             if (disksOpen)
             {
@@ -989,6 +1004,50 @@ namespace DropDeck
         {
             animUntil = Math.Max(animUntil, watch.Elapsed.TotalSeconds + secs);
             Kick();
+        }
+
+        /// <summary>What a system tile shows while hovered.</summary>
+        string ChipSecondary(string key)
+        {
+            var inv = CultureInfo.InvariantCulture;
+            switch (key)
+            {
+                case "cpu": return stats.CpuGHz > 0 ? stats.CpuGHz.ToString("0.00", inv) + " GHz" : "…";
+                case "ram": return stats.RamTotalGB > 0 ? stats.RamUsedGB.ToString("0.0", inv) + " / " + stats.RamTotalGB.ToString("0", inv) + " GB" : null;
+                case "disk": return stats.DiskUsed >= 0 ? stats.DiskUsed.ToString("0", inv) + "% full" : null;
+                case "battery":
+                    if (stats.Charging) return stats.Battery >= 99 ? "Full" : "Charging";
+                    return stats.BatteryLeftMin > 0 ? (stats.BatteryLeftMin >= 60 ? stats.BatteryLeftMin / 60 + "h " : "") + stats.BatteryLeftMin % 60 + "m left" : "On battery";
+                case "volume": return string.IsNullOrEmpty(notices.OutputName) ? null : notices.OutputName;
+                case "net": return stats.NetIp.Length > 0 ? stats.NetIp : "Offline";
+                case "uptime":
+                {
+                    var boot = DateTime.Now - TimeSpan.FromMilliseconds(stats.UptimeMs);
+                    return "since " + boot.ToString(boot.Date == DateTime.Today ? "HH:mm" : "ddd HH:mm", culture);
+                }
+            }
+            return null;
+        }
+
+        /// <summary>The icon button a hovered tile offers (null: none).</summary>
+        static string ChipAction(string key)
+        {
+            switch (key)
+            {
+                case "net": return "copy";                     // copy the local IP
+                case "battery": return "settings-2";           // power & battery settings
+                case "volume": return "sliders-horizontal";    // volume mixer
+            }
+            return null;
+        }
+
+        void RefreshPrivacy()
+        {
+            if (!cfg.island.privacy) return;
+            micOk = Privacy.MicState(out micMuted);
+            camOff = Privacy.CameraBlocked();
+            micUse = Privacy.InUse("microphone");
+            camUse = Privacy.InUse("webcam");
         }
 
         static float Ease(double t) { t = Math.Max(0, Math.Min(1, t)); return (float)(t * t * (3 - 2 * t)); }
@@ -1223,6 +1282,15 @@ namespace DropDeck
                 return;
             }
             string t = ClockText();
+            float piw = PrivacyIconsW();
+            if (piw > 0)
+            {
+                // microphone muted / camera blocked: small red icons before the clock
+                float px = Tg.X + 16;
+                if (micMuted && micOk) { Theme.GlyphAt(g, "mic-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy); px += 18; }
+                if (camOff) Theme.GlyphAt(g, "video-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy);
+                Tg = new RectangleF(Tg.X + piw, Tg.Y, Tg.Width - piw, Tg.Height);
+            }
             if (cfg.island.showDate)
             {
                 string d = DateText();
@@ -1232,6 +1300,13 @@ namespace DropDeck
                 Theme.Text(g, d, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(x + wt + 10, Tg.Y, wd + 4, Tg.Height));
             }
             else Theme.Text(g, t, T.Clock, Theme.A(Theme.Fg, ca), Tg, StringAlignment.Center, false);
+        }
+
+        float PrivacyIconsW()
+        {
+            if (!cfg.island.privacy) return 0;
+            int n = (micMuted && micOk ? 1 : 0) + (camOff ? 1 : 0);
+            return n == 0 ? 0 : n * 18 + 6;
         }
 
         void DrawDragPill(Graphics g, RectangleF Tg, float ca, Color accent)
@@ -1398,16 +1473,20 @@ namespace DropDeck
                 var h = hits.FirstOrDefault(x => x.Id == "stat" + i);
                 if (h == null) break;
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
-                float hs = HL_(h.Id);
                 string key = i < chipKeys.Count ? chipKeys[i] : "";
+                string actId = ChipAction(key) != null ? "act-" + key : null;
+                float ah = actId != null ? HL_(actId) : 0f;
+                float hs = Math.Max(HL_(h.Id), ah);   // hovering the tile's icon button still counts as hovering the tile
                 bool active = key == "disk" && disksOpen;
+                string sec = ChipSecondary(key);
                 Theme.Fill(g, r, 10, Theme.A(Color.FromArgb((int)(18 + 22 * hs + (active ? 16 : 0)), 255, 255, 255), ca));
-                Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 8, r.Y + 3, 40, 15));
                 var clip = g.Save();
                 g.IntersectClip(r);
+                float actW = actId != null ? 22 : 0;
                 if (c.Item3 <= -2)
                 {
-                    // network: down and up side by side; hovering slides them up and the local IP in. The icon says wired / Wi-Fi.
+                    // network: down and up side by side; hovering slides them up and the local IP (with a copy button) in. The icon says wired / Wi-Fi.
+                    Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 8, r.Y + 3, 40, 15));
                     if (stats.NetKind > 0)
                         Theme.GlyphAt(g, stats.NetKind == 2 ? "wifi" : "ethernet-port", T.Tiny10, Theme.A(Theme.Faint, ca), r.X + 8 + M(c.Item1, T.Tiny) + 10, r.Y + 10);
                     float half = (r.Width - 44) / 2;
@@ -1419,26 +1498,33 @@ namespace DropDeck
                         Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36 + half, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
                     }
                     if (hs > 0.01f)
-                        Theme.Text(g, stats.NetIp.Length > 0 ? stats.NetIp : "Offline", T.BodyBold, Theme.A(Theme.Fg, ca * hs),
-                                   new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44, 26), StringAlignment.Far, false);
-                    g.Restore(clip);
-                    continue;
+                        Theme.Text(g, sec, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44 - actW, 26), StringAlignment.Far, false);
                 }
-                if (key == "cpu")
+                else
                 {
-                    // hover: percentage slides up, clock speed slides in
-                    string ghz = stats.CpuGHz > 0 ? stats.CpuGHz.ToString("0.00", CultureInfo.InvariantCulture) + " GHz" : "…";
-                    if (hs < 0.99f) Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (1 - hs)), new RectangleF(r.X + 30, r.Y + 2 - hs * 8, r.Width - 38, 17), StringAlignment.Far, false);
-                    if (hs > 0.01f) Theme.Text(g, ghz, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 26, r.Y + 2 + (1 - hs) * 8, r.Width - 34, 17), StringAlignment.Far, false);
+                    // hover: the value slides up and out, the secondary detail slides in; if it needs the room, the label makes way
+                    float cv = key == "disk" ? Math.Max(hs, active ? 1f : 0f) : hs;
+                    float right = 8 + (key == "disk" ? 13 * cv : actW * hs);
+                    bool wide = sec != null && M(sec, T.BodyBold) > r.Width - 30 - right;
+                    var sf = sec != null && M(sec, T.BodyBold) > r.Width - 16 - right ? T.Small : T.BodyBold;
+                    float la = sec != null && wide ? 1 - hs : 1;
+                    if (la > 0.01f) Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca * la), new RectangleF(r.X + 8, r.Y + 3 - (1 - la) * 8, 40, 15));
+                    if (sec == null || hs < 0.99f)
+                        Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (sec == null ? 1 : 1 - hs)), new RectangleF(r.X + 30, r.Y + 2 - (sec == null ? 0 : hs * 8), r.Width - 30 - right, 17), StringAlignment.Far, false);
+                    if (sec != null && hs > 0.01f)
+                    {
+                        float sx = wide ? r.X + 8 : r.X + 26;
+                        Theme.Text(g, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, r.Y + 2 + (1 - hs) * 8, r.Right - right - sx, 17), StringAlignment.Far, false);
+                    }
+                    if (key == "disk" && cv > 0.01f) Theme.GlyphAt(g, active ? "chevron-up" : "chevron-down", T.Tiny10, Theme.A(Theme.Sub, ca * cv), r.Right - 12, r.Y + 10.5f);
                 }
-                else if (key == "disk")
+                if (actId != null && hs > 0.01f)
                 {
-                    // hover / open: the value makes room for a chevron
-                    float cv = Math.Max(hs, active ? 1f : 0f);
-                    Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 30, r.Y + 2, r.Width - 38 - 13 * cv, 17), StringAlignment.Far, false);
-                    if (cv > 0.01f) Theme.GlyphAt(g, active ? "chevron-up" : "chevron-down", T.Tiny10, Theme.A(Theme.Sub, ca * cv), r.Right - 12, r.Y + 10.5f);
+                    bool done = key == "net" && watch.Elapsed.TotalSeconds - copiedAt < 1.4;
+                    float ax = r.Right - 14, ay = c.Item3 <= -2 ? r.Y + r.Height / 2 : r.Y + 10.5f;
+                    if (ah > 0.01f) Theme.Circle(g, ax, ay, 10, Theme.A(Color.FromArgb((int)(40 * ah), 255, 255, 255), ca * hs));
+                    Theme.GlyphAt(g, done ? "check" : ChipAction(key), T.Tiny10, Theme.A(done ? Theme.Good : Theme.Mix(Theme.Sub, Color.White, ah), ca * hs), ax, ay + (1 - hs) * 6);
                 }
-                else Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 30, r.Y + 2, r.Width - 38, 17), StringAlignment.Far, false);
                 g.Restore(clip);
                 if (c.Item3 >= 0)
                 {
@@ -1458,6 +1544,19 @@ namespace DropDeck
                 if (Pinned) Theme.Circle(g, pcx, pcy, 14, Theme.A(accent, ca));
                 else Theme.Circle(g, pcx, pcy, 14, Theme.A(Color.FromArgb((int)(18 + 30 * ph), 255, 255, 255), ca));
                 Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(Pinned ? Color.White : Theme.Mix(Theme.Sub, Color.White, ph), ca), pcx, pcy);
+            }
+            foreach (var pid in new[] { "mic", "cam" })
+            {
+                var ph2 = hits.FirstOrDefault(x => x.Id == pid);
+                if (ph2 == null) continue;
+                bool isMic = pid == "mic", off = isMic ? micMuted : camOff, use = isMic ? micUse : camUse, avail = !isMic || micOk;
+                float pcx = Tg.X + ph2.R.X + 15, pcy = Tg.Y + ph2.R.Y + 15, hi = HL_(pid), av = avail ? 1f : 0.4f;
+                Color bg = off ? Theme.Mix(Theme.Bad, Color.White, 0.12f * hi) : Color.FromArgb((int)(18 + 30 * hi), 255, 255, 255);
+                Theme.Circle(g, pcx, pcy, 14, Theme.A(bg, ca * av));
+                string icon = isMic ? (off ? "mic-off" : "mic") : (off ? "video-off" : "video");
+                Theme.GlyphAt(g, icon, T.Tiny10, Theme.A(off ? Color.White : Theme.Mix(Theme.Sub, Color.White, hi), ca * av), pcx, pcy);
+                if (use && !off)   // in use right now: orange for the microphone, green for the camera (like macOS)
+                    Theme.Circle(g, pcx + 10, pcy - 10, 3.5f, Theme.A(isMic ? Color.FromArgb(255, 159, 10) : Color.FromArgb(48, 209, 88), ca));
             }
             if (mediaY >= 0 && media != null) { DrawMediaCard(g, Tg, ca, accent); DrawSources(g, Tg, ca, accent); }
 
@@ -2145,6 +2244,26 @@ namespace DropDeck
                     if (h == null) return;
                     if (h.Id == "dismiss") { DismissClipboard(); SetMode(Mode.Idle); return; }
                     if (ToolClick(h.Id)) return;
+                    if (h.Id == "mic" || h.Id == "cam")
+                    {
+                        if (h.Id == "mic") Privacy.SetMicMuted(!micMuted);
+                        else Privacy.SetCameraBlocked(!camOff);
+                        RefreshPrivacy();
+                        Kick();
+                        return;
+                    }
+                    if (h.Id.StartsWith("act-"))
+                    {
+                        string k2 = h.Id.Substring(4);
+                        if (k2 == "net")
+                        {
+                            if (stats.NetIp.Length > 0) { app.SetClipboardText(stats.NetIp); copiedAt = watch.Elapsed.TotalSeconds; Animate(1.5); }
+                            return;
+                        }
+                        if (!Pinned) SetMode(Mode.Idle);
+                        try { Process.Start(new ProcessStartInfo(k2 == "battery" ? "ms-settings:batterysaver" : "ms-settings:apps-volume") { UseShellExecute = true }); } catch { }
+                        return;
+                    }
                     if (h.Id == "pin")
                     {
                         cfg.island.keepOpen = !cfg.island.keepOpen;
@@ -2360,6 +2479,7 @@ namespace DropDeck
         public void PreviewStats(bool drives, string hoverKey)
         {
             disksOpen = drives; disksAt = watch.Elapsed.TotalSeconds - 10; previewHoverKey = hoverKey;
+            micOk = true; micMuted = drives; camOff = false; camUse = drives; micUse = false;
             if (drives)
                 stats.Disks = new List<Stats.DiskInfo>
                 {
@@ -2440,6 +2560,7 @@ namespace DropDeck
             {
                 stats.Sample(tickCount % 15 == 0, WantsNet());
                 if (disksOpen && tickCount % 15 == 0) stats.SampleDisksAsync();
+                RefreshPrivacy();
             }
             if (cfg.hideInFullscreen)
             {

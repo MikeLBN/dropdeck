@@ -404,6 +404,8 @@ namespace DropDeck
             Row(c, "Show the clock", "Off: the island only appears for drops, copies and jobs", Toggle(i.enabled, v => i.enabled = v));
             Row(c, "Show the date next to the time", null, Toggle(i.showDate, v => i.showDate = v));
             Row(c, "Keep the island open", "Same as the pin in the opened island", Toggle(i.keepOpen, v => i.keepOpen = v));
+            Row(c, "Camera and microphone switches", "Under the pin in the opened island: mute every microphone, block apps from the camera",
+                Toggle(i.privacy, v => i.privacy = v));
             Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
             Row(c, "Time format", "HH:mm, HH:mm:ss, h:mm tt …", Field(i.timeFormat, 160, v => i.timeFormat = v));
             Row(c, "Date format", "dddd, d MMMM · ddd d MMM · dd.MM.yyyy …", Field(i.dateFormat, 160, v => i.dateFormat = v));

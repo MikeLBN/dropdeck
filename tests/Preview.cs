@@ -49,6 +49,8 @@ namespace DropDeck
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "12a-peek-drives-net-hover");
             island.PreviewStats(false, "cpu");
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "12b-peek-cpu-hover");
+            island.PreviewStats(false, "ram");
+            Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "12c-peek-ram-hover");
             island.PreviewStats(false, null);
             island.PreviewClocks(true, true);
             Save(island.Snapshot(Mode.Idle, null, null, 2f), outDir, "9a-idle-clocks");

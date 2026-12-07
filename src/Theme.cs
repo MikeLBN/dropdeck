@@ -201,7 +201,8 @@ namespace DropDeck
     sealed class Stats
     {
         ulong lastIdle, lastTotal;
-        public float Cpu = -1, Ram = -1, DiskUsed = -1, DiskFreeGB = -1;
+        public float Cpu = -1, Ram = -1, DiskUsed = -1, DiskFreeGB = -1, DiskTotalGB = -1, RamUsedGB = -1, RamTotalGB = -1;
+        public int BatteryLeftMin = -1;
         public string DiskName = "C:";
         public int Battery = -1;
         public bool Charging;
@@ -355,7 +356,12 @@ namespace DropDeck
                 }
                 var m = new Native.MEMORYSTATUSEX();
                 m.dwLength = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(Native.MEMORYSTATUSEX));
-                if (Want.Contains("ram") && Native.GlobalMemoryStatusEx(ref m)) Ram = m.dwMemoryLoad;
+                if (Want.Contains("ram") && Native.GlobalMemoryStatusEx(ref m))
+                {
+                    Ram = m.dwMemoryLoad;
+                    RamTotalGB = m.ullTotalPhys / 1073741824f;
+                    RamUsedGB = (m.ullTotalPhys - m.ullAvailPhys) / 1073741824f;
+                }
                 if (Want.Contains("uptime")) UptimeMs = Native.GetTickCount64();
             }
             catch { }
@@ -367,6 +373,7 @@ namespace DropDeck
                     var d = new DriveInfo(root);
                     DiskName = root.TrimEnd('\\');
                     DiskFreeGB = d.AvailableFreeSpace / 1e9f;
+                    DiskTotalGB = d.TotalSize / 1e9f;
                     DiskUsed = 100f - 100f * d.AvailableFreeSpace / d.TotalSize;
                 }
                 catch { }
@@ -376,7 +383,12 @@ namespace DropDeck
             {
                 var ps = SystemInformation.PowerStatus;
                 if ((ps.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) != 0 || ps.BatteryLifePercent > 1f) Battery = -1;
-                else { Battery = (int)Math.Round(ps.BatteryLifePercent * 100); Charging = ps.PowerLineStatus == PowerLineStatus.Online; }
+                else
+                {
+                    Battery = (int)Math.Round(ps.BatteryLifePercent * 100);
+                    Charging = ps.PowerLineStatus == PowerLineStatus.Online;
+                    BatteryLeftMin = ps.BatteryLifeRemaining > 0 ? ps.BatteryLifeRemaining / 60 : -1;
+                }
             }
             catch { Battery = -1; }
         }
