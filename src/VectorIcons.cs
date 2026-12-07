@@ -243,66 +243,21 @@ namespace DropDeck
     }
 
     /// <summary>Default output device volume via Windows Core Audio (IAudioEndpointVolume).</summary>
+    /// <summary>Master volume of the default output device (scroll the volume tile, click to mute).</summary>
     static class Volume
     {
-        [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-        class MMDeviceEnumeratorCo { }
-
-        [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),
-         System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
-        interface IMMDeviceEnumerator
-        {
-            [System.Runtime.InteropServices.PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
-            [System.Runtime.InteropServices.PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
-        }
-
-        [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("D666063F-1587-4E43-81F1-B948E807363F"),
-         System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
-        interface IMMDevice
-        {
-            [System.Runtime.InteropServices.PreserveSig]
-            int Activate(ref Guid iid, int ctx, IntPtr p, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.IUnknown)] out object iface);
-        }
-
-        [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("5CDF2C82-841E-4546-9722-0CF74078229A"),
-         System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
-        interface IAudioEndpointVolume
-        {
-            int RegisterControlChangeNotify(IntPtr n);
-            int UnregisterControlChangeNotify(IntPtr n);
-            int GetChannelCount(out uint c);
-            int SetMasterVolumeLevel(float db, ref Guid ctx);
-            [System.Runtime.InteropServices.PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid ctx);
-            int GetMasterVolumeLevel(out float db);
-            [System.Runtime.InteropServices.PreserveSig] int GetMasterVolumeLevelScalar(out float level);
-            int SetChannelVolumeLevel(uint ch, float db, ref Guid ctx);
-            int SetChannelVolumeLevelScalar(uint ch, float level, ref Guid ctx);
-            int GetChannelVolumeLevel(uint ch, out float db);
-            int GetChannelVolumeLevelScalar(uint ch, out float level);
-            [System.Runtime.InteropServices.PreserveSig] int SetMute([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] bool mute, ref Guid ctx);
-            [System.Runtime.InteropServices.PreserveSig] int GetMute([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] out bool mute);
-        }
-
-        static IMMDeviceEnumerator en;
-
-        static IAudioEndpointVolume Endpoint()
+        static CoreAudio.IAudioEndpointVolume Endpoint()
         {
             try
             {
-                if (en == null) en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
-                IMMDevice dev;
-                int hr = en.GetDefaultAudioEndpoint(0, 1, out dev);                                   // render, multimedia
-                if (hr != 0 || dev == null) hr = en.GetDefaultAudioEndpoint(0, 0, out dev);            // render, console
-                if (hr != 0 || dev == null) { Note("no default output device (0x" + hr.ToString("X8") + ")"); return null; }
-                var iid = typeof(IAudioEndpointVolume).GUID;
-                object o;
-                hr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);                                  // CLSCTX_ALL
-                if (hr != 0 || o == null) { Note("couldn't open the volume control (0x" + hr.ToString("X8") + ")"); return null; }
-                var ep = o as IAudioEndpointVolume;
-                if (ep == null) Note("the device has no volume control interface");
+                int hr;
+                var dev = CoreAudio.Default(0, out hr);
+                if (dev == null) { Note("no default output device (0x" + hr.ToString("X8") + ")"); return null; }
+                var ep = CoreAudio.VolumeOf(dev, out hr);
+                if (ep == null) Note("couldn't open the volume control (0x" + hr.ToString("X8") + ")");
                 return ep;
             }
-            catch (Exception ex) { Note(ex.GetType().Name + ": " + ex.Message); en = null; return null; }   // a dead COM object: start fresh next time
+            catch (Exception ex) { Note(ex.GetType().Name + ": " + ex.Message); CoreAudio.Reset(); return null; }
         }
 
         static string lastNote;
@@ -325,7 +280,7 @@ namespace DropDeck
                 if (a != 0 || b != 0) { Note("reading the level failed (0x" + a.ToString("X8") + ", 0x" + b.ToString("X8") + ")"); return false; }
                 return true;
             }
-            catch (Exception ex) { Note(ex.GetType().Name + ": " + ex.Message); return false; }
+            catch (Exception ex) { Note(ex.GetType().Name + ": " + ex.Message); CoreAudio.Reset(); return false; }
         }
 
         /// <summary>Adds <paramref name="delta"/> (0..1 scale); turning it up also unmutes.</summary>
@@ -342,7 +297,7 @@ namespace DropDeck
                 ep.SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, v + delta)), ref ctx);
                 if (m && delta > 0) ep.SetMute(false, ref ctx);
             }
-            catch { }
+            catch { CoreAudio.Reset(); }
         }
 
         public static void ToggleMute()
@@ -356,7 +311,7 @@ namespace DropDeck
                 var ctx = Guid.Empty;
                 ep.SetMute(!m, ref ctx);
             }
-            catch { }
+            catch { CoreAudio.Reset(); }
         }
     }
 }

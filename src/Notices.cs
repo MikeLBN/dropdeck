@@ -132,7 +132,6 @@ namespace DropDeck
 
         string lastDev;
         public string OutputName = "";   // the volume tile shows it on hover
-        IMMDeviceEnumerator en;
         AudioClient client;
         readonly Timer audioT = new Timer { Interval = 300 };
         readonly HashSet<string> logged = new HashSet<string>();
@@ -143,9 +142,8 @@ namespace DropDeck
             audioT.Tick += delegate { audioT.Stop(); CheckAudio(); };
             try
             {
-                en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
                 client = new AudioClient(DefaultChanged);
-                int hr = en.RegisterEndpointNotificationCallback(client);
+                int hr = CoreAudio.Enumerator.RegisterEndpointNotificationCallback(client);
                 if (hr != 0) LogOnce(new Exception("RegisterEndpointNotificationCallback failed: 0x" + hr.ToString("X8")));
             }
             catch (Exception ex) { LogOnce(ex); }
@@ -168,9 +166,9 @@ namespace DropDeck
         {
             try
             {
-                if (en == null) en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
-                IMMDevice dev;
-                if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return;   // render, multimedia
+                int hr0;
+                var dev = CoreAudio.Default(0, out hr0);
+                if (dev == null) return;
                 string id;
                 if (dev.GetId(out id) != 0 || id == null) return;
                 bool first = lastDev == null;
@@ -184,69 +182,23 @@ namespace DropDeck
                 island.Osd(icon, string.IsNullOrEmpty(name) ? "Sound output" : name, string.IsNullOrEmpty(adapter) ? "Sound output changed" : adapter, null,
                            Color.FromArgb(100, 210, 255), Theme.Fg, 2.6);
             }
-            catch (Exception ex) { LogOnce(ex); }
+            catch (Exception ex) { LogOnce(ex); CoreAudio.Reset(); }
         }
 
-        static void Describe(IMMDevice dev, out string name, out string adapter, out int form)
+        static void Describe(CoreAudio.IMMDevice dev, out string name, out string adapter, out int form)
         {
             name = adapter = null; form = -1;
-            IPropertyStore ps;
+            CoreAudio.IPropertyStore ps;
             if (dev.OpenPropertyStore(0, out ps) != 0 || ps == null) return;
-            name = Str(ps, new PropKey("a45c254e-df1c-4efd-8020-67d146a850e0", 2));      // device description: "Headphones", or what the user renamed it to
-            adapter = Str(ps, new PropKey("026e516e-b814-414b-83cd-856d6fef4822", 2));   // interface: "Realtek(R) Audio", "AirPods"
-            if (string.IsNullOrEmpty(name)) name = Str(ps, new PropKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14));
+            name = CoreAudio.Str(ps, new PropKey("a45c254e-df1c-4efd-8020-67d146a850e0", 2));      // device description: "Headphones", or what the user renamed it to
+            adapter = CoreAudio.Str(ps, new PropKey("026e516e-b814-414b-83cd-856d6fef4822", 2));   // interface: "Realtek(R) Audio", "AirPods"
+            if (string.IsNullOrEmpty(name)) name = CoreAudio.Str(ps, new PropKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14));
             var k = new PropKey("1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0);                 // form factor
-            PropVariant v;
-            if (ps.GetValue(ref k, out v) == 0) { if (v.vt == 19) form = v.i; PropVariantClear(ref v); }
+            CoreAudio.PropVariant v;
+            if (ps.GetValue(ref k, out v) == 0) { if (v.vt == 19) form = v.i; CoreAudio.PropVariantClear(ref v); }
         }
 
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
 
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IMMDeviceEnumerator
-        {
-            [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
-            [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
-            [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
-            [PreserveSig] int RegisterEndpointNotificationCallback(IMMNotificationClient client);
-            [PreserveSig] int UnregisterEndpointNotificationCallback(IMMNotificationClient client);
-        }
-
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IMMDevice
-        {
-            [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, out IntPtr iface);
-            [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
-            [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-            [PreserveSig] int GetState(out int state);
-        }
-
-        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IPropertyStore
-        {
-            [PreserveSig] int GetCount(out int count);
-            [PreserveSig] int GetAt(int i, out PropKey key);
-            [PreserveSig] int GetValue(ref PropKey key, out PropVariant value);
-        }
-
-        [StructLayout(LayoutKind.Explicit, Size = 24)]
-        struct PropVariant
-        {
-            [FieldOffset(0)] public ushort vt;
-            [FieldOffset(8)] public IntPtr p;
-            [FieldOffset(8)] public int i;
-        }
-
-        [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant pv);
-
-        static string Str(IPropertyStore ps, PropKey k)
-        {
-            PropVariant v;
-            if (ps.GetValue(ref k, out v) != 0) return null;
-            string s = v.vt == 31 && v.p != IntPtr.Zero ? Marshal.PtrToStringUni(v.p) : null;   // VT_LPWSTR
-            PropVariantClear(ref v);
-            return s;
-        }
 
         // ---- Caps Lock / Num Lock ----------------------------------------------------------------
 
@@ -334,7 +286,7 @@ namespace DropDeck
             RemoveHook();
             keyT.Dispose();
             if (btT != null) btT.Dispose();
-            try { if (en != null && client != null) en.UnregisterEndpointNotificationCallback(client); } catch { }
+            try { if (client != null) CoreAudio.Enumerator.UnregisterEndpointNotificationCallback(client); } catch { }
             audioT.Dispose();
         }
     }
