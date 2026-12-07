@@ -78,7 +78,10 @@ static class TestMain {
     YtdlpSites.ExcludeDomains = new List<string>(); YtdlpSites.ExtraDomains = new List<string>{"fishhub.pl"};
     Check(Content.FromText("https://fishhub.pl/film").Site != null, "extra domain");
     Directory.Delete(d, true);
-    var st = new Stats(); st.Sample(false, true); System.Threading.Thread.Sleep(600); st.Sample(false, true);
+    var off = new Stats(); off.Sample(true, true);
+    Check(off.Cpu < 0 && off.Ram < 0 && off.NetDown < 0 && off.DiskUsed < 0, "disabled tiles are not read");
+    var st = new Stats(); st.Want = new HashSet<string> { "cpu", "ram", "disk", "net" };
+    st.Sample(false, true); System.Threading.Thread.Sleep(600); st.Sample(false, true);
     int iconsOk = 0;
     foreach (var ic in VectorIcons.Data.Keys)
     {
