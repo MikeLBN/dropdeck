@@ -10,6 +10,7 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 | You start dragging files | A drop pill. Hover it and it opens into action tiles that match what you're dragging (videos → Movies/Series, pictures → JPG/WebP/PNG/half size, archives → extract …) |
 | You copy something | A short "Copied …" pill for a few seconds. Hover it to see the same actions for the clipboard content. |
 | You copy any other link or a magnet | Hover it for **Download** (aria2: many connections, resumes, torrents/magnets too). Video links yt-dlp recognises get the yt-dlp tiles instead. |
+| You need a stopwatch or timer | The opened island has **Stopwatch** (start/pause, laps, reset) and **Timer** (−/+, presets 1 m–1 h, scroll to set, pause, +1 min). A running one shows in the island; a finished timer rings until you stop it. |
 | A download, conversion or archive finishes | A card names the file it produced, with **Open** and **Folder** buttons. |
 | You copy a video link | Hover it for **Play in MPC-HC** (streams it) or download it: **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. Dragged or copied video/audio files also get **Play in MPC-HC**. |
 | A job runs | Progress ring and %, then ✓ Done, or a red alert you click to open the log |

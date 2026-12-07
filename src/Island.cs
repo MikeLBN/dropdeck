@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace DropDeck
 {
-    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert, Done }
+    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert, Done, Ring }
 
     /// <summary>Damped spring (slight overshoot) for the island's morphing shape.</summary>
     sealed class Spring
@@ -56,6 +56,9 @@ namespace DropDeck
         float tw = 96, th = 32, tr = 16;
 
         readonly Timer anim = new Timer { Interval = 1 };
+        readonly Clocks clocks = new Clocks();
+        int toolOpen;              // 0 none, 1 stopwatch card, 2 timer card (opened from the buttons)
+        float swY = -1, tmY = -1;
         readonly Timer marqueeT = new Timer { Interval = 33 };   // ~30 fps, only while a playing title overflows
         bool marqueeActive;
         double marqueeStart;
@@ -235,11 +238,45 @@ namespace DropDeck
             if (Mode == Mode.Drag || Mode == Mode.DragOver) { endDragT.Stop(); endDragT.Start(); }
         }
 
+        bool ToolClick(string id)
+        {
+            switch (id)
+            {
+                case "swbtn": toolOpen = 1; break;
+                case "tmbtn": toolOpen = 2; break;
+                case "sw-start": clocks.SwToggle(); break;
+                case "sw-lap": clocks.SwLapOrReset(); break;
+                case "sw-close": clocks.SwClear(); if (toolOpen == 1) toolOpen = 0; break;
+                case "tm-start": clocks.TmToggle(); break;
+                case "tm-reset": clocks.TmReset(); break;
+                case "tm-add": clocks.TmAddMinute(); break;
+                case "tm-minus": clocks.TmAdjust(-1); break;
+                case "tm-plus": clocks.TmAdjust(1); break;
+                case "tm-close": clocks.TmReset(); if (toolOpen == 2) toolOpen = 0; break;
+                default:
+                    if (id.StartsWith("tm-p"))
+                    {
+                        int k;
+                        if (int.TryParse(id.Substring(4), out k) && k < TimerPresets.Length) clocks.TmDuration = TimeSpan.FromMinutes(TimerPresets[k]);
+                        break;
+                    }
+                    return false;
+            }
+            Relayout();
+            return true;
+        }
+
         /// <summary>Mouse wheel anywhere (from the hook): over the volume chip it changes the volume. True = handled (swallow it).</summary>
         public bool OnGlobalWheel(int x, int y, int delta)
         {
             if (Mode != Mode.Peek) return false;
             var h = HitAt(ToLogical(new Point(x, y)));
+            if (h != null && h.Id.StartsWith("tm-") && !clocks.TmActive)
+            {
+                clocks.TmAdjust(delta > 0 ? 1 : -1);   // scroll over the timer to set it
+                Kick();
+                return true;
+            }
             if (h == null || !h.Id.StartsWith("stat")) return false;
             int si;
             var cl = Chips();
@@ -386,7 +423,8 @@ namespace DropDeck
 
         void SetMode(Mode m)
         {
-            if (m == Mode.Idle && alertOn) m = Mode.Alert;
+            if (m == Mode.Idle && clocks.Ringing) m = Mode.Ring;
+            else if (m == Mode.Idle && alertOn) m = Mode.Alert;
             else if (m == Mode.Idle && donePending) { donePending = false; doneUntil = DateTime.Now.AddSeconds(9); m = Mode.Done; }
             else if (m == Mode.Idle && cfg.island.keepOpen && cfg.island.enabled) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
             Mode = m;
@@ -398,7 +436,7 @@ namespace DropDeck
                 EnsureScreen(HomeScreen(), false);
                 if (m == Mode.Idle) { acts = new List<ActionDef>(); content = null; }
             }
-            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert || m == Mode.Done;
+            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert || m == Mode.Done || m == Mode.Ring;
             if (interactive) poll.Start(); else poll.Stop();
             SetClickThrough(m == Mode.Idle);
             Relayout();
@@ -483,6 +521,14 @@ namespace DropDeck
                     break;
                 }
                 case Mode.Peek: LayoutPeek(); break;
+                case Mode.Ring:
+                {
+                    tw = Math.Min(430, MaxW); th = 60; tr = 30;
+                    var stop = new RectangleF(tw - 16 - 70, 16, 70, 28);
+                    hits.Add(new Hit { Id = "ring-stop", R = stop });
+                    hits.Add(new Hit { Id = "ring-plus", R = new RectangleF(stop.X - 8 - 74, 16, 74, 28) });
+                    break;
+                }
                 case Mode.Done:
                 {
                     tw = Math.Min(480, MaxW); th = 60; tr = 30;
@@ -506,6 +552,7 @@ namespace DropDeck
             if (run.Count > 0) { tw = Math.Min(320, MaxW); return; }
             if (FlashActive()) { tw = Clamp(M(flashText, T.Title) + 64, 150, 460); return; }
             if (!cfg.island.enabled) { tw = 80; th = 12; tr = 6; return; }
+            if (cfg.island.tools && (clocks.TmRunning || clocks.Sw.IsRunning)) { tw = Math.Min(clocks.TmRunning && clocks.Sw.IsRunning ? 300 : 230, MaxW); return; }
             if (ShowMediaCompact()) { tw = Math.Min(360, MaxW); return; }
             th = 32; tr = 16;
             float w = M(ClockText(), T.Clock);
@@ -561,6 +608,57 @@ namespace DropDeck
             hits.Add(new Hit { Id = "pin", R = new RectangleF(pinX, 16, 30, 30) });
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
             float y = Math.Max(88, chipsBottom + 8);
+            swY = tmY = -1;
+            if (cfg.island.tools)
+            {
+                bool swShow = toolOpen == 1 || clocks.SwActive, tmShow = toolOpen == 2 || clocks.TmActive;
+                if (!swShow || !tmShow)
+                {
+                    float bx = 16;
+                    if (!swShow) { hits.Add(new Hit { Id = "swbtn", R = new RectangleF(bx, y, 122, 30) }); bx += 130; }
+                    if (!tmShow) hits.Add(new Hit { Id = "tmbtn", R = new RectangleF(bx, y, 96, 30) });
+                    y += 40;
+                }
+                if (swShow)
+                {
+                    swY = y;
+                    var card = new RectangleF(16, y, tw - 32, 96);
+                    hits.Add(new Hit { Id = "sw-close", R = new RectangleF(card.Right - 34, y + 8, 26, 26) });
+                    hits.Add(new Hit { Id = "sw-start", R = new RectangleF(card.Right - 64, y + 42, 46, 46) });
+                    hits.Add(new Hit { Id = "sw-lap", R = new RectangleF(card.Right - 114, y + 47, 38, 38) });
+                    y += 104;
+                }
+                if (tmShow)
+                {
+                    tmY = y;
+                    bool setup = !clocks.TmActive;
+                    float h = setup ? 132 : 96;
+                    var card = new RectangleF(16, y, tw - 32, h);
+                    hits.Add(new Hit { Id = "tm-card", R = card });
+                    hits.Add(new Hit { Id = "tm-close", R = new RectangleF(card.Right - 34, y + 8, 26, 26) });
+                    if (setup)
+                    {
+                        hits.Add(new Hit { Id = "tm-minus", R = new RectangleF(card.X + 12, y + 30, 32, 32) });
+                        hits.Add(new Hit { Id = "tm-plus", R = new RectangleF(card.X + 150, y + 30, 32, 32) });
+                        hits.Add(new Hit { Id = "tm-start", R = new RectangleF(card.Right - 64, y + 34, 46, 46) });
+                        float px = card.X + 12;
+                        for (int k = 0; k < TimerPresets.Length; k++)
+                        {
+                            float pw = TimerPresets[k] >= 60 ? 40 : 38;
+                            if (px + pw > card.Right - 12) break;
+                            hits.Add(new Hit { Id = "tm-p" + k, R = new RectangleF(px, y + 92, pw, 28) });
+                            px += pw + 6;
+                        }
+                    }
+                    else
+                    {
+                        hits.Add(new Hit { Id = "tm-start", R = new RectangleF(card.Right - 64, y + 42, 46, 46) });
+                        hits.Add(new Hit { Id = "tm-reset", R = new RectangleF(card.Right - 114, y + 47, 38, 38) });
+                        hits.Add(new Hit { Id = "tm-add", R = new RectangleF(card.Right - 160, y + 47, 38, 38) });
+                    }
+                    y += h + 8;
+                }
+            }
             if (cfg.island.media && media != null)
             {
                 mediaY = y;
@@ -752,6 +850,7 @@ namespace DropDeck
                         break;
                     case Mode.Peek: DrawPeek(g, Tg, ca, accent); break;
                     case Mode.Done: DrawDone(g, Tg, ca, accent); break;
+                    case Mode.Ring: DrawRing(g, Tg, ca, accent); break;
                 }
                 g.ResetClip();
                 var inset = RectangleF.Inflate(S, -0.5f, -0.5f);
@@ -816,6 +915,24 @@ namespace DropDeck
                 return;
             }
             if (!cfg.island.enabled) return;
+            if (cfg.island.tools && (clocks.TmRunning || clocks.Sw.IsRunning))
+            {
+                // running timer / stopwatch take over the pill (clock stays on the right)
+                float x = Tg.X + 14;
+                if (clocks.TmRunning)
+                {
+                    Theme.GlyphAt(g, "hourglass", T.IconSmall, Theme.A(accent, ca), x + 8, cy);
+                    x = DrawTime(g, Clocks.FmtLeft(clocks.TmLeft), T.Clock, Theme.A(Theme.Fg, ca), x + 22, Tg.Y, Tg.Height) + 16;
+                }
+                if (clocks.Sw.IsRunning)
+                {
+                    Theme.GlyphAt(g, "timer", T.IconSmall, Theme.A(accent, ca), x + 8, cy);
+                    DrawTime(g, Clocks.Fmt(clocks.Sw.Elapsed, false), T.Clock, Theme.A(Theme.Fg, ca), x + 22, Tg.Y, Tg.Height);
+                }
+                float cw2 = M(ClockText(), T.Clock) + 14;
+                Theme.Text(g, ClockText(), T.Clock, Theme.A(Theme.Sub, ca), new RectangleF(Tg.Right - cw2, Tg.Y, cw2 - 12, Tg.Height), StringAlignment.Far, false);
+                return;
+            }
             if (ShowMediaCompact())
             {
                 Art(g, media.Art, new RectangleF(Tg.X + 6, Tg.Y + 5, 24, 24), 7, ca, accent);
@@ -1012,6 +1129,7 @@ namespace DropDeck
                 }
             }
 
+            DrawTools(g, Tg, ca, accent);
             var pinHit = hits.FirstOrDefault(x => x.Id == "pin");
             if (pinHit != null)
             {
@@ -1143,6 +1261,135 @@ namespace DropDeck
             return m.ToString(m < 100 ? "0.0" : "0") + " MB/s";
         }
 
+        static readonly int[] TimerPresets = { 1, 3, 5, 10, 15, 30, 60 };
+
+        /// <summary>Time with fixed-width digits so it doesn't jitter while counting.</summary>
+        float DrawTime(Graphics g, string s, TFont f, Color c, float x, float y, float h)
+        {
+            float dw = M("0", f);
+            foreach (char ch in s)
+            {
+                float w = char.IsDigit(ch) ? dw : M(ch.ToString(), f);
+                Theme.Text(g, ch.ToString(), f, c, new RectangleF(x, y, w + 2, h), StringAlignment.Center, false);
+                x += w;
+            }
+            return x;
+        }
+
+        void RoundBtn(Graphics g, RectangleF Tg, string id, string icon, string label, bool primary, bool enabled, float ca, Color accent)
+        {
+            var h = hits.FirstOrDefault(x => x.Id == id);
+            if (h == null) return;
+            float cx = Tg.X + h.R.X + h.R.Width / 2, cy = Tg.Y + h.R.Y + h.R.Height / 2, rad = h.R.Width / 2, hi = HL_(id);
+            Color bg = primary ? Theme.Mix(accent, Color.White, 0.15f * hi) : Color.FromArgb((int)(30 + 30 * hi), 255, 255, 255);
+            Theme.Circle(g, cx, cy, rad, Theme.A(bg, ca * (enabled ? 1f : 0.4f)));
+            if (label != null) Theme.Text(g, label, T.BodyBold, Theme.A(Color.White, ca), new RectangleF(cx - rad, cy - 9, rad * 2, 18), StringAlignment.Center, false);
+            else Theme.GlyphAt(g, icon, primary ? T.Icon : T.IconSmall, Theme.A(Color.White, ca), cx, cy);
+        }
+
+        void DrawTools(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            foreach (var id in new[] { "swbtn", "tmbtn" })
+            {
+                var b = hits.FirstOrDefault(x => x.Id == id);
+                if (b == null) continue;
+                var r = new RectangleF(Tg.X + b.R.X, Tg.Y + b.R.Y, b.R.Width, b.R.Height);
+                Theme.Fill(g, r, 15, Theme.A(Color.FromArgb((int)(16 + 22 * HL_(id)), 255, 255, 255), ca));
+                Theme.GlyphAt(g, id == "swbtn" ? "timer" : "hourglass", T.IconSmall, Theme.A(Theme.Sub, ca), r.X + 18, r.Y + r.Height / 2);
+                Theme.Text(g, id == "swbtn" ? "Stopwatch" : "Timer", T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 34, r.Y, r.Width - 38, r.Height));
+            }
+            var cardBg = Theme.A(Color.FromArgb(16, 255, 255, 255), ca);
+            if (swY >= 0)
+            {
+                var card = new RectangleF(Tg.X + 16, Tg.Y + swY, Tg.Width - 32, 96);
+                Theme.Fill(g, card, 20, cardBg);
+                Theme.GlyphAt(g, "timer", T.Tiny10, Theme.A(Theme.Faint, ca), card.X + 20, card.Y + 17);
+                Theme.Text(g, "STOPWATCH", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 30, card.Y + 10, 120, 14));
+                var el = clocks.Sw.Elapsed;
+                DrawTime(g, Clocks.Fmt(el, true), T.Big, Theme.A(clocks.Sw.IsRunning ? Theme.Fg : Theme.Sub, ca), card.X + 14, card.Y + 30, 46);
+                if (clocks.Laps.Count > 0)
+                {
+                    var last = clocks.Laps[clocks.Laps.Count - 1];
+                    var prev = clocks.Laps.Count > 1 ? clocks.Laps[clocks.Laps.Count - 2] : TimeSpan.Zero;
+                    Theme.Text(g, "Lap " + clocks.Laps.Count + "   " + Clocks.Fmt(last - prev, true) + "   (" + Clocks.Fmt(last, true) + ")", T.Small, Theme.A(Theme.Sub, ca),
+                               new RectangleF(card.X + 16, card.Y + 74, card.Width - 140, 16));
+                }
+                RoundBtn(g, Tg, "sw-start", clocks.Sw.IsRunning ? "pause" : "play", null, true, true, ca, accent);
+                RoundBtn(g, Tg, "sw-lap", clocks.Sw.IsRunning ? "flag" : "rotate-ccw", null, false, clocks.SwActive, ca, accent);
+                DrawDismissAt(g, Tg, "sw-close", ca);
+                if (clocks.Sw.IsRunning) marqueeActive = true;   // hundredths: keep frames coming while it's open
+            }
+            if (tmY >= 0)
+            {
+                bool setup = !clocks.TmActive;
+                var card = new RectangleF(Tg.X + 16, Tg.Y + tmY, Tg.Width - 32, setup ? 132 : 96);
+                Theme.Fill(g, card, 20, cardBg);
+                Theme.GlyphAt(g, "hourglass", T.Tiny10, Theme.A(Theme.Faint, ca), card.X + 20, card.Y + 17);
+                Theme.Text(g, setup ? "TIMER · SCROLL TO SET" : "TIMER", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 30, card.Y + 10, 200, 14));
+                if (setup)
+                {
+                    RoundBtn(g, Tg, "tm-minus", "minus", null, false, clocks.TmDuration > TimeSpan.FromMinutes(1), ca, accent);
+                    RoundBtn(g, Tg, "tm-plus", "plus", null, false, true, ca, accent);
+                    string d = Clocks.Fmt(clocks.TmDuration, false);
+                    float dw = M("0", T.Big) * d.Count(char.IsDigit) + M(":", T.Big) * d.Count(ch => ch == ':');
+                    DrawTime(g, d, T.Big, Theme.A(Theme.Fg, ca), card.X + 47 + (100 - dw) / 2, card.Y + 23, 46);
+                    RoundBtn(g, Tg, "tm-start", "play", null, true, true, ca, accent);
+                    for (int k = 0; k < TimerPresets.Length; k++)
+                    {
+                        var ph = hits.FirstOrDefault(x => x.Id == "tm-p" + k);
+                        if (ph == null) break;
+                        var r = new RectangleF(Tg.X + ph.R.X, Tg.Y + ph.R.Y, ph.R.Width, ph.R.Height);
+                        bool on = clocks.TmDuration == TimeSpan.FromMinutes(TimerPresets[k]);
+                        Theme.Fill(g, r, 14, Theme.A(on ? accent : Color.FromArgb((int)(22 + 26 * HL_(ph.Id)), 255, 255, 255), ca));
+                        Theme.Text(g, TimerPresets[k] >= 60 ? (TimerPresets[k] / 60) + "h" : TimerPresets[k] + "m", T.BodyBold, Theme.A(Color.White, ca), r, StringAlignment.Center, false);
+                    }
+                }
+                else
+                {
+                    DrawTime(g, Clocks.FmtLeft(clocks.TmLeft), T.Big, Theme.A(clocks.TmRunning ? Theme.Fg : Theme.Sub, ca), card.X + 14, card.Y + 26, 46);
+                    var bar = new RectangleF(card.X + 16, card.Y + 78, card.Width - 190, 4);
+                    Theme.Fill(g, bar, 2, Theme.A(Color.FromArgb(45, 255, 255, 255), ca));
+                    Theme.Fill(g, new RectangleF(bar.X, bar.Y, Math.Max(4, bar.Width * (1 - clocks.TmProgress)), 4), 2, Theme.A(accent, ca));
+                    RoundBtn(g, Tg, "tm-start", clocks.TmRunning ? "pause" : "play", null, true, true, ca, accent);
+                    RoundBtn(g, Tg, "tm-reset", "rotate-ccw", null, false, true, ca, accent);
+                    RoundBtn(g, Tg, "tm-add", null, "+1", false, true, ca, accent);
+                }
+                DrawDismissAt(g, Tg, "tm-close", ca);
+            }
+        }
+
+        void DrawDismissAt(Graphics g, RectangleF Tg, string id, float ca)
+        {
+            var h = hits.FirstOrDefault(x => x.Id == id);
+            if (h == null) return;
+            float cx = Tg.X + h.R.X + h.R.Width / 2, cy = Tg.Y + h.R.Y + h.R.Height / 2, hi = HL_(id);
+            Theme.Circle(g, cx, cy, 11, Theme.A(Color.FromArgb((int)(24 + 40 * hi), 255, 255, 255), ca));
+            Theme.GlyphAt(g, "x", T.Tiny10, Theme.A(Theme.Sub, ca), cx, cy);
+        }
+
+        void DrawRing(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            float cy = Tg.Y + Tg.Height / 2;
+            Theme.Circle(g, Tg.X + 30, cy, 16, Theme.A(accent, ca));
+            Theme.GlyphAt(g, "bell-ring", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy);
+            var first = hits.FirstOrDefault(x => x.Id == "ring-plus");
+            float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 8;
+            Theme.Text(g, "Timer finished", T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
+            Theme.Text(g, Clocks.Fmt(clocks.TmTotal, false) + " timer · " + Clocks.Fmt(DateTime.Now - clocks.RingSince, false) + " ago", T.Small, Theme.A(Theme.Sub, ca),
+                       new RectangleF(Tg.X + 56, Tg.Y + 30, textW, 17));
+            PillButton(g, Tg, "ring-plus", "+1 min", false, ca, accent);
+            PillButton(g, Tg, "ring-stop", "Stop", true, ca, accent);
+        }
+
+        /// <summary>Called every second: a finished timer rings, the island shows it whatever it's doing.</summary>
+        void CheckTimer()
+        {
+            if (!clocks.CheckFinished()) return;
+            toolOpen = 0;
+            if (Mode == Mode.Drag || Mode == Mode.DragOver) return;   // shown when the drag ends
+            SetMode(Mode.Ring);
+        }
+
         /// <summary>The other media sources as slim rows: art, title, app, play/pause.</summary>
         void DrawSources(Graphics g, RectangleF Tg, float ca, Color accent)
         {
@@ -1263,6 +1510,15 @@ namespace DropDeck
             if (e.Button != MouseButtons.Left) return;
             switch (Mode)
             {
+                case Mode.Ring:
+                {
+                    var hr = HitAt(ToLogical(sp));
+                    if (hr == null) return;
+                    clocks.StopRinging();
+                    if (hr.Id == "ring-plus") clocks.TmAddMinute();
+                    SetMode(Mode.Idle);
+                    return;
+                }
                 case Mode.Done:
                 {
                     var hd = HitAt(ToLogical(sp));
@@ -1299,6 +1555,7 @@ namespace DropDeck
                     var h = HitAt(ToLogical(sp));
                     if (h == null) return;
                     if (h.Id == "dismiss") { DismissClipboard(); SetMode(Mode.Idle); return; }
+                    if (ToolClick(h.Id)) return;
                     if (h.Id == "pin")
                     {
                         cfg.island.keepOpen = !cfg.island.keepOpen;
@@ -1464,6 +1721,14 @@ namespace DropDeck
         // ---- CI preview ----------------------------------------------------------------------
 
         /// <summary>Renders one state off-screen (used by the CI preview to check the look without a desktop).</summary>
+        public void PreviewClocks(bool sw, bool tm)
+        {
+            clocks.SwClear(); clocks.TmReset(); toolOpen = 0;
+            if (sw) { clocks.Sw.Start(); clocks.Laps.Add(TimeSpan.FromSeconds(12.3)); }
+            if (tm) { clocks.TmDuration = TimeSpan.FromMinutes(10); clocks.TmToggle(); }
+            if (!sw && !tm) toolOpen = 2;
+        }
+
         public void PreviewDone(string title, List<string> files) { doneTitle = title; doneFiles = files; }
 
         public Bitmap Snapshot(Mode m, Content c, MediaInfo mi, float renderScale)
@@ -1508,6 +1773,9 @@ namespace DropDeck
         void OnTick()
         {
             tickCount++;
+            CheckTimer();
+            if (clocks.Ringing && (DateTime.Now - clocks.RingSince).TotalSeconds > 60) clocks.StopRinging();   // sound stops after a minute; the card stays
+            if (Mode == Mode.Ring) Kick();
             stats.Sample(tickCount % 15 == 0, WantsNet());
             if (cfg.hideInFullscreen)
             {
@@ -1524,6 +1792,7 @@ namespace DropDeck
             if (relayout && Mode == Mode.Idle) Relayout();
             else if (Mode == Mode.Peek || relayout) Kick();
             else if (Mode == Mode.Idle && media != null && media.Playing && ShowMediaCompact()) Kick();   // remaining time ticks
+            else if (Mode == Mode.Idle && (clocks.TmRunning || clocks.Sw.IsRunning)) Kick();
             if (shown && tickCount % 5 == 0)
                 Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
@@ -1532,7 +1801,7 @@ namespace DropDeck
         {
             if (disposing)
             {
-                anim.Dispose(); marqueeT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
+                anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
                 if (surf != null) surf.Dispose();
                 T.Dispose();
             }
