@@ -48,6 +48,14 @@ namespace DropDeck
         public string monitor = "primary";
     }
 
+    /// <summary>Timer / alarm / calendar sounds: "" = default, "none" = silent, a file name from Windows\Media, or a full path (wav, mp3…).</summary>
+    public sealed class SoundsCfg
+    {
+        public string timer = "", alarm = "", calendar = "";
+        public int volume = 80;          // %
+        public int ringSeconds = 60;     // timers and alarms stop ringing after this
+    }
+
     public class ClipCfg
     {
         public bool enabled = true;
@@ -83,6 +91,7 @@ namespace DropDeck
         public Dictionary<string, string> tools;
         public IslandCfg island;
         public ClipCfg clipboard;
+        public SoundsCfg sounds;
         public YtdlpCfg ytdlp;
         public List<ActionDef> actions;
 
@@ -120,6 +129,9 @@ namespace DropDeck
             if (island == null) island = new IslandCfg();
             if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "volume", "net" };
             if (clipboard == null) clipboard = new ClipCfg();
+            if (sounds == null) sounds = new SoundsCfg();
+            sounds.volume = Math.Max(0, Math.Min(100, sounds.volume));
+            sounds.ringSeconds = Math.Max(3, Math.Min(600, sounds.ringSeconds));
             if (clipboard.types == null) clipboard.types = new List<string> { "files", "image", "text" };
             if (clipboard.ignoreProcesses == null) clipboard.ignoreProcesses = new List<string>();
             if (actions == null) actions = new List<ActionDef>();
@@ -241,6 +253,10 @@ namespace DropDeck
             Add(cl, "enabled", c.clipboard.enabled); Add(cl, "seconds", c.clipboard.seconds);
             Add(cl, "types", c.clipboard.types); Add(cl, "ignoreProcesses", c.clipboard.ignoreProcesses);
             Add(root, "clipboard", cl);
+            var so = new List<KeyValuePair<string, object>>();
+            Add(so, "timer", c.sounds.timer ?? ""); Add(so, "alarm", c.sounds.alarm ?? ""); Add(so, "calendar", c.sounds.calendar ?? "");
+            Add(so, "volume", c.sounds.volume); Add(so, "ringSeconds", c.sounds.ringSeconds);
+            Add(root, "sounds", so);
             var acts = new List<object>();
             foreach (var a in c.actions)
             {

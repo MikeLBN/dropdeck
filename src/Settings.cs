@@ -333,6 +333,77 @@ namespace DropDeck
             return dp;
         }
 
+        /// <summary>
+        /// Sound choice: Default, None, Windows' own sounds, or any file (wav, mp3…) via Browse; ▶ previews it.
+        /// Stored as "" (default), "none", a file name from Windows\Media, or a full path.
+        /// </summary>
+        FrameworkElement SoundPicker(string value, string defaultName, bool loops, Action<string> set)
+        {
+            var dp = new DockPanel { Width = 360 };
+            Func<string, string> show = v => string.IsNullOrEmpty(v) ? "Default (" + Path.GetFileNameWithoutExtension(defaultName) + ")"
+                                         : string.Equals(v, "none", StringComparison.OrdinalIgnoreCase) ? "None"
+                                         : Path.IsPathRooted(v) ? v : Path.GetFileNameWithoutExtension(v);
+            string cur = value ?? "";
+            var box = new TextBox { Text = show(cur), IsReadOnly = true, VerticalContentAlignment = VerticalAlignment.Center };
+            Action<string> choose = v => { cur = v; box.Text = show(v); set(v); Changed(); };
+
+            var play = Btn("", false, null);
+            play.Content = Ico("play", 14, null);
+            play.Margin = new Thickness(6, 0, 0, 0);
+            play.ToolTip = "Preview";
+            bool playing = false;
+            play.Click += delegate
+            {
+                if (playing) { Sound.Stop(); playing = false; play.Content = Ico("play", 14, null); return; }
+                Sound.Play(Sound.Resolve(cur, defaultName), false, cfg.sounds.volume);
+                playing = true; play.Content = Ico("x", 14, null);
+                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+                t.Tick += delegate { t.Stop(); if (playing) { Sound.Stop(); playing = false; play.Content = Ico("play", 14, null); } };
+                t.Start();
+            };
+            DockPanel.SetDock(play, Dock.Right);
+
+            var browse = Btn("Browse…", false, null);
+            browse.Margin = new Thickness(6, 0, 0, 0);
+            browse.Click += delegate
+            {
+                var d = new Microsoft.Win32.OpenFileDialog { Filter = "Sounds (*.wav;*.mp3;*.wma;*.m4a;*.ogg)|*.wav;*.mp3;*.wma;*.m4a;*.ogg|All files|*.*", CheckFileExists = true };
+                try { d.InitialDirectory = Sound.MediaDir; } catch { }
+                if (d.ShowDialog(this) == true) choose(d.FileName);
+            };
+            DockPanel.SetDock(browse, Dock.Right);
+
+            var btn = Btn("", false, null);
+            btn.Content = Ico("chevron-down", 14, null);
+            btn.Margin = new Thickness(6, 0, 0, 0);
+            DockPanel.SetDock(btn, Dock.Right);
+            var list = new ListBox { MaxHeight = 320, Width = 300, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = P("Text") };
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            var values = new List<string> { "", "none" };
+            try { foreach (var f in Directory.GetFiles(Sound.MediaDir, "*.wav").Select(Path.GetFileName).OrderBy(n => n)) values.Add(f); } catch { }
+            foreach (var v in values) list.Items.Add(show(v));
+            var popup = new Popup { PlacementTarget = box, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
+            var frame = new Border { Background = P("Popup"), CornerRadius = new CornerRadius(10), Padding = new Thickness(4), BorderBrush = P("Sep"), BorderThickness = new Thickness(1), Child = list };
+            TextElement.SetForeground(frame, P("Text"));
+            popup.Child = frame;
+            btn.Click += delegate { int i = values.IndexOf(cur); list.SelectedIndex = i; if (i >= 0) list.ScrollIntoView(list.Items[i]); popup.IsOpen = true; };
+            list.SelectionChanged += delegate
+            {
+                if (!popup.IsOpen || list.SelectedIndex < 0) return;
+                choose(values[list.SelectedIndex]);
+                popup.IsOpen = false;
+                Sound.Play(Sound.Resolve(cur, defaultName), false, cfg.sounds.volume);   // hear what you picked
+            };
+            box.PreviewMouseLeftButtonDown += delegate { btn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); };
+
+            dp.Children.Add(play);
+            dp.Children.Add(browse);
+            dp.Children.Add(btn);
+            dp.Children.Add(popup);
+            dp.Children.Add(box);
+            return dp;
+        }
+
         // ---- pages -------------------------------------------------------------------------
 
         public void ShowPage(string name)
@@ -407,6 +478,15 @@ namespace DropDeck
             Row(c, "Camera and microphone switches", "Next to the clock in the opened island: mute every microphone, block apps from the camera",
                 Toggle(i.privacy, v => i.privacy = v));
             Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
+
+            Caption("Timer, alarm and calendar sounds");
+            c = Card();
+            var so = cfg.sounds;
+            Row(c, "Timer", null, SoundPicker(so.timer, "Alarm01.wav", true, v => so.timer = v));
+            Row(c, "Alarm", null, SoundPicker(so.alarm, "Alarm02.wav", true, v => so.alarm = v));
+            Row(c, "Calendar notification", "Plays once", SoundPicker(so.calendar, Clocks.DefaultCalendarSound(), false, v => so.calendar = v));
+            Row(c, "Volume", null, SliderBox(0, 100, so.volume, 5, v => v.ToString("0") + "%", v => so.volume = (int)v));
+            Row(c, "Keep ringing for", "Timers and alarms; the card stays until you stop it", SliderBox(5, 300, so.ringSeconds, 5, v => v.ToString("0") + " s", v => so.ringSeconds = (int)v));
             Row(c, "Time format", "HH:mm, HH:mm:ss, h:mm tt …", Field(i.timeFormat, 160, v => i.timeFormat = v));
             Row(c, "Date format", "dddd, d MMMM · ddd d MMM · dd.MM.yyyy …", Field(i.dateFormat, 160, v => i.dateFormat = v));
             Row(c, "Language for dates", "en-GB, pl-PL …", Field(i.culture, 160, v => i.culture = v));

@@ -7,6 +7,55 @@ using System.Web.Script.Serialization;
 
 namespace DropDeck
 {
+    /// <summary>
+    /// Plays a sound file (wav, mp3, wma…) once or on repeat at a volume, through Windows' MCI (no extra libraries).
+    /// One sound at a time per process; call from the UI thread.
+    /// </summary>
+    static class Sound
+    {
+        [System.Runtime.InteropServices.DllImport("winmm.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int mciSendStringW(string cmd, System.Text.StringBuilder ret, int len, IntPtr cb);
+        static bool open;
+        static System.Media.SoundPlayer fallback;
+
+        public static string MediaDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media"); } }
+
+        /// <summary>Setting → file to play (null = silent).</summary>
+        public static string Resolve(string setting, string defaultName)
+        {
+            if (string.Equals(setting, "none", StringComparison.OrdinalIgnoreCase)) return null;
+            string s = string.IsNullOrEmpty(setting) ? defaultName : setting;
+            return Path.IsPathRooted(s) ? s : Path.Combine(MediaDir, s);
+        }
+
+        public static void Play(string path, bool loop, int volume)
+        {
+            Stop();
+            if (path == null) return;
+            if (!File.Exists(path)) { System.Media.SystemSounds.Exclamation.Play(); return; }
+            try
+            {
+                if (mciSendStringW("open \"" + path + "\" type mpegvideo alias ddsound", null, 0, IntPtr.Zero) == 0)
+                {
+                    open = true;
+                    mciSendStringW("setaudio ddsound volume to " + Math.Max(0, Math.Min(1000, volume * 10)), null, 0, IntPtr.Zero);
+                    if (mciSendStringW("play ddsound" + (loop ? " repeat" : ""), null, 0, IntPtr.Zero) == 0) return;
+                    Stop();
+                }
+                // MCI unavailable: plain wav playback (no volume control)
+                fallback = new System.Media.SoundPlayer(path);
+                if (loop) fallback.PlayLooping(); else fallback.Play();
+            }
+            catch { }
+        }
+
+        public static void Stop()
+        {
+            try { if (open) { mciSendStringW("close ddsound", null, 0, IntPtr.Zero); open = false; } } catch { }
+            try { if (fallback != null) { fallback.Stop(); fallback.Dispose(); fallback = null; } } catch { }
+        }
+    }
+
     /// <summary>An alarm clock entry ("HH:mm"); one-off alarms switch themselves off after ringing.</summary>
     public sealed class Alarm
     {
@@ -130,11 +179,14 @@ namespace DropDeck
 
         public void TmReset() { TmRunning = TmPaused = false; }
 
-        public void TmAdjust(int minutes)
+        public void TmAdjust(int minutes) { TmAdjustSeconds(minutes * 60); }
+
+        /// <summary>Any length from 1 second to 24 hours.</summary>
+        public void TmAdjustSeconds(int seconds)
         {
-            var d = TmDuration + TimeSpan.FromMinutes(minutes);
-            if (d < TimeSpan.FromMinutes(1)) d = TimeSpan.FromMinutes(1);
-            if (d > TimeSpan.FromHours(12)) d = TimeSpan.FromHours(12);
+            var d = TmDuration + TimeSpan.FromSeconds(seconds);
+            if (d < TimeSpan.FromSeconds(1)) d = TimeSpan.FromSeconds(1);
+            if (d > TimeSpan.FromHours(24)) d = TimeSpan.FromHours(24);
             TmDuration = d;
         }
 
@@ -196,46 +248,38 @@ namespace DropDeck
             RingTitle = title; RingSub = sub; RingKind = kind; RingEvent = ev;
             RingSince = DateTime.Now;
             if (kind == 2) { StopSound(); Chime(); }
-            else if (!Ringing || player == null) StartSound();
+            else if (!Ringing || !sounding) StartSound(kind);
             Ringing = true;
+        }
+
+        public SoundsCfg Sounds = new SoundsCfg();
+        bool sounding;
+
+        public static string DefaultCalendarSound()
+        {
+            foreach (var n in new[] { "Windows Notify Calendar.wav", "Windows Notify.wav", "notify.wav" })
+                if (File.Exists(Path.Combine(Sound.MediaDir, n))) return n;
+            return "Windows Notify.wav";
         }
 
         void Chime()
         {
-            try
-            {
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media");
-                foreach (var n in new[] { "Windows Notify Calendar.wav", "Windows Notify.wav", "notify.wav" })
-                {
-                    string p = Path.Combine(dir, n);
-                    if (File.Exists(p)) { player = new System.Media.SoundPlayer(p); player.Play(); return; }
-                }
-                System.Media.SystemSounds.Asterisk.Play();
-            }
-            catch { }
+            Sound.Play(Sound.Resolve(Sounds.calendar, DefaultCalendarSound()), false, Sounds.volume);
+            sounding = false;   // plays once
         }
 
         public void StopRinging() { Ringing = false; StopSound(); }
         public void Silence() { StopSound(); }   // keeps showing, stops the noise
 
         // ---- sound ----
-        System.Media.SoundPlayer player;
-
-        void StartSound()
+        void StartSound(int kind)
         {
-            try
-            {
-                string wav = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Media\Alarm01.wav");
-                if (File.Exists(wav)) { player = new System.Media.SoundPlayer(wav); player.PlayLooping(); }
-                else System.Media.SystemSounds.Exclamation.Play();
-            }
-            catch { }
+            string path = Sound.Resolve(kind == 1 ? Sounds.alarm : Sounds.timer, kind == 1 ? "Alarm02.wav" : "Alarm01.wav");
+            Sound.Play(path, true, Sounds.volume);
+            sounding = path != null;
         }
 
-        void StopSound()
-        {
-            try { if (player != null) { player.Stop(); player.Dispose(); player = null; } } catch { }
-        }
+        void StopSound() { Sound.Stop(); sounding = false; }
 
         public static string Fmt(TimeSpan t, bool hundredths)
         {

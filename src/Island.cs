@@ -250,6 +250,7 @@ namespace DropDeck
                 if (old != null) old.Dispose();
             }
             notices.Apply(cfg.island);
+            clocks.Sounds = cfg.sounds;
             RefreshPrivacy();
             stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
             stats.WantFreq = true;
@@ -400,9 +401,15 @@ namespace DropDeck
                 case "tm-close": clocks.TmReset(); if (toolOpen == 2) toolOpen = 0; break;
                 default:
                     int k;
+                    if (id.StartsWith("tm-seg"))
+                    {
+                        var sg = TimerSegs();
+                        if (int.TryParse(id.Substring(6), out k) && k < sg.Count) clocks.TmAdjustSeconds((int)sg[k][0]);
+                        break;
+                    }
                     if (id.StartsWith("tm-p"))
                     {
-                        if (int.TryParse(id.Substring(4), out k) && k < TimerPresets.Length) clocks.TmDuration = TimeSpan.FromMinutes(TimerPresets[k]);
+                        if (int.TryParse(id.Substring(4), out k) && k < TimerPresets.Length) clocks.TmDuration = TimeSpan.FromSeconds(TimerPresets[k]);
                         break;
                     }
                     if (id.StartsWith("cal-d") && int.TryParse(id.Substring(5), out k) && k < calDays.Count)
@@ -430,8 +437,12 @@ namespace DropDeck
             var h = HitAt(ToLogical(new Point(x, y)));
             if (h != null && h.Id.StartsWith("tm-") && !clocks.TmActive)
             {
-                clocks.TmAdjust(delta > 0 ? 1 : -1);   // scroll over the timer to set it
-                Kick();
+                // scroll over hours, minutes or seconds to set that part; anywhere else on the card: minutes
+                int unit = 60, k;
+                var sg = TimerSegs();
+                if (h.Id.StartsWith("tm-seg") && int.TryParse(h.Id.Substring(6), out k) && k < sg.Count) unit = (int)sg[k][0];
+                clocks.TmAdjustSeconds(delta > 0 ? unit : -unit);
+                Relayout();   // 59:59 → 1:00:00 changes the layout
                 return true;
             }
             if (h != null && h.Id.StartsWith("cal-"))
@@ -868,12 +879,15 @@ namespace DropDeck
                     if (setup)
                     {
                         hits.Add(new Hit { Id = "tm-minus", R = new RectangleF(card.X + 12, y + 30, 32, 32) });
-                        hits.Add(new Hit { Id = "tm-plus", R = new RectangleF(card.X + 182, y + 30, 32, 32) });
+                        hits.Add(new Hit { Id = "tm-plus", R = new RectangleF(card.X + 200, y + 30, 32, 32) });
+                        var segs = TimerSegs();
+                        for (int k = 0; k < segs.Count; k++)   // hours / minutes / seconds: each scrolls (and clicks) on its own
+                            hits.Add(new Hit { Id = "tm-seg" + k, R = new RectangleF(card.X + segs[k][1] - 3, y + 24, segs[k][2] + 6, 46) });
                         hits.Add(new Hit { Id = "tm-start", R = new RectangleF(card.Right - 64, y + 34, 46, 46) });
                         float px = card.X + 12;
                         for (int k = 0; k < TimerPresets.Length; k++)
                         {
-                            float pw = TimerPresets[k] >= 60 ? 40 : 38;
+                            float pw = 40;
                             if (px + pw > card.Right - 12) break;
                             hits.Add(new Hit { Id = "tm-p" + k, R = new RectangleF(px, y + 92, pw, 28) });
                             px += pw + 6;
@@ -1693,7 +1707,26 @@ namespace DropDeck
             return m.ToString(m < 100 ? "0.0" : "0") + " MB/s";
         }
 
-        static readonly int[] TimerPresets = { 1, 3, 5, 10, 15, 30, 60 };
+        static readonly int[] TimerPresets = { 10, 30, 60, 300, 600, 900, 1800, 3600 };   // seconds
+
+        /// <summary>The set-up time's parts as {seconds per step, x (from the card's left), width}: hours/minutes/seconds.</summary>
+        List<float[]> TimerSegs()
+        {
+            string d = Clocks.Fmt(clocks.TmDuration, false);
+            var parts = d.Split(':');
+            float dw = M("0", T.Big), cw = M(":", T.Big);
+            float total = d.Count(char.IsDigit) * dw + (parts.Length - 1) * cw;
+            float x = 48 + (148 - total) / 2;
+            int[] units = parts.Length == 3 ? new[] { 3600, 60, 1 } : new[] { 60, 1 };
+            var l = new List<float[]>();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                float w = parts[i].Length * dw;
+                l.Add(new[] { (float)units[i], x, w });
+                x += w + cw;
+            }
+            return l;
+        }
 
         /// <summary>Time with fixed-width digits so it doesn't jitter while counting.</summary>
         float DrawTime(Graphics g, string s, TFont f, Color c, float x, float y, float h)
@@ -1772,23 +1805,28 @@ namespace DropDeck
                 var card = new RectangleF(Tg.X + 16, Tg.Y + tmY, Tg.Width - 32, setup ? 132 : 96);
                 Theme.Fill(g, card, 20, cardBg);
                 Theme.GlyphAt(g, "hourglass", T.Tiny10, Theme.A(Theme.Faint, ca), card.X + 20, card.Y + 17);
-                Theme.Text(g, setup ? "TIMER · SCROLL TO SET" : "TIMER", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 30, card.Y + 10, 200, 14));
+                Theme.Text(g, setup ? "TIMER · SCROLL HOURS, MINUTES OR SECONDS" : "TIMER", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 30, card.Y + 10, card.Width - 80, 14));
                 if (setup)
                 {
-                    RoundBtn(g, Tg, "tm-minus", "minus", null, false, clocks.TmDuration > TimeSpan.FromMinutes(1), ca, accent);
+                    RoundBtn(g, Tg, "tm-minus", "minus", null, false, clocks.TmDuration > TimeSpan.FromSeconds(1), ca, accent);
                     RoundBtn(g, Tg, "tm-plus", "plus", null, false, true, ca, accent);
-                    string d = Clocks.Fmt(clocks.TmDuration, false);
-                    float dw = M("0", T.Big) * d.Count(char.IsDigit) + M(":", T.Big) * d.Count(ch => ch == ':');
-                    DrawTime(g, d, T.Big, Theme.A(Theme.Fg, ca), card.X + 48 + (132 - dw) / 2, card.Y + 23, 46);
+                    var segs = TimerSegs();
+                    for (int k = 0; k < segs.Count; k++)
+                    {
+                        float hs = HL_("tm-seg" + k);
+                        if (hs > 0.01f) Theme.Fill(g, new RectangleF(card.X + segs[k][1] - 3, card.Y + 24, segs[k][2] + 6, 46), 10, Theme.A(Color.FromArgb((int)(32 * hs), 255, 255, 255), ca));
+                    }
+                    DrawTime(g, Clocks.Fmt(clocks.TmDuration, false), T.Big, Theme.A(Theme.Fg, ca), card.X + segs[0][1], card.Y + 23, 46);
                     RoundBtn(g, Tg, "tm-start", "play", null, true, true, ca, accent);
                     for (int k = 0; k < TimerPresets.Length; k++)
                     {
                         var ph = hits.FirstOrDefault(x => x.Id == "tm-p" + k);
                         if (ph == null) break;
                         var r = new RectangleF(Tg.X + ph.R.X, Tg.Y + ph.R.Y, ph.R.Width, ph.R.Height);
-                        bool on = clocks.TmDuration == TimeSpan.FromMinutes(TimerPresets[k]);
+                        int ps = TimerPresets[k];
+                        bool on = clocks.TmDuration == TimeSpan.FromSeconds(ps);
                         Theme.Fill(g, r, 14, Theme.A(on ? accent : Color.FromArgb((int)(22 + 26 * HL_(ph.Id)), 255, 255, 255), ca));
-                        Theme.Text(g, TimerPresets[k] >= 60 ? (TimerPresets[k] / 60) + "h" : TimerPresets[k] + "m", T.BodyBold, Theme.A(Color.White, ca), r, StringAlignment.Center, false);
+                        Theme.Text(g, ps < 60 ? ps + "s" : ps < 3600 ? (ps / 60) + "m" : (ps / 3600) + "h", T.BodyBold, Theme.A(Color.White, ca), r, StringAlignment.Center, false);
                     }
                 }
                 else
@@ -2574,7 +2612,7 @@ namespace DropDeck
         {
             tickCount++;
             CheckTimer();
-            if (clocks.Ringing && (DateTime.Now - clocks.RingSince).TotalSeconds > 60) clocks.Silence();   // sound stops after a minute; the card stays
+            if (clocks.Ringing && (DateTime.Now - clocks.RingSince).TotalSeconds > cfg.sounds.ringSeconds) clocks.Silence();   // sound stops after a minute; the card stays
             notices.Poll(tickCount);
             if (Mode == Mode.Ring) Kick();
             if (Mode == Mode.Peek)   // the tiles only show in the opened island
