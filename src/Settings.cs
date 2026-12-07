@@ -513,7 +513,7 @@ namespace DropDeck
                 };
                 chips.Children.Add(cb);
             }
-            WideRow(c, "System info", "Click one in the island to open Task Manager. Volume: scroll over it to change, click to mute.", chips);
+            WideRow(c, "System info", "Hover for details. Click: Task Manager (Disk lists all drives, Network opens Resource Monitor). Volume: scroll to change, click to mute.", chips);
         }
 
         void PageClipboard()
