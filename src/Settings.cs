@@ -983,7 +983,9 @@ namespace DropDeck
                     var when = e.RemindBase.AddMinutes(-m);
                     at = when.ToString("ddd d MMM, HH:mm", ci) + (when < DateTime.Now ? " · passed" : "");
                 }
-                Row(c, EventStore.RemindLabel(m), at, Btn("Remove", false, delegate { e.reminders.RemoveAll(x => x == m); refreshItem(); SaveEventsSoon(); rebuild(); }));
+                var rm = Btn("Remove", false, delegate { e.reminders.RemoveAll(x => x == m); refreshItem(); SaveEventsSoon(); rebuild(); });
+                rm.HorizontalAlignment = HorizontalAlignment.Left;
+                Row(c, EventStore.RemindLabel(m), at, rm);
             }
             int[] presets = { 0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080 };
             string[] names = { "At the start", "5 min", "10 min", "15 min", "30 min", "1 h", "2 h", "1 day", "2 days", "1 week" };
