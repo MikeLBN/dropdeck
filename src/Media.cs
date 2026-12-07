@@ -151,6 +151,7 @@ namespace DropDeck
         readonly Dictionary<string, object> sessionsByKey = new Dictionary<string, object>();
         readonly Dictionary<string, bool> wasPlaying = new Dictionary<string, bool>();
         volatile string pinned;   // the source the user chose (or that most recently started playing)
+        readonly HashSet<string> dismissed = new HashSet<string>();   // sources the user closed (app + title), until they play again
 
         void Poll()
         {
@@ -164,6 +165,11 @@ namespace DropDeck
                     {
                         var mi = Read(sObj);
                         if (mi == null) continue;
+                        lock (dismissed)
+                        {
+                            if (mi.Playing) dismissed.Remove(ArtKey(mi));   // playing again: it's back
+                            else if (dismissed.Contains(ArtKey(mi))) continue;
+                        }
                         int n;
                         seen.TryGetValue(mi.AppId, out n);
                         seen[mi.AppId] = n + 1;
@@ -341,6 +347,24 @@ namespace DropDeck
                 object s;
                 if (key != null && sessionsByKey.TryGetValue(key, out s)) CallAsync(s, tSession, "TryPlayAsync");
             });
+        }
+
+        /// <summary>
+        /// Close a source: Windows won't let anyone but the app end its media session, so ask the app to stop
+        /// (most browsers then drop the session) and hide it here until it plays again.
+        /// </summary>
+        public void Dismiss(MediaInfo m)
+        {
+            if (m == null) return;
+            lock (dismissed) dismissed.Add(ArtKey(m));
+            if (pinned == m.Key) pinned = null;
+            string key = m.Key;
+            Enqueue(() =>
+            {
+                object s;
+                if (key != null && sessionsByKey.TryGetValue(key, out s)) { try { CallAsync(s, tSession, "TryStopAsync"); } catch { } }
+            });
+            wake.Set();
         }
 
         /// <summary>Play/pause a source that isn't the main one.</summary>

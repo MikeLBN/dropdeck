@@ -919,6 +919,7 @@ namespace DropDeck
                     var row = new RectangleF(16, y, tw - 32, 44);
                     hits.Add(new Hit { Id = "src" + k, R = row });
                     hits.Add(new Hit { Id = "srcpp" + k, R = new RectangleF(row.Right - 42, y + 7, 30, 30) });
+                    if (!media.Others[k].Playing) hits.Add(new Hit { Id = "srcx" + k, R = new RectangleF(row.Right - 76, y + 9, 26, 26) });
                     y += 50;
                 }
                 y += 4;
@@ -2080,10 +2081,11 @@ namespace DropDeck
                 if (h == null) break;
                 var o = media.Others[k];
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
-                float hv = Math.Max(HL_("src" + k), HL_("srcpp" + k));
+                float hv = Math.Max(HL_("src" + k), Math.Max(HL_("srcpp" + k), HL_("srcx" + k)));
                 Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(12 + 14 * hv), 255, 255, 255), ca));
                 Art(g, o.Art, new RectangleF(r.X + 8, r.Y + 7, 30, 30), 7, ca, accent);
-                float tx = r.X + 48, tW = r.Width - 48 - 52;
+                bool canX = hits.Any(x => x.Id == "srcx" + k);
+                float tx = r.X + 48, tW = r.Width - 48 - 52 - (canX ? 30 : 0);
                 Theme.Text(g, string.IsNullOrEmpty(o.Title) ? o.Artist : o.Title, T.BodyBold, Theme.A(o.Playing ? Theme.Fg : Theme.Sub, ca), new RectangleF(tx, r.Y + 5, tW, 18));
                 Theme.Text(g, o.App + (string.IsNullOrEmpty(o.Artist) || string.IsNullOrEmpty(o.Title) ? "" : " · " + o.Artist), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(tx, r.Y + 22, tW, 16));
                 var pp = hits.FirstOrDefault(x => x.Id == "srcpp" + k);
@@ -2093,6 +2095,15 @@ namespace DropDeck
                     float hp = HL_("srcpp" + k);
                     Theme.Circle(g, cx, cy, 14, Theme.A(Color.FromArgb((int)(30 + 40 * hp), 255, 255, 255), ca * (o.CanPlayPause ? 1f : 0.4f)));
                     Theme.GlyphAt(g, o.Playing ? "pause" : "play", T.Tiny10, Theme.A(Theme.Fg, ca), cx, cy);
+                }
+                var xh = hits.FirstOrDefault(x => x.Id == "srcx" + k);
+                if (xh != null)
+                {
+                    // close (stop + hide): appears with the row's hover
+                    float cx = Tg.X + xh.R.X + xh.R.Width / 2, cy = Tg.Y + xh.R.Y + xh.R.Height / 2, hx = HL_("srcx" + k);
+                    float a = 0.35f + 0.65f * hv;
+                    if (hx > 0.01f) Theme.Circle(g, cx, cy, 12, Theme.A(Color.FromArgb((int)(50 * hx), 255, 255, 255), ca));
+                    Theme.GlyphAt(g, "x", T.Tiny10, Theme.A(Theme.Mix(Theme.Faint, Color.White, hx), ca * a), cx, cy);
                 }
             }
         }
@@ -2316,6 +2327,17 @@ namespace DropDeck
             var m = media;
             var mw = app.Media;
             if (m == null || mw == null) return;
+            if (h.Id.StartsWith("srcx"))
+            {
+                int k;
+                if (int.TryParse(h.Id.Substring(4), out k) && k < m.Others.Count)
+                {
+                    mw.Dismiss(m.Others[k]);
+                    m.Others.RemoveAt(k);   // gone right away; the next poll agrees
+                    Relayout();
+                }
+                return;
+            }
             if (h.Id.StartsWith("srcpp"))
             {
                 int k;
