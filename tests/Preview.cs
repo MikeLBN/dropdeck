@@ -93,6 +93,10 @@ namespace DropDeck
             string cfgPath = Path.Combine(tmp, "config.json");
             cfg.Save(cfgPath);
             SettingsWindow.PreviewEvents = Island.SampleEvents();
+            var pa = new System.Collections.Generic.List<Alarm>();
+            var a1 = new Alarm { daily = true, label = "Wake up" }; a1.Set(6, 45); pa.Add(a1);
+            var a2 = new Alarm { on = false }; a2.Set(13, 30); pa.Add(a2);
+            SettingsWindow.PreviewAlarms = pa;
             SettingsApp.RenderPages(cfgPath, outDir);
             Console.WriteLine("Previews written to " + outDir);
             return 0;

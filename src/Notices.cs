@@ -131,7 +131,7 @@ namespace DropDeck
         // ---- default sound output --------------------------------------------------------------
 
         string lastDev;
-        public string OutputName = "";   // the volume tile shows it on hover
+        public string OutputName = "", OutputShort = "";   // the volume tile shows the device
         AudioClient client;
         readonly Timer audioT = new Timer { Interval = 300 };
         readonly HashSet<string> logged = new HashSet<string>();
@@ -176,7 +176,7 @@ namespace DropDeck
                 lastDev = id;
                 string name = null, adapter = null; int form = -1;
                 try { Describe(dev, out name, out adapter, out form); } catch (Exception ex) { LogOnce(ex); }   // a missing name mustn't stop the pop-up
-                if (name != null) OutputName = string.IsNullOrEmpty(adapter) ? name : name + " · " + adapter;
+                if (name != null) { OutputName = string.IsNullOrEmpty(adapter) ? name : name + " · " + adapter; OutputShort = name; }
                 if (first || cfg == null || !cfg.notifyAudio) return;
                 string icon = form == 3 || form == 5 ? "headphones" : form == 8 ? "monitor" : "speaker";
                 island.Osd(icon, string.IsNullOrEmpty(name) ? "Sound output" : name, string.IsNullOrEmpty(adapter) ? "Sound output changed" : adapter, null,

@@ -55,8 +55,10 @@ namespace DropDeck
 
     sealed class SettingsWindow : Window
     {
-        public static readonly string[] Pages = { "General", "Island", "Calendar", "Clipboard", "Folders", "Actions", "Tools", "About" };
-        static readonly string[] PageGlyphs = { "settings", "monitor", "calendar", "clipboard", "folder", "zap", "wrench", "info" };
+        // controls (things you use) first, then settings (how DropDeck behaves)
+        public static readonly string[] Pages = { "Calendar", "Alarms", "General", "Island", "Clipboard", "Folders", "Actions", "Tools", "About" };
+        static readonly string[] PageGlyphs = { "calendar", "alarm-clock", "settings", "monitor", "clipboard", "folder", "zap", "wrench", "info" };
+        const int FirstSettingsPage = 2;
 
         readonly string path;
         Config cfg;
@@ -111,6 +113,12 @@ namespace DropDeck
             var navPanel = new StackPanel();
             for (int i = 0; i < Pages.Length; i++)
             {
+                if (i == 0 || i == FirstSettingsPage)
+                {
+                    var head = new TextBlock { Text = i == 0 ? "CONTROLS" : "SETTINGS", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, i == 0 ? 4 : 18, 0, 6) };
+                    head.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
+                    navPanel.Children.Add(head);
+                }
                 string name = Pages[i];
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
                 var navIcon = Ico(PageGlyphs[i], 17, null);
@@ -145,6 +153,7 @@ namespace DropDeck
         {
             if (saveT.IsEnabled) { saveT.Stop(); Save(); }   // don't lose the last change
             if (evSaveT.IsEnabled) SaveEventsNow();
+            if (alSaveT.IsEnabled) { alSaveT.Stop(); try { AlarmStore.Save(alarmList); } catch { } }
             base.OnClosing(e);
         }
 
@@ -425,6 +434,7 @@ namespace DropDeck
                 case "Tools": PageTools(); break;
                 case "About": PageAbout(); break;
                 case "Calendar": PageCalendar(); break;
+                case "Alarms": PageAlarms(); break;
             }
             scroller.ScrollToTop();
             loading = false;
@@ -823,6 +833,71 @@ namespace DropDeck
             loading = false;
         }
 
+        // ---- alarms ----------------------------------------------------------------------------
+
+        List<Alarm> alarmList;
+        public static List<Alarm> PreviewAlarms;   // CI preview: never saved
+        readonly DispatcherTimer alSaveT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        bool alSaveHooked;
+
+        void SaveAlarmsSoon()
+        {
+            if (PreviewAlarms != null) return;
+            if (!alSaveHooked) { alSaveHooked = true; alSaveT.Tick += delegate { alSaveT.Stop(); try { AlarmStore.Save(alarmList); savedLabel.Text = "✓  Saved"; savedT.Stop(); savedT.Start(); } catch { } }; }
+            alSaveT.Stop(); alSaveT.Start();
+        }
+
+        void PageAlarms()
+        {
+            if (!alSaveT.IsEnabled) alarmList = PreviewAlarms ?? AlarmStore.Load();   // the island may have changed them
+            var l = alarmList;
+            Para("Alarms ring in the island with the sound from Island → Timer, alarm and calendar sounds. " +
+                 "Five minutes before, the island counts down with Snooze and Dismiss. You can also add and change alarms in the island: click the time, then Alarm.");
+            var c = Card();
+            if (l.Count == 0) Para("No alarms yet.", c);
+            foreach (var a0 in l.OrderBy(x => x.time).ToList())
+            {
+                var a = a0;
+                var g = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+                foreach (var w in new[] { new GridLength(84), new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+
+                var time = Field(a.time, 72, v =>
+                {
+                    int h, m;
+                    if (EventStore.ParseTime(v, out h, out m)) { a.Set(h, m); a.on = true; SaveAlarmsSoon(); }
+                });
+                time.ToolTip = "e.g. 7:30 or 0730";
+                time.FontSize = 15; time.FontWeight = FontWeights.SemiBold;
+                g.Children.Add(time);
+                var label = Field(a.label ?? "", double.NaN, v => { a.label = v.Trim(); SaveAlarmsSoon(); });
+                label.ToolTip = "Name (optional): shows when it rings";
+                label.Margin = new Thickness(0, 0, 10, 0);
+                Grid.SetColumn(label, 1); g.Children.Add(label);
+                var rep = Seg(new[] { "Once", "Daily" }, new[] { "once", "daily" }, a.daily ? "daily" : "once", v => { a.daily = v == "daily"; SaveAlarmsSoon(); });
+                ((FrameworkElement)rep).Margin = new Thickness(0, 0, 10, 0);
+                Grid.SetColumn((UIElement)rep, 2); g.Children.Add((UIElement)rep);
+                var on = Toggle(a.on, v => { a.on = v; SaveAlarmsSoon(); });
+                ((FrameworkElement)on).Margin = new Thickness(0, 0, 10, 0);
+                ((FrameworkElement)on).VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn((UIElement)on, 3); g.Children.Add((UIElement)on);
+                var del = Btn("Remove", false, delegate { l.Remove(a); SaveAlarmsSoon(); ShowPage("Alarms"); });
+                del.Margin = new Thickness(0);
+                Grid.SetColumn(del, 4); g.Children.Add(del);
+                c.Children.Add(g);
+            }
+            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            bar.Children.Add(Btn("Add alarm", true, delegate
+            {
+                var a = new Alarm();
+                a.Set(DateTime.Now.AddHours(1).Hour, 0);
+                l.Add(a);
+                SaveAlarmsSoon();
+                ShowPage("Alarms");
+            }));
+            pageHost.Children.Add(bar);
+        }
+
         // ---- calendar --------------------------------------------------------------------------
 
         List<CalEvent> events;
@@ -877,6 +952,7 @@ namespace DropDeck
             try { p = File.ReadAllLines(req); File.Delete(req); } catch { return; }
             if (p.Length == 0 || p[0] != "calendar") return;
             if (evSaveT.IsEnabled) SaveEventsNow();
+            if (alSaveT.IsEnabled) { alSaveT.Stop(); try { AlarmStore.Save(alarmList); } catch { } }
             events = null;
             var l = Events();
             string id = p.Length > 1 ? p[1] : "";

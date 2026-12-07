@@ -141,7 +141,7 @@ namespace DropDeck
             poll.Tick += delegate { OnPoll(); };
             dwellT.Tick += delegate { dwellT.Stop(); OnDwell(); };
             endDragT.Tick += delegate { endDragT.Stop(); if (Mode == Mode.Drag || Mode == Mode.DragOver) SetMode(Mode.Idle); };
-            alarmSaveT.Tick += delegate { alarmSaveT.Stop(); AlarmStore.Save(alarms); };
+            alarmSaveT.Tick += delegate { alarmSaveT.Stop(); AlarmStore.Save(alarms); alarmsStamp = StampOf(AlarmStore.FilePath); };
             osdT.Tick += delegate
             {
                 osdT.Stop(); osdTitle = null;
@@ -166,10 +166,23 @@ namespace DropDeck
         }
 
         /// <summary>Fires every notification whose moment passed since the last check (missed ones while DropDeck was off stay quiet).</summary>
+        DateTime alarmsStamp = StampOf(AlarmStore.FilePath);
+
+        /// <summary>Control Center edits alarms too; pick up its changes (unless ours are still waiting to be saved).</summary>
+        void ReloadAlarms()
+        {
+            if (alarmSaveT.Enabled) return;
+            var t = StampOf(AlarmStore.FilePath);
+            if (t == alarmsStamp) return;
+            alarmsStamp = t;
+            alarms = AlarmStore.Load();
+            if (Mode == Mode.Peek && toolOpen == 3) Relayout();
+        }
+
         bool CheckReminders()
         {
             var now = DateTime.Now;
-            if (tickCount % 2 == 0) ReloadEvents();
+            if (tickCount % 2 == 0) { ReloadEvents(); ReloadAlarms(); }
             CalEvent hit = null;
             foreach (var e in events)
             {
@@ -1057,7 +1070,12 @@ namespace DropDeck
                 case "battery":
                     if (stats.Charging) return stats.Battery >= 99 ? "Full" : "Charging";
                     return stats.BatteryLeftMin > 0 ? (stats.BatteryLeftMin >= 60 ? stats.BatteryLeftMin / 60 + "h " : "") + stats.BatteryLeftMin % 60 + "m left" : "On battery";
-                case "volume": return string.IsNullOrEmpty(notices.OutputName) ? null : notices.OutputName;
+                case "volume":
+                {
+                    float lv; bool mu;
+                    if (string.IsNullOrEmpty(notices.OutputShort) || !Volume.TryGet(out lv, out mu)) return null;
+                    return mu ? "Muted" : (lv * 100).ToString("0") + "%";
+                }
                 case "net": return stats.NetIp.Length > 0 ? stats.NetIp : "Offline";
                 case "uptime":
                 {
@@ -1140,7 +1158,7 @@ namespace DropDeck
         readonly Dictionary<string, double> scrollSince = new Dictionary<string, double>();
 
         /// <summary>Text that fits sits right-aligned; text that doesn't pauses a moment, then scrolls through (clipped to the rect).</summary>
-        void Scroll(Graphics g, string key, bool on, string s, TFont f, Color c, RectangleF r)
+        void Scroll(Graphics g, string key, bool on, string s, TFont f, Color c, RectangleF r, Color bg)
         {
             double now = watch.Elapsed.TotalSeconds;
             if (!on) { scrollSince.Remove(key); }
@@ -1158,6 +1176,13 @@ namespace DropDeck
             g.IntersectClip(r);
             Theme.Text(g, s, f, c, new RectangleF(r.X - off, r.Y, w + 4, r.Height));
             if (off > 0) Theme.Text(g, s, f, c, new RectangleF(r.X - off + span, r.Y, w + 4, r.Height));
+            // soft edges, as on the island's song title
+            float fe = Math.Min(12f, r.Width / 5);
+            if (off > 0)
+                using (var lb = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, fe + 2, r.Height), bg, Color.FromArgb(0, bg), 0f))
+                    g.FillRectangle(lb, r.X, r.Y, fe, r.Height);
+            using (var rb = new LinearGradientBrush(new RectangleF(r.Right - fe - 1, r.Y, fe + 2, r.Height), Color.FromArgb(0, bg), bg, 0f))
+                g.FillRectangle(rb, r.Right - fe, r.Y, fe, r.Height);
             g.Restore(st);
         }
 
@@ -1544,7 +1569,9 @@ namespace DropDeck
                 float hs = Math.Max(HL_(h.Id), ah);   // hovering the tile's icon button still counts as hovering the tile
                 bool active = key == "disk" && disksOpen;
                 string sec = ChipSecondary(key);
-                Theme.Fill(g, r, 10, Theme.A(Color.FromArgb((int)(18 + 22 * hs + (active ? 16 : 0)), 255, 255, 255), ca));
+                int chipA = (int)(18 + 22 * hs + (active ? 16 : 0));
+                Theme.Fill(g, r, 10, Theme.A(Color.FromArgb(chipA, 255, 255, 255), ca));
+                Color chipBg = Theme.Mix(Theme.Bg, Color.White, chipA / 255f);   // what the fades blend into
                 var clip = g.Save();
                 g.IntersectClip(r);
                 float actW = actId != null ? 22 : 0;
@@ -1563,7 +1590,7 @@ namespace DropDeck
                         Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36 + half, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
                     }
                     if (hs > 0.01f)
-                        Scroll(g, key, hs > 0.5f, sec, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44 - actW, 26));
+                        Scroll(g, key, hs > 0.5f, sec, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44 - actW, 26), chipBg);
                 }
                 else
                 {
@@ -1577,11 +1604,11 @@ namespace DropDeck
                     // tiles with a bar keep the text in the top line; tiles without one (uptime) centre it
                     float vy = c.Item3 >= 0 ? r.Y + 2 : r.Y, vh = c.Item3 >= 0 ? 17 : r.Height;
                     if (sec == null || hs < 0.99f)
-                        Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (sec == null ? 1 : 1 - hs)), new RectangleF(r.X + 30, vy - (sec == null ? 0 : hs * 8), r.Width - 30 - right, vh), StringAlignment.Far, false);
+                        Scroll(g, "p-" + key, true, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (sec == null ? 1 : 1 - hs)), new RectangleF(r.X + 30, vy - (sec == null ? 0 : hs * 8), r.Width - 30 - right, vh), chipBg);
                     if (sec != null && hs > 0.01f)
                     {
                         float sx = wide ? r.X + 8 : r.X + 26;
-                        Scroll(g, key, hs > 0.5f, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, vy + (1 - hs) * 8, r.Right - right - sx, vh));
+                        Scroll(g, key, hs > 0.5f, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, vy + (1 - hs) * 8, r.Right - right - sx, vh), chipBg);
                     }
                     if (key == "disk" && cv > 0.01f) Theme.GlyphAt(g, active ? "chevron-up" : "chevron-down", T.Tiny10, Theme.A(Theme.Sub, ca * cv), r.Right - 12, r.Y + 10.5f);
                 }
@@ -1678,8 +1705,9 @@ namespace DropDeck
                     case "volume":
                     {
                         float lv; bool mu;
+                        string dev = notices.OutputShort;   // the device up front, the level on hover
                         if (Volume.TryGet(out lv, out mu))
-                            l.Add(Tuple.Create("VOL", mu ? "Muted" : (lv * 100).ToString("0") + "%", mu ? 0f : lv, mu ? Theme.Faint : Color.FromArgb(255, 214, 10)));
+                            l.Add(Tuple.Create("VOL", !string.IsNullOrEmpty(dev) ? dev : mu ? "Muted" : (lv * 100).ToString("0") + "%", mu ? 0f : lv, mu ? Theme.Faint : Color.FromArgb(255, 214, 10)));
                         else l.Add(Tuple.Create("VOL", "–", 0f, Theme.Faint));   // enabled: always there (the reason it can't read goes to errors.log)
                         break;
                     }
@@ -1956,7 +1984,7 @@ namespace DropDeck
                 if (a.on)
                 {
                     var u = a.Until(now);
-                    string s = "in " + (u.TotalHours >= 1 ? (int)u.TotalHours + " h " + u.Minutes + " min" : Math.Max(1, (int)Math.Ceiling(u.TotalMinutes)) + " min");
+                    string s = (string.IsNullOrEmpty(a.label) ? "" : a.label + " · ") + "in " + (u.TotalHours >= 1 ? (int)u.TotalHours + " h " + u.Minutes + " min" : Math.Max(1, (int)Math.Ceiling(u.TotalMinutes)) + " min");
                     Theme.Text(g, s, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(dr.Right + 10, dr.Y, Math.Max(10, or.X - dr.Right - 14), dr.Height));
                 }
                 Switch(g, or, a.on, HL_(oo.Id), ca, accent);
@@ -2181,7 +2209,7 @@ namespace DropDeck
             var a = SoonAlarm(out at);
             var first = hits.FirstOrDefault(x => x.Id == "soon-snooze");
             float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 8;
-            Theme.Text(g, "Alarm · " + (a != null ? a.time : ""), T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
+            Theme.Text(g, (a != null ? a.Title + " · " + a.time : "Alarm"), T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
             if (a != null)
                 Theme.Text(g, "Rings in " + Clocks.FmtLeft(at - DateTime.Now) + (a.daily ? " · every day" : ""), T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 56, Tg.Y + 30, textW, 17));
             PillButton(g, Tg, "soon-snooze", "Snooze", false, ca, accent);
@@ -2356,7 +2384,7 @@ namespace DropDeck
                     var a = SoonAlarm(out at);
                     if (a != null)
                     {
-                        if (hn.Id == "soon-snooze") clocks.SnoozeAt(a.time, at.AddMinutes(5));
+                        if (hn.Id == "soon-snooze") clocks.SnoozeAt(a.Title, a.time, at.AddMinutes(5));
                         if (a.daily) clocks.Skip.Add(a.time + "@" + at.ToString("yyyyMMdd", CultureInfo.InvariantCulture));   // just this ring
                         else { a.on = false; SaveAlarmsSoon(); }
                     }

@@ -62,6 +62,9 @@ namespace DropDeck
         public string time = "07:00";
         public bool on = true;
         public bool daily;
+        public string label = "";
+
+        public string Title { get { return string.IsNullOrEmpty(label) ? "Alarm" : label; } }
 
         public void Get(out int h, out int m)
         {
@@ -215,9 +218,9 @@ namespace DropDeck
         public readonly HashSet<string> Skip = new HashSet<string>();   // alarm rings dismissed ahead of time: "07:30@20261208"
 
         /// <summary>Before it rings: ring later instead (the original ring is skipped by the caller).</summary>
-        public void SnoozeAt(string label, DateTime until)
+        public void SnoozeAt(string title, string label, DateTime until)
         {
-            snoozeTitle = "Alarm"; snoozeLabel = label; snoozeKind = 1; snoozeEvent = null;
+            snoozeTitle = title; snoozeLabel = label; snoozeKind = 1; snoozeEvent = null;
             SnoozeUntil = until;
         }
 
@@ -262,7 +265,7 @@ namespace DropDeck
                 if (Skip.Contains(a.time + "@" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture))) continue;
                 lastAlarmKey = key;
                 if (!a.daily) { a.on = false; changed = true; }
-                Ring("Alarm", a.time + (a.daily ? " · every day" : ""), 1, null);
+                Ring(a.Title, a.time + (a.daily ? " · every day" : ""), 1, null);
                 return true;
             }
             return false;
