@@ -76,6 +76,7 @@ namespace DropDeck
         List<Alarm> alarms = AlarmStore.Load();
         readonly Timer alarmSaveT = new Timer { Interval = 700 };
         readonly Notices notices;
+        bool osdFromPin;
         string osdIcon, osdTitle, osdSub, osdValue; Color osdColor, osdValColor; DateTime osdUntil;
         readonly Timer osdT = new Timer();
 
@@ -141,7 +142,12 @@ namespace DropDeck
             dwellT.Tick += delegate { dwellT.Stop(); OnDwell(); };
             endDragT.Tick += delegate { endDragT.Stop(); if (Mode == Mode.Drag || Mode == Mode.DragOver) SetMode(Mode.Idle); };
             alarmSaveT.Tick += delegate { alarmSaveT.Stop(); AlarmStore.Save(alarms); };
-            osdT.Tick += delegate { osdT.Stop(); osdTitle = null; if (Mode == Mode.Idle) Relayout(); };
+            osdT.Tick += delegate
+            {
+                osdT.Stop(); osdTitle = null;
+                if (osdFromPin) { osdFromPin = false; if (Mode == Mode.Idle) SetMode(Mode.Idle); }   // back to the kept-open island
+                else if (Mode == Mode.Idle) Relayout();
+            };
             notices = new Notices(this);
         }
 
@@ -213,11 +219,13 @@ namespace DropDeck
         public void Osd(string icon, string title, string sub, string value, Color color, Color valColor, double secs, bool overFullscreen = true)
         {
             if (fullscreen && cfg.hideInFullscreen && !overFullscreen) return;
-            if (Mode != Mode.Idle) return;   // opened, dropping, ringing…: not now
+            bool fromPinned = Mode == Mode.Peek && Pinned && hoverId == null && !Bounds.Contains(Cursor.Position);
+            if (Mode != Mode.Idle && !fromPinned && !osdFromPin) return;   // opened by hand, dropping, ringing…: not now
             osdIcon = icon; osdTitle = title; osdSub = sub; osdValue = value; osdColor = color; osdValColor = valColor;
             osdUntil = DateTime.Now.AddSeconds(secs);
             osdT.Stop(); osdT.Interval = Math.Max(300, (int)(secs * 1000)); osdT.Start();
-            Relayout();
+            if (fromPinned) { osdFromPin = true; SetMode(Mode.Idle); }   // kept open: shrink into the pop-up, reopen after
+            else Relayout();
         }
 
         bool OsdActive() { return osdTitle != null && DateTime.Now < osdUntil; }
@@ -589,7 +597,7 @@ namespace DropDeck
             if (m == Mode.Idle && clocks.Ringing) m = Mode.Ring;
             else if (m == Mode.Idle && alertOn) m = Mode.Alert;
             else if (m == Mode.Idle && donePending) { donePending = false; doneUntil = DateTime.Now.AddSeconds(9); m = Mode.Done; }
-            else if (m == Mode.Idle && cfg.island.keepOpen && cfg.island.enabled) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
+            else if (m == Mode.Idle && cfg.island.keepOpen && cfg.island.enabled && !osdFromPin) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
             Mode = m;
             hoverId = null;
             ghost = false;
