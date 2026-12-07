@@ -1040,8 +1040,8 @@ namespace DropDeck
                 if (run.Count > 1)
                 {
                     marqueeActive = true;   // keep frames coming for the crossfade
-                    double t = watch.Elapsed.TotalSeconds, ph = t % per;
-                    idx = (int)(t / per) % run.Count;
+                    double now = watch.Elapsed.TotalSeconds, ph = now % per;
+                    idx = (int)(now / per) % run.Count;
                     a = (float)Math.Max(0, Math.Min(1, Math.Min(ph / fade, (per - ph) / fade)));
                     a = a * a * (3 - 2 * a);
                     dy = (ph < per / 2 ? 1 : -1) * (1 - a) * 7;
