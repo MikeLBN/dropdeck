@@ -377,7 +377,7 @@ namespace DropDeck
             Caption("Position");
             c = Card();
             Row(c, "Where", "Click a spot on the screen", PositionPicker());
-            Row(c, "Shape", "Notch: flush with the screen edge, like a MacBook notch",
+            Row(c, "Shape", "Notch: a Firefox-style tab hanging from the screen edge",
                 Seg(new[] { "Island", "Notch" }, new[] { "pill", "notch" }, cfg.island.style, v => cfg.island.style = v));
             Row(c, "Distance from edge", "Also the margin from the side in a corner (a notch always touches the edge)", SliderBox(0, 48, cfg.offset, 1, v => v.ToString("0") + " px", v => cfg.offset = (int)v));
             int n = 1;

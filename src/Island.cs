@@ -967,7 +967,7 @@ namespace DropDeck
                 return;
             }
             RectangleF S = Shape(sw.V, sh.V);
-            RectangleF SR = Notch ? RectangleF.Inflate(S, 12, 0) : S;   // the notch's ears reach a little past its sides
+            RectangleF SR = Notch ? RectangleF.Inflate(S, 22, 0) : S;   // the tab's flares reach past its sides
             var R = Rectangle.FromLTRB((int)Math.Floor(SR.Left * scale) - 2, (int)Math.Floor(SR.Top * scale) - 2,
                                        (int)Math.Ceiling(SR.Right * scale) + 2, (int)Math.Ceiling(SR.Bottom * scale) + 2);
             R.Intersect(new Rectangle(0, 0, surf.W, surf.H));
@@ -1061,7 +1061,7 @@ namespace DropDeck
         GraphicsPath IslandPath(RectangleF S, float rad, bool closed)
         {
             if (!Notch) return Theme.RR(S, rad);
-            return Theme.Notch(S, Math.Min(rad * 0.72f + 2, S.Height), Math.Min(10f, S.Height / 3f), cfg.Bottom, closed);
+            return Theme.Notch(S, cfg.Bottom, closed);
         }
 
         static RectangleF AtTg(RectangleF Tg, RectangleF r) { return new RectangleF(Tg.X + r.X, Tg.Y + r.Y, r.Width, r.Height); }
@@ -2259,7 +2259,7 @@ namespace DropDeck
             sw.Snap(); sh.Snap(); sr.Snap();
             sw.V = sw.T = tw; sh.V = sh.T = th; sr.V = sr.T = tr;
             RectangleF S = Shape(tw, th);
-            int pad = 16;
+            int pad = Notch ? 48 : 16;
             var bmp = new Bitmap((int)Math.Ceiling(tw * renderScale) + pad * 2, (int)Math.Ceiling(th * renderScale) + pad * 2, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(bmp))
             {

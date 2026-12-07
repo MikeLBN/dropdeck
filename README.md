@@ -15,7 +15,7 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 | A Bluetooth device connects | The island shows its name and battery level, when the device reports one. |
 | Several jobs run at once | The island takes turns showing each one (1/3, 2/3 …) with a short crossfade. |
 | Charger, battery, sound output, Caps/Num Lock change | The island briefly shows it (each can be turned off in Control Center → Island → Notifications). |
-| You prefer a notch | Control Center → General → Position → Shape: **Notch** sits flush with the screen edge, like a MacBook notch. |
+| You prefer a notch | Control Center → General → Position → Shape: **Notch** hangs from the screen edge in the shape of a Firefox (Australis) tab. |
 | A download, conversion or archive finishes | A card names the file it produced, with **Open** and **Folder** buttons. |
 | You copy a video link | Hover it for **Play in MPC-HC** (streams it) or download it: **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. Dragged or copied video/audio files also get **Play in MPC-HC**. |
 | A job runs | Progress ring and %, then ✓ Done, or a red alert you click to open the log |

@@ -85,22 +85,25 @@ namespace DropDeck
         // ---- drawing helpers -------------------------------------------------
 
         /// <summary>
-        /// Notch: flush with the screen edge (top, or bottom when <paramref name="bottom"/>), rounded on the open side,
-        /// with small inward-curved "ears" where it meets the edge. Open = sides and the free edge only (for the outline).
+        /// Notch in the shape of a Firefox Australis tab, hanging from the screen edge (top, or bottom when
+        /// <paramref name="bottom"/>): each side is an S-curve that flares out where it meets the edge and rounds into the
+        /// free edge. Short shapes are one continuous S (the classic tab); taller ones get a straight run in between.
+        /// Open = sides and free edge only (for the outline).
         /// </summary>
-        public static GraphicsPath Notch(RectangleF r, float rad, float ear, bool bottom, bool closed)
+        public static GraphicsPath Notch(RectangleF r, bool bottom, bool closed)
         {
-            rad = Math.Max(0.5f, Math.Min(rad, Math.Min(r.Width / 2f, r.Height - ear)));
-            ear = Math.Max(0.5f, Math.Min(ear, r.Height - rad));
-            float x = r.X, t = r.Y, R = r.Right, B = r.Bottom, d = rad * 2, e2 = ear * 2;
+            float x = r.X, t = r.Y, R = r.Right, B = r.Bottom;
+            float c = Math.Max(1f, Math.Min(r.Height / 2f, 20f));    // height of each half of the S
+            float f = Math.Min(c * 0.95f, r.Width / 4f);             // how far it flares/rounds sideways
             var p = new GraphicsPath();
-            p.AddArc(x - e2, t, e2, e2, 270, 90);           // left ear
-            p.AddLine(x, t + ear, x, B - rad);
-            p.AddArc(x, B - d, d, d, 180, -90);
-            p.AddLine(x + rad, B, R - rad, B);
-            p.AddArc(R - d, B - d, d, d, 90, -90);
-            p.AddLine(R, B - rad, R, t + ear);
-            p.AddArc(R, t, e2, e2, 180, 90);                // right ear
+            // left: concave flare from the edge down to the inflection, straight, then convex into the free edge
+            p.AddBezier(x - f, t, x - f * 0.42f, t, x, t + c * 0.42f, x, t + c);
+            if (B - c > t + c) p.AddLine(x, t + c, x, B - c);
+            p.AddBezier(x, B - c, x, B - c * 0.42f, x + f * 0.42f, B, x + f, B);
+            p.AddLine(x + f, B, R - f, B);
+            p.AddBezier(R - f, B, R - f * 0.42f, B, R, B - c * 0.42f, R, B - c);
+            if (B - c > t + c) p.AddLine(R, B - c, R, t + c);
+            p.AddBezier(R, t + c, R, t + c * 0.42f, R + f * 0.42f, t, R + f, t);
             if (closed) p.CloseFigure();
             if (bottom)
                 using (var m = new Matrix(1, 0, 0, -1, 0, t + B)) p.Transform(m);
