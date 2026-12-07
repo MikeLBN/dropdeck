@@ -43,7 +43,7 @@ namespace DropDeck
                     if (u.IsNewer && u.Tag != announced)
                     {
                         announced = u.Tag;
-                        Island.BeginInvoke((MethodInvoker)delegate { Island.Flash("DropDeck " + u.Tag.TrimStart('v') + " is available · Settings → About", true, null); });
+                        Island.BeginInvoke((MethodInvoker)delegate { Island.Flash("DropDeck " + u.Tag.TrimStart('v') + " is available · Control Center → About", true, null); });
                     }
                 }
                 catch { }
@@ -136,7 +136,7 @@ namespace DropDeck
             miPause = new ToolStripMenuItem("Pause drag && clipboard popups", null, delegate { Paused = !Paused; miPause.Checked = Paused; });
             menu.Items.Add(miPause);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Settings…", null, delegate { OpenSettings(); });
+            menu.Items.Add("Control Center…", null, delegate { OpenSettings(); });
             menu.Items.Add("Edit settings file…", null, delegate { Start("notepad.exe", "\"" + ConfigPath + "\""); });
             menu.Items.Add("Reload settings", null, delegate { Reload(true); });
             menu.Items.Add("Open logs folder", null, delegate { Start("explorer.exe", "\"" + LogDir + "\""); });
@@ -168,7 +168,7 @@ namespace DropDeck
             Start(Application.ExecutablePath, "--settings");
         }
 
-        public const string SettingsTitle = "DropDeck Settings";
+        public const string SettingsTitle = "DropDeck Control Center";
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);

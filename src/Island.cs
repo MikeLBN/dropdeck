@@ -60,7 +60,11 @@ namespace DropDeck
         int toolOpen, lastTab = 1;  // clock panel: 0 closed, 1 stopwatch, 2 timer, 3 alarms (opened by clicking the time)
         float swY = -1, tmY = -1, tabsY = -1, alY = -1, calY = -1;
         bool calOpen;               // opened by clicking the date
-        DateTime calMonth = ThisMonth();
+        DateTime calMonth = ThisMonth(), calSel = DateTime.Today;
+        readonly List<DateTime> calDays = new List<DateTime>();
+        readonly List<CalEvent> calList = new List<CalEvent>();   // the selected day's events, as laid out
+        List<CalEvent> events = EventStore.Load();
+        DateTime eventsStamp = StampOf(EventStore.FilePath), remindFrom = DateTime.Now;
         List<Alarm> alarms = AlarmStore.Load();
         readonly Timer alarmSaveT = new Timer { Interval = 700 };
         readonly Notices notices;
@@ -130,6 +134,68 @@ namespace DropDeck
         }
 
         void SaveAlarmsSoon() { alarmSaveT.Stop(); alarmSaveT.Start(); }
+
+        static DateTime StampOf(string p) { try { return File.Exists(p) ? File.GetLastWriteTimeUtc(p) : DateTime.MinValue; } catch { return DateTime.MinValue; } }
+
+        /// <summary>The settings window edits events; pick up its changes.</summary>
+        void ReloadEvents()
+        {
+            var t = StampOf(EventStore.FilePath);
+            if (t == eventsStamp) return;
+            eventsStamp = t;
+            events = EventStore.Load();
+            if (Mode == Mode.Peek && calOpen) Relayout();
+        }
+
+        /// <summary>Fires every notification whose moment passed since the last check (missed ones while DropDeck was off stay quiet).</summary>
+        bool CheckReminders()
+        {
+            var now = DateTime.Now;
+            if (tickCount % 2 == 0) ReloadEvents();
+            CalEvent hit = null;
+            foreach (var e in events)
+            {
+                if (e.Day == DateTime.MinValue || e.reminders == null) continue;
+                foreach (var m in e.reminders)
+                {
+                    var at = e.RemindBase.AddMinutes(-m);
+                    if (at > remindFrom && at <= now) hit = e;
+                }
+            }
+            remindFrom = now;
+            if (hit == null) return false;
+            clocks.RingFor(hit, "");
+            return true;
+        }
+
+        string EventSub(CalEvent e)
+        {
+            var now = DateTime.Now;
+            var today = DateTime.Today;
+            string day = e.Day == today ? "" : e.Day == today.AddDays(1) ? "Tomorrow " : e.Day.ToString("ddd d MMM", culture) + " ";
+            if (e.AllDay) return (day.Length == 0 ? "Today " : day) + "· all day";
+            string at = day + e.When.ToString(cfg.island.timeFormat ?? "HH:mm", culture);
+            var d = e.When - now;
+            if (Math.Abs(d.TotalMinutes) < 1) return "Now · " + at;
+            if (d.TotalMinutes < 0) return "Started · " + at;
+            string inS = d.TotalMinutes < 60 ? (int)Math.Ceiling(d.TotalMinutes) + " min"
+                       : d.TotalHours < 24 ? (int)d.TotalHours + " h" + (d.Minutes > 0 ? " " + d.Minutes + " min" : "")
+                       : (int)Math.Round(d.TotalDays) + " days";
+            return "In " + inS + " · " + at;
+        }
+
+        /// <summary>Asks the settings window (opening it if needed) to show an event: an id, "" for a new one on <paramref name="day"/>, "*" for that day.</summary>
+        void OpenEvent(string id, DateTime day)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(EventStore.RequestPath));
+                File.WriteAllText(EventStore.RequestPath, "calendar\n" + (id ?? "") + "\n" + day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            }
+            catch { }
+            if (!Pinned) SetMode(Mode.Idle);
+            App.OpenSettings();
+        }
 
         /// <summary>A short system moment (charger, battery, sound output, lock keys) in the idle island.</summary>
         public void Osd(string icon, string title, string sub, string value, Color color, Color valColor, double secs)
@@ -276,10 +342,12 @@ namespace DropDeck
                 case "clock": toolOpen = toolOpen > 0 ? 0 : (clocks.TmActive && !clocks.SwActive ? 2 : lastTab); break;
                 case "tab1": case "tab2": case "tab3": toolOpen = lastTab = id[3] - '0'; break;
                 case "tools-close": toolOpen = 0; break;
-                case "date": calOpen = !calOpen; calMonth = ThisMonth(); break;
+                case "date": calOpen = !calOpen; calMonth = ThisMonth(); calSel = DateTime.Today; break;
+                case "cal-add": OpenEvent("", calSel); return true;
+                case "cal-more": OpenEvent("*", calSel); return true;
                 case "cal-prev": calMonth = calMonth.AddMonths(-1); break;
                 case "cal-next": calMonth = calMonth.AddMonths(1); break;
-                case "cal-today": calMonth = ThisMonth(); break;
+                case "cal-today": calMonth = ThisMonth(); calSel = DateTime.Today; break;
                 case "al-add":
                 {
                     var a = new Alarm();
@@ -304,6 +372,13 @@ namespace DropDeck
                         if (int.TryParse(id.Substring(4), out k) && k < TimerPresets.Length) clocks.TmDuration = TimeSpan.FromMinutes(TimerPresets[k]);
                         break;
                     }
+                    if (id.StartsWith("cal-d") && int.TryParse(id.Substring(5), out k) && k < calDays.Count)
+                    {
+                        calSel = calDays[k];
+                        if (calSel.Month != calMonth.Month || calSel.Year != calMonth.Year) calMonth = new DateTime(calSel.Year, calSel.Month, 1);
+                        break;
+                    }
+                    if (id.StartsWith("cal-ev") && int.TryParse(id.Substring(6), out k) && k < calList.Count) { OpenEvent(calList[k].id, calSel); return true; }
                     if (id.StartsWith("al-daily") && int.TryParse(id.Substring(8), out k) && k < alarms.Count) { alarms[k].daily = !alarms[k].daily; alarms[k].on = true; SaveAlarmsSoon(); break; }
                     if (id.StartsWith("al-del") && int.TryParse(id.Substring(6), out k) && k < alarms.Count) { alarms.RemoveAt(k); SaveAlarmsSoon(); break; }
                     if (id.StartsWith("al-on") && int.TryParse(id.Substring(5), out k) && k < alarms.Count) { alarms[k].on = !alarms[k].on; SaveAlarmsSoon(); break; }
@@ -394,7 +469,7 @@ namespace DropDeck
         public void Peek(bool fromTray)
         {
             if (Mode == Mode.Drag || Mode == Mode.DragOver) return;
-            if (Mode != Mode.Peek) { toolOpen = 0; calOpen = false; calMonth = ThisMonth(); }
+            if (Mode != Mode.Peek) { toolOpen = 0; calOpen = false; calMonth = ThisMonth(); calSel = DateTime.Today; }
             LoadPeekContent(fromTray);
             SetMode(Mode.Peek);
         }
@@ -682,15 +757,29 @@ namespace DropDeck
             hits.Add(new Hit { Id = "pin", R = new RectangleF(pinX, 16, 30, 30) });
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
             float y = Math.Max(88, chipsBottom + 8);
-            calY = -1;
+            calY = -1; calDays.Clear(); calList.Clear();
             if (calOpen)
             {
                 calY = y;
                 var first = calMonth;
-                int lead = ((int)first.DayOfWeek - (int)culture.DateTimeFormat.FirstDayOfWeek + 7) % 7;
+                var fdow = culture.DateTimeFormat.FirstDayOfWeek;
+                int lead = ((int)first.DayOfWeek - (int)fdow + 7) % 7;
                 int rows = (lead + DateTime.DaysInMonth(first.Year, first.Month) + 6) / 7;
-                float ch = 60 + rows * 30 + 6;
+                calList.AddRange(EventStore.On(events, calSel));
+                int shownEv = Math.Min(calList.Count, 4);
+                float listTop = y + 60 + rows * 30 + 6;
+                float ch = listTop - y + 32 + Math.Max(1, shownEv) * 30 + (calList.Count > shownEv ? 24 : 0) + 8;
                 hits.Add(new Hit { Id = "cal-card", R = new RectangleF(16, y, tw - 32, ch) });
+                float wkw = fdow == DayOfWeek.Monday ? 26 : 0, cx0 = 16 + 8 + wkw, ccw = (tw - 32 - 16 - wkw) / 7f;
+                for (int r = 0; r < rows; r++)
+                    for (int c = 0; c < 7; c++)
+                    {
+                        hits.Add(new Hit { Id = "cal-d" + calDays.Count, R = new RectangleF(cx0 + c * ccw, y + 60 + r * 30, ccw, 28) });
+                        calDays.Add(first.AddDays(r * 7 + c - lead));
+                    }
+                hits.Add(new Hit { Id = "cal-add", R = new RectangleF(tw - 16 - 12 - 78, listTop + 2, 78, 26) });
+                for (int k = 0; k < shownEv; k++) hits.Add(new Hit { Id = "cal-ev" + k, R = new RectangleF(16 + 8, listTop + 32 + k * 30, tw - 32 - 16, 28) });
+                if (calList.Count > shownEv) hits.Add(new Hit { Id = "cal-more", R = new RectangleF(16 + 12, listTop + 32 + shownEv * 30, 200, 22) });
                 hits.Add(new Hit { Id = "cal-next", R = new RectangleF(tw - 16 - 42, y + 8, 30, 30) });
                 hits.Add(new Hit { Id = "cal-prev", R = new RectangleF(tw - 16 - 78, y + 8, 30, 30) });
                 if (first != ThisMonth()) hits.Add(new Hit { Id = "cal-today", R = new RectangleF(tw - 16 - 78 - 68, y + 9, 60, 28) });
@@ -1636,25 +1725,64 @@ namespace DropDeck
                 Theme.Text(g, names[(int)dow].ToUpper(culture), T.Tiny, Theme.A(we ? Theme.Faint : Theme.Sub, ca),
                            new RectangleF(x0 + c * cw, card.Y + 42, cw, 14), StringAlignment.Center, false);
             }
-            int lead = ((int)first.DayOfWeek - (int)fdow + 7) % 7;
-            int rows = (lead + DateTime.DaysInMonth(first.Year, first.Month) + 6) / 7;
             var today = DateTime.Today;
-            for (int r = 0; r < rows; r++)
+            var busy = new HashSet<DateTime>(events.Select(e => e.Day));
+            int rows = calDays.Count / 7;
+            for (int idx = 0; idx < calDays.Count; idx++)
             {
+                int r = idx / 7, c = idx % 7;
+                var d = calDays[idx];
                 float ry = card.Y + 60 + r * 30;
-                var rowStart = first.AddDays(r * 7 - lead);
-                if (weeks) Theme.Text(g, IsoWeek(rowStart).ToString(), T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 8, ry, wk, 28), StringAlignment.Center, false);
-                for (int c = 0; c < 7; c++)
+                if (c == 0 && weeks) Theme.Text(g, IsoWeek(d).ToString(), T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 8, ry, wk, 28), StringAlignment.Center, false);
+                float cx = x0 + c * cw + cw / 2, cy = ry + 14, hi = HL_("cal-d" + idx);
+                bool inMonth = d.Month == first.Month, isToday = d == today, sel = d == calSel;
+                bool we = d.DayOfWeek == DayOfWeek.Saturday || d.DayOfWeek == DayOfWeek.Sunday;
+                if (isToday) Theme.Circle(g, cx, cy, 13, Theme.A(accent, ca));
+                else if (sel) Theme.Circle(g, cx, cy, 13, Theme.A(Color.FromArgb(62, 255, 255, 255), ca));
+                else if (hi > 0.01f) Theme.Circle(g, cx, cy, 13, Theme.A(Color.FromArgb((int)(30 * hi), 255, 255, 255), ca));
+                Color col = isToday || sel ? Color.White : !inMonth ? Color.FromArgb(70, 255, 255, 255) : we ? Theme.Sub : Theme.Fg;
+                Theme.Text(g, d.Day.ToString(), isToday || sel ? T.BodyBold : T.Body, Theme.A(col, ca), new RectangleF(cx - cw / 2, ry - 1, cw, 28), StringAlignment.Center, false);
+                if (busy.Contains(d)) Theme.Circle(g, cx, cy + 9.5f, 2f, Theme.A(isToday ? Color.White : accent, ca * (inMonth ? 1f : 0.5f)));
+            }
+
+            // the selected day's events
+            float lt = card.Y + 60 + rows * 30 + 6;
+            Theme.Fill(g, new RectangleF(card.X + 14, lt - 3, card.Width - 28, 1), 0, Theme.A(Color.FromArgb(26, 255, 255, 255), ca));
+            string head = calSel == today ? "Today" : calSel == today.AddDays(1) ? "Tomorrow" : calSel.ToString("dddd, d MMMM", culture);
+            if (head.Length > 0) head = char.ToUpper(head[0], culture) + head.Substring(1);
+            Theme.Text(g, head, T.BodyBold, Theme.A(Theme.Sub, ca), new RectangleF(card.X + 16, lt + 2, card.Width - 130, 26));
+            var addH = hits.FirstOrDefault(x => x.Id == "cal-add");
+            if (addH != null)
+            {
+                var r = AtTg(Tg, addH.R);
+                Theme.Fill(g, r, 13, Theme.A(Color.FromArgb((int)(28 + 26 * HL_("cal-add")), 255, 255, 255), ca));
+                Theme.GlyphAt(g, "plus", T.Tiny10, Theme.A(Theme.Fg, ca), r.X + 16, r.Y + r.Height / 2);
+                Theme.Text(g, "Event", T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 28, r.Y, r.Width - 30, r.Height));
+            }
+            if (calList.Count == 0)
+                Theme.Text(g, "Nothing planned", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 16, lt + 32, card.Width - 32, 28));
+            for (int k = 0; k < calList.Count; k++)
+            {
+                var eh = hits.FirstOrDefault(x => x.Id == "cal-ev" + k);
+                if (eh == null) break;
+                var e = calList[k];
+                var r = AtTg(Tg, eh.R);
+                float hi = HL_(eh.Id);
+                if (hi > 0.01f) Theme.Fill(g, r, 9, Theme.A(Color.FromArgb((int)(26 * hi), 255, 255, 255), ca));
+                Theme.Fill(g, new RectangleF(r.X + 6, r.Y + 6, 3, r.Height - 12), 1.5f, Theme.A(accent, ca));
+                string when = e.AllDay ? "All day" : e.When.ToString(cfg.island.timeFormat ?? "HH:mm", culture);
+                Theme.Text(g, when, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 16, r.Y, 58, r.Height));
+                float bw = e.reminders.Count > 0 ? 34 : 0;
+                Theme.Text(g, e.title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 78, r.Y, r.Width - 84 - bw, r.Height));
+                if (bw > 0)
                 {
-                    var d = rowStart.AddDays(c);
-                    float cx = x0 + c * cw + cw / 2, cy = ry + 14;
-                    bool inMonth = d.Month == first.Month, isToday = d == today;
-                    bool we = d.DayOfWeek == DayOfWeek.Saturday || d.DayOfWeek == DayOfWeek.Sunday;
-                    if (isToday) Theme.Circle(g, cx, cy, 13, Theme.A(accent, ca));
-                    Color col = isToday ? Color.White : !inMonth ? Color.FromArgb(70, 255, 255, 255) : we ? Theme.Sub : Theme.Fg;
-                    Theme.Text(g, d.Day.ToString(), isToday ? T.BodyBold : T.Body, Theme.A(col, ca), new RectangleF(cx - cw / 2, ry, cw, 28), StringAlignment.Center, false);
+                    Theme.GlyphAt(g, "bell-ring", T.Tiny10, Theme.A(Theme.Faint, ca), r.Right - 26, r.Y + r.Height / 2);
+                    if (e.reminders.Count > 1) Theme.Text(g, e.reminders.Count.ToString(), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(r.Right - 18, r.Y, 16, r.Height));
                 }
             }
+            var mh = hits.FirstOrDefault(x => x.Id == "cal-more");
+            if (mh != null)
+                Theme.Text(g, "+" + (calList.Count - 4) + " more", T.Small, Theme.A(Theme.Mix(accent, Color.White, 0.3f * HL_("cal-more")), ca), AtTg(Tg, mh.R));
         }
 
         /// <summary>The time format split around where the seconds go: "14:05" + ":37" + " PM".</summary>
@@ -1710,14 +1838,15 @@ namespace DropDeck
         {
             float cy = Tg.Y + Tg.Height / 2;
             Theme.Circle(g, Tg.X + 30, cy, 16, Theme.A(accent, ca));
-            Theme.GlyphAt(g, "bell-ring", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy);
+            Theme.GlyphAt(g, clocks.RingKind == 2 ? "calendar" : clocks.RingKind == 1 ? "alarm-clock" : "bell-ring", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy);
             var first = hits.FirstOrDefault(x => x.Id == "ring-plus");
             float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 8;
             Theme.Text(g, clocks.RingTitle, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
-            Theme.Text(g, clocks.RingSub + " · " + Clocks.Fmt(DateTime.Now - clocks.RingSince, false) + " ago", T.Small, Theme.A(Theme.Sub, ca),
+            string rsub = clocks.RingKind == 2 ? EventSub(clocks.RingEvent) : clocks.RingSub + " · " + Clocks.Fmt(DateTime.Now - clocks.RingSince, false) + " ago";
+            Theme.Text(g, rsub, T.Small, Theme.A(Theme.Sub, ca),
                        new RectangleF(Tg.X + 56, Tg.Y + 30, textW, 17));
-            PillButton(g, Tg, "ring-plus", clocks.RingAlarm ? "Snooze" : "+1 min", false, ca, accent);
-            PillButton(g, Tg, "ring-stop", "Stop", true, ca, accent);
+            PillButton(g, Tg, "ring-plus", clocks.RingKind != 0 ? "Snooze" : "+1 min", false, ca, accent);
+            PillButton(g, Tg, "ring-stop", clocks.RingKind == 2 ? "OK" : "Stop", true, ca, accent);
         }
 
         /// <summary>Called every second: a finished timer rings, the island shows it whatever it's doing.</summary>
@@ -1727,7 +1856,9 @@ namespace DropDeck
             bool rang = clocks.CheckFinished();
             if (clocks.CheckAlarms(alarms, out changed)) rang = true;
             if (changed) SaveAlarmsSoon();
+            if (CheckReminders()) rang = true;
             if (!rang) return;
+            if (clocks.RingEvent != null) clocks.RingSub = EventSub(clocks.RingEvent);
             if (Mode == Mode.Drag || Mode == Mode.DragOver) return;   // shown when the drag ends
             SetMode(Mode.Ring);
         }
@@ -1856,7 +1987,7 @@ namespace DropDeck
                 {
                     var hr = HitAt(ToLogical(sp));
                     if (hr == null) return;
-                    if (hr.Id == "ring-plus" && clocks.RingAlarm) clocks.Snooze(5);
+                    if (hr.Id == "ring-plus" && clocks.RingKind != 0) clocks.Snooze(5);
                     else
                     {
                         clocks.StopRinging();
@@ -2081,6 +2212,19 @@ namespace DropDeck
             alarms = new List<Alarm>();
             var a = new Alarm { daily = true }; a.Set(7, 30); alarms.Add(a);
             var b = new Alarm { on = false }; b.Set(13, 15); alarms.Add(b);
+            events = SampleEvents();
+            calSel = DateTime.Today;
+        }
+
+        public static List<CalEvent> SampleEvents()
+        {
+            var t = DateTime.Today;
+            return new List<CalEvent>
+            {
+                new CalEvent { title = "Dentist", date = t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), time = "14:30", reminders = new List<int> { 60, 15 } },
+                new CalEvent { title = "Order new reels from supplier", date = t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), time = "", reminders = new List<int> { 0 } },
+                new CalEvent { title = "Mum's birthday", date = t.AddDays(3).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), reminders = new List<int> { 1440, 10080 } },
+            };
         }
 
         public void PreviewOsd(int kind)

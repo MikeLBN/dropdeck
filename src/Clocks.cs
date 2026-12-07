@@ -95,9 +95,13 @@ namespace DropDeck
         public bool TmRunning, TmPaused, Ringing;
         public DateTime RingSince;
         public string RingTitle = "Timer finished", RingSub = "";
-        public bool RingAlarm;
+        public int RingKind;                 // 0 timer, 1 alarm, 2 calendar event
+        public CalEvent RingEvent;
+        public bool RingAlarm { get { return RingKind == 1; } }
         public DateTime SnoozeUntil = DateTime.MaxValue;
-        string snoozeLabel = "", lastAlarmKey;
+        string snoozeLabel = "", snoozeTitle = "", lastAlarmKey;
+        int snoozeKind;
+        CalEvent snoozeEvent;
 
         public bool TmActive { get { return TmRunning || TmPaused; } }
 
@@ -147,7 +151,7 @@ namespace DropDeck
         {
             if (!TmRunning || DateTime.Now < TmEnds) return false;
             TmRunning = false;
-            Ring("Timer finished", Fmt(TmTotal, false) + " timer", false);
+            Ring("Timer finished", Fmt(TmTotal, false) + " timer", 0, null);
             return true;
         }
 
@@ -159,7 +163,7 @@ namespace DropDeck
             if (now >= SnoozeUntil)
             {
                 SnoozeUntil = DateTime.MaxValue;
-                Ring("Alarm", snoozeLabel + " · snoozed", true);
+                Ring(snoozeTitle, snoozeKind == 1 ? snoozeLabel + " · snoozed" : snoozeLabel, snoozeKind, snoozeEvent);
                 return true;
             }
             string key = now.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
@@ -170,7 +174,7 @@ namespace DropDeck
                 if (!a.on || a.time != hm) continue;
                 lastAlarmKey = key;
                 if (!a.daily) { a.on = false; changed = true; }
-                Ring("Alarm", a.time + (a.daily ? " · every day" : ""), true);
+                Ring("Alarm", a.time + (a.daily ? " · every day" : ""), 1, null);
                 return true;
             }
             return false;
@@ -178,17 +182,37 @@ namespace DropDeck
 
         public void Snooze(int minutes)
         {
-            snoozeLabel = RingSub.Split(' ')[0];
+            snoozeLabel = RingKind == 1 ? RingSub.Split(' ')[0] : RingSub;
+            snoozeTitle = RingTitle; snoozeKind = RingKind; snoozeEvent = RingEvent;
             SnoozeUntil = DateTime.Now.AddMinutes(minutes);
             StopRinging();
         }
 
-        void Ring(string title, string sub, bool alarm)
+        /// <summary>A calendar notification: one chime, the card stays until dismissed.</summary>
+        public void RingFor(CalEvent e, string sub) { Ring(e.title, sub, 2, e); }
+
+        void Ring(string title, string sub, int kind, CalEvent ev)
         {
-            RingTitle = title; RingSub = sub; RingAlarm = alarm;
+            RingTitle = title; RingSub = sub; RingKind = kind; RingEvent = ev;
             RingSince = DateTime.Now;
-            if (!Ringing || player == null) StartSound();
+            if (kind == 2) { StopSound(); Chime(); }
+            else if (!Ringing || player == null) StartSound();
             Ringing = true;
+        }
+
+        void Chime()
+        {
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media");
+                foreach (var n in new[] { "Windows Notify Calendar.wav", "Windows Notify.wav", "notify.wav" })
+                {
+                    string p = Path.Combine(dir, n);
+                    if (File.Exists(p)) { player = new System.Media.SoundPlayer(p); player.Play(); return; }
+                }
+                System.Media.SystemSounds.Asterisk.Play();
+            }
+            catch { }
         }
 
         public void StopRinging() { Ringing = false; StopSound(); }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -54,8 +55,8 @@ namespace DropDeck
 
     sealed class SettingsWindow : Window
     {
-        public static readonly string[] Pages = { "General", "Island", "Clipboard", "Folders", "Actions", "Tools", "About" };
-        static readonly string[] PageGlyphs = { "settings", "monitor", "clipboard", "folder", "zap", "wrench", "info" };
+        public static readonly string[] Pages = { "General", "Island", "Calendar", "Clipboard", "Folders", "Actions", "Tools", "About" };
+        static readonly string[] PageGlyphs = { "settings", "monitor", "calendar", "clipboard", "folder", "zap", "wrench", "info" };
 
         readonly string path;
         Config cfg;
@@ -133,11 +134,17 @@ namespace DropDeck
             saveT.Tick += delegate { saveT.Stop(); Save(); };
             savedT.Tick += delegate { savedT.Stop(); savedLabel.Text = "Changes apply instantly"; savedLabel.Foreground = P("Faint"); };
             ShowPage("General");
+            evSaveT.Tick += delegate { SaveEventsNow(); };
+            reqT.Tick += delegate { CheckRequest(); };
+            reqT.Start();
+            Activated += delegate { CheckRequest(); };
+            CheckRequest();
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             if (saveT.IsEnabled) { saveT.Stop(); Save(); }   // don't lose the last change
+            if (evSaveT.IsEnabled) SaveEventsNow();
             base.OnClosing(e);
         }
 
@@ -346,6 +353,7 @@ namespace DropDeck
                 case "Actions": PageActions(); break;
                 case "Tools": PageTools(); break;
                 case "About": PageAbout(); break;
+                case "Calendar": PageCalendar(); break;
             }
             scroller.ScrollToTop();
             loading = false;
@@ -358,7 +366,7 @@ namespace DropDeck
             Row(c, "Size", "Scales the whole island", SliderBox(50, 200, cfg.scale * 100, 5, v => v.ToString("0") + "%", v => cfg.scale = v / 100));
             Row(c, "Max width", "How wide the opened island and drop panel get", SliderBox(320, 640, cfg.maxWidth, 10, v => v.ToString("0") + " px", v => cfg.maxWidth = (int)v));
             Row(c, "Font", null, FontPicker());
-            Row(c, "Settings window", null, Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
+            Row(c, "Control Center", "Light or dark look for this window", Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
             {
                 cfg.settingsTheme = v;
                 ApplyLook();
@@ -729,6 +737,280 @@ namespace DropDeck
             colRow.Children.Add(sw);
             colRow.Children.Add(Field(a.color, 110, v => { a.color = string.IsNullOrWhiteSpace(v) ? null : v.Trim(); paint(); refresh(); }));
             Row(c, "Colour", "#RRGGBB (empty = accent colour)", colRow);
+            stacked = false;
+            loading = false;
+        }
+
+        // ---- calendar --------------------------------------------------------------------------
+
+        List<CalEvent> events;
+        string selEvent;
+        bool focusTitle;
+        readonly DispatcherTimer evSaveT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        readonly DispatcherTimer reqT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        public static List<CalEvent> PreviewEvents;   // CI preview: sample events, never saved
+        static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        CultureInfo DateCulture()
+        {
+            try { return new CultureInfo(cfg.island.culture); } catch { return CultureInfo.InvariantCulture; }
+        }
+
+        List<CalEvent> Events()
+        {
+            if (events == null) events = PreviewEvents ?? EventStore.Load();
+            return events;
+        }
+
+        void SaveEventsSoon()
+        {
+            if (PreviewEvents != null) return;
+            evSaveT.Stop(); evSaveT.Start();
+        }
+
+        void SaveEventsNow()
+        {
+            evSaveT.Stop();
+            if (events == null || PreviewEvents != null) return;
+            try
+            {
+                EventStore.Save(events);
+                savedLabel.Text = "✓  Saved";
+                savedLabel.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+                savedT.Stop(); savedT.Start();
+            }
+            catch (Exception ex)
+            {
+                savedLabel.Text = "Couldn't save: " + ex.Message;
+                savedLabel.Foreground = Br("#FF3B30");
+            }
+        }
+
+        /// <summary>The island asks to show an event (or add one on a day) by leaving a small request file.</summary>
+        void CheckRequest()
+        {
+            string req = EventStore.RequestPath;
+            if (PreviewEvents != null || !File.Exists(req)) return;
+            string[] p;
+            try { p = File.ReadAllLines(req); File.Delete(req); } catch { return; }
+            if (p.Length == 0 || p[0] != "calendar") return;
+            if (evSaveT.IsEnabled) SaveEventsNow();
+            events = null;
+            var l = Events();
+            string id = p.Length > 1 ? p[1] : "";
+            DateTime day;
+            if (!(p.Length > 2 && EventStore.ParseDate(p[2], out day))) day = DateTime.Today;
+            if (id == "*")
+            {
+                var f = EventStore.On(l, day).FirstOrDefault();
+                if (f != null) selEvent = f.id;
+            }
+            else if (string.IsNullOrEmpty(id))
+            {
+                var e = new CalEvent { date = day.ToString("yyyy-MM-dd", Inv) };
+                int h = day == DateTime.Today ? Math.Min(23, DateTime.Now.Hour + 1) : 9;
+                e.time = h.ToString("00") + ":00";
+                e.reminders.Add(15);
+                l.Add(e);
+                selEvent = e.id;
+                focusTitle = true;
+                SaveEventsSoon();
+            }
+            else selEvent = id;
+            ShowPage("Calendar");
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+        }
+
+        void PageCalendar()
+        {
+            if (!evSaveT.IsEnabled && PreviewEvents == null) events = EventStore.Load();   // the island may have been used meanwhile
+            var l = Events();
+            Para("Events show as dots in the island's calendar (click the date in the opened island; click a day there to see or add its events). " +
+                 "Every notification pops up in the island with a chime, where you can snooze it.");
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var left = new StackPanel();
+            var listCard = new Border { Background = P("Card"), CornerRadius = new CornerRadius(12), Padding = new Thickness(6) };
+            var list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Height = 470, Foreground = P("Text") };
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            listCard.Child = list;
+            left.Children.Add(listCard);
+            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            left.Children.Add(bar);
+            grid.Children.Add(left);
+            var editor = new StackPanel();
+            Grid.SetColumn(editor, 2);
+            grid.Children.Add(editor);
+            pageHost.Children.Add(grid);
+
+            List<CalEvent> order = new List<CalEvent>();
+            string shownId = null;
+            Action fill = null;
+            Action<string> select = null;
+            fill = delegate
+            {
+                order = l.OrderBy(e => e.When).ToList();
+                list.Items.Clear();
+                foreach (var e in order) list.Items.Add(EventItem(e));
+                int i = order.FindIndex(e => e.id == selEvent);
+                if (i < 0 && order.Count > 0)
+                {
+                    i = order.FindIndex(e => e.Day >= DateTime.Today);
+                    if (i < 0) i = order.Count - 1;
+                }
+                if (i >= 0) { list.SelectedIndex = i; list.ScrollIntoView(list.Items[i]); }
+            };
+            select = id =>
+            {
+                editor.Children.Clear();
+                shownId = id;
+                var ev = l.FirstOrDefault(x => x.id == id);
+                if (ev == null) { Para("No events yet. Add one here, or click a day in the island's calendar and then + Event.", editor); return; }
+                selEvent = id;
+                BuildEventEditor(editor, ev,
+                    delegate { int k = order.IndexOf(ev); if (k >= 0) { list.Items[k] = EventItem(ev); list.SelectedIndex = k; } },
+                    delegate { fill(); },
+                    delegate { select(ev.id); });
+            };
+            list.SelectionChanged += delegate
+            {
+                if (list.SelectedIndex >= 0 && list.SelectedIndex < order.Count && order[list.SelectedIndex].id != shownId) select(order[list.SelectedIndex].id);
+            };
+            bar.Children.Add(Btn("Add", true, delegate
+            {
+                var e = new CalEvent { time = Math.Min(23, DateTime.Now.Hour + 1).ToString("00") + ":00" };
+                e.reminders.Add(15);
+                l.Add(e);
+                selEvent = e.id; focusTitle = true;
+                fill(); select(e.id); SaveEventsSoon();
+            }));
+            bar.Children.Add(Btn("Delete", false, delegate
+            {
+                var e = l.FirstOrDefault(x => x.id == selEvent);
+                if (e == null) return;
+                int k = order.IndexOf(e);
+                l.Remove(e);
+                selEvent = k + 1 < order.Count ? order[k + 1].id : k > 0 ? order[k - 1].id : null;
+                fill(); select(selEvent); SaveEventsSoon();
+            }));
+            bar.Children.Add(Btn("Delete past", false, delegate
+            {
+                int n = l.RemoveAll(x => x.Day != DateTime.MinValue && x.Day < DateTime.Today);
+                if (n == 0) return;
+                selEvent = null; fill(); select(order.Count > 0 ? order[Math.Max(0, list.SelectedIndex)].id : null); SaveEventsSoon();
+            }));
+            fill();
+            select(list.SelectedIndex >= 0 ? order[list.SelectedIndex].id : null);
+        }
+
+        UIElement EventItem(CalEvent e)
+        {
+            var ci = DateCulture();
+            bool past = e.Day != DateTime.MinValue && e.Day < DateTime.Today;
+            var g = new Grid { Opacity = past ? 0.5 : 1 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            var badge = new Border { Width = 36, Height = 38, CornerRadius = new CornerRadius(9), HorizontalAlignment = HorizontalAlignment.Left, Background = P("Ctrl") };
+            var bs = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var mon = new TextBlock { Text = e.Day == DateTime.MinValue ? "?" : e.Day.ToString("MMM", ci).ToUpper(ci).TrimEnd('.'), FontSize = 9.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+            mon.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            bs.Children.Add(mon);
+            bs.Children.Add(new TextBlock { Text = e.Day == DateTime.MinValue ? "" : e.Day.Day.ToString(), FontSize = 15, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) });
+            badge.Child = bs;
+            g.Children.Add(badge);
+            var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            t.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(e.title) ? "(untitled)" : e.title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            string sub = (e.Day == DateTime.MinValue ? "" : e.Day.ToString("ddd", ci) + " · ") + (e.AllDay ? "all day" : e.time);
+            if (e.reminders.Count > 0) sub += " · " + e.reminders.Count + (e.reminders.Count == 1 ? " notification" : " notifications");
+            t.Children.Add(new TextBlock { Text = sub, FontSize = 11.5, Foreground = P("Faint"), TextTrimming = TextTrimming.CharacterEllipsis });
+            Grid.SetColumn(t, 1);
+            g.Children.Add(t);
+            return g;
+        }
+
+        void BuildEventEditor(StackPanel host, CalEvent e, Action refreshItem, Action refill, Action rebuild)
+        {
+            loading = true;
+            stacked = true;
+            var ci = DateCulture();
+            var c = Card(host);
+            var title = Field(e.title, 260, v => { e.title = v; refreshItem(); SaveEventsSoon(); });
+            if (focusTitle) { focusTitle = false; title.Loaded += delegate { title.Focus(); title.SelectAll(); }; }
+            Row(c, "Title", null, title);
+
+            var dateHint = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Foreground = P("Faint") };
+            Action showDay = delegate { dateHint.Text = e.Day == DateTime.MinValue ? "" : e.Day.ToString("dddd, d MMMM yyyy", ci); };
+            showDay();
+            var dateRow = new StackPanel { Orientation = Orientation.Horizontal };
+            dateRow.Children.Add(Field(e.date, 120, v =>
+            {
+                DateTime d;
+                if (EventStore.ParseDate(v, out d)) { e.date = d.ToString("yyyy-MM-dd", Inv); showDay(); refill(); SaveEventsSoon(); }
+                else dateHint.Text = "e.g. 2026-12-24 or 24.12.2026";
+            }));
+            dateRow.Children.Add(dateHint);
+            Row(c, "Date", null, dateRow);
+
+            var timeHint = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Foreground = P("Faint"), Text = "Empty = all day" };
+            var timeRow = new StackPanel { Orientation = Orientation.Horizontal };
+            timeRow.Children.Add(Field(e.time, 80, v =>
+            {
+                int h, m;
+                if (string.IsNullOrWhiteSpace(v)) { e.time = ""; timeHint.Text = "All day · notifications count from 9:00"; }
+                else if (EventStore.ParseTime(v, out h, out m)) { e.time = h.ToString("00") + ":" + m.ToString("00"); timeHint.Text = "Empty = all day"; }
+                else { timeHint.Text = "e.g. 14:30"; return; }
+                refill(); SaveEventsSoon();
+            }));
+            timeRow.Children.Add(timeHint);
+            Row(c, "Time", null, timeRow);
+
+            var notes = new TextBox { Text = e.notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 58, VerticalContentAlignment = VerticalAlignment.Top };
+            notes.TextChanged += delegate { if (loading) return; e.notes = notes.Text; SaveEventsSoon(); };
+            WideRow(c, "Notes", null, notes);
+
+            Caption("Notifications", host);
+            c = Card(host);
+            if (e.reminders.Count == 0) Para("None yet. Add as many as you like below.", c);
+            foreach (var m0 in e.reminders.Distinct().OrderByDescending(x => x).ToList())
+            {
+                int m = m0;
+                string at = "";
+                if (e.Day != DateTime.MinValue)
+                {
+                    var when = e.RemindBase.AddMinutes(-m);
+                    at = when.ToString("ddd d MMM, HH:mm", ci) + (when < DateTime.Now ? " · passed" : "");
+                }
+                Row(c, EventStore.RemindLabel(m), at, Btn("Remove", false, delegate { e.reminders.RemoveAll(x => x == m); refreshItem(); SaveEventsSoon(); rebuild(); }));
+            }
+            int[] presets = { 0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080 };
+            string[] names = { "At the start", "5 min", "10 min", "15 min", "30 min", "1 h", "2 h", "1 day", "2 days", "1 week" };
+            var chips = new WrapPanel();
+            for (int k = 0; k < presets.Length; k++)
+            {
+                int m = presets[k];
+                if (e.reminders.Contains(m)) continue;
+                chips.Children.Add(Btn(names[k], false, delegate { e.reminders.Add(m); refreshItem(); SaveEventsSoon(); rebuild(); }));
+            }
+            WideRow(c, "Add a notification", "Before the start (all-day events: before 9:00 that day)", chips);
+            var custom = new StackPanel { Orientation = Orientation.Horizontal };
+            var num = new TextBox { Width = 64, Text = "45", Margin = new Thickness(0, 0, 8, 0) };
+            string unit = "1";
+            custom.Children.Add(num);
+            custom.Children.Add(Seg(new[] { "min", "hours", "days" }, new[] { "1", "60", "1440" }, unit, v => unit = v));
+            var addBtn = Btn("Add", true, delegate
+            {
+                int n;
+                if (!int.TryParse(num.Text.Trim(), out n) || n < 0) return;
+                int m = n * int.Parse(unit);
+                if (!e.reminders.Contains(m)) e.reminders.Add(m);
+                refreshItem(); SaveEventsSoon(); rebuild();
+            });
+            addBtn.Margin = new Thickness(8, 0, 0, 0);
+            custom.Children.Add(addBtn);
+            Row(c, "Custom", "How long before", custom);
             stacked = false;
             loading = false;
         }

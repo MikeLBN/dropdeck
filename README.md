@@ -11,11 +11,11 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 | You copy something | A short "Copied …" pill for a few seconds. Hover it to see the same actions for the clipboard content. |
 | You copy any other link or a magnet | Hover it for **Download** (aria2: many connections, resumes, torrents/magnets too). Video links yt-dlp recognises get the yt-dlp tiles instead. |
 | You need a stopwatch, timer or alarm | Click the **time** in the opened island (it shows seconds there): tabs for **Stopwatch** (start/pause, laps, reset), **Timer** (−/+, presets 1 m–1 h, scroll to set, pause, +1 min) and **Alarm** (click or scroll hours/minutes, once or daily, on/off, snooze 5 min). A running one shows in the island; a finished timer or alarm rings until you stop it. |
-| You want a calendar | Click the **date** in the opened island: month view with ISO week numbers, arrows or scroll to change month. |
+| You want a calendar | Click the **date** in the opened island: month view with ISO week numbers, arrows or scroll to change month. Days with events have a dot; click a day for its events, **+ Event** to add one. Events are edited in Control Center → Calendar, each with as many notifications as you like (at the start, minutes, hours, days or weeks before); they pop up in the island with a chime and can be snoozed. |
 | A Bluetooth device connects | The island shows its name and battery level, when the device reports one. |
 | Several jobs run at once | The island takes turns showing each one (1/3, 2/3 …) with a short crossfade. |
-| Charger, battery, sound output, Caps/Num Lock change | The island briefly shows it (each can be turned off in Settings → Island → Notifications). |
-| You prefer a notch | Settings → General → Position → Shape: **Notch** sits flush with the screen edge, like a MacBook notch. |
+| Charger, battery, sound output, Caps/Num Lock change | The island briefly shows it (each can be turned off in Control Center → Island → Notifications). |
+| You prefer a notch | Control Center → General → Position → Shape: **Notch** sits flush with the screen edge, like a MacBook notch. |
 | A download, conversion or archive finishes | A card names the file it produced, with **Open** and **Folder** buttons. |
 | You copy a video link | Hover it for **Play in MPC-HC** (streams it) or download it: **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. Dragged or copied video/audio files also get **Play in MPC-HC**. |
 | A job runs | Progress ring and %, then ✓ Done, or a red alert you click to open the log |
@@ -30,9 +30,9 @@ The app is written in C# for .NET Framework 4.8, which comes with Windows 10/11.
 
 You also need **7-Zip** (at the default install location), **ffmpeg** (`winget install Gyan.FFmpeg`) and **yt-dlp** (`winget install yt-dlp.yt-dlp`). If they're installed somewhere else, set `tools.7z`, `tools.ffmpeg` and `tools.yt-dlp` in the settings. Keep yt-dlp current with `yt-dlp -U` (or `winget upgrade yt-dlp.yt-dlp`), because sites change often.
 
-## Settings
+## Control Center
 
-Tray menu → **Settings…** opens the settings window. Changes apply instantly, with no Save button. It covers:
+Tray menu → **Control Center…** opens the Control Center (DropDeck's settings). Changes apply instantly, with no Save button. It covers:
 
 * size, font, accent colour, position, screen and behaviour
 * the island, media and clipboard
@@ -104,12 +104,12 @@ Links are checked against yt-dlp's own patterns for its ~1,800 supported sites (
 
 * `--no-playlist` means a `watch?v=…&list=…` link downloads just that video. A pure playlist link still downloads the whole playlist.
 * DropDeck passes its own ffmpeg to yt-dlp automatically, which yt-dlp needs to merge best video + audio.
-* Settings → Tools → **Download through aria2** makes yt-dlp use aria2 for faster downloads (install it with `winget install aria2.aria2`).
+* Control Center → Tools → **Download through aria2** makes yt-dlp use aria2 for faster downloads (install it with `winget install aria2.aria2`).
 * To refresh the site list after yt-dlp adds sites: `pip install -U yt-dlp`, then `python tools/gen_ytdlp_sites.py ytdlp-sites.txt.gz`, then run `build.bat`.
 
 ## Updates
 
-Settings → **About** shows the version, checks for updates and installs them: it downloads the newest release, swaps the exe and restarts. The repository is private, so this needs a GitHub fine-grained token with *Contents: read-only* on this repository, which is stored encrypted for your Windows account. Without a token, **Check for updates** opens the releases page instead.
+Control Center → **About** shows the version, checks for updates and installs them: it downloads the newest release, swaps the exe and restarts. The repository is private, so this needs a GitHub fine-grained token with *Contents: read-only* on this repository, which is stored encrypted for your Windows account. Without a token, **Check for updates** opens the releases page instead.
 
 ## Building on GitHub
 

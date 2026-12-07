@@ -80,6 +80,7 @@ namespace DropDeck
 
             string cfgPath = Path.Combine(tmp, "config.json");
             cfg.Save(cfgPath);
+            SettingsWindow.PreviewEvents = Island.SampleEvents();
             SettingsApp.RenderPages(cfgPath, outDir);
             Console.WriteLine("Previews written to " + outDir);
             return 0;
