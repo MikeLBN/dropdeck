@@ -59,6 +59,12 @@ namespace DropDeck
         readonly Clocks clocks = new Clocks();
         int toolOpen, lastTab = 1;  // clock panel: 0 closed, 1 stopwatch, 2 timer, 3 alarms (opened by clicking the time)
         float swY = -1, tmY = -1, tabsY = -1, alY = -1, calY = -1;
+        bool disksOpen;             // opened by clicking the disk tile
+        float disksY = -1;
+        double disksAt, animUntil;
+        int lastDiskCount;
+        readonly List<string> chipKeys = new List<string>();
+        string previewHoverKey;
         bool calOpen;               // opened by clicking the date
         DateTime calMonth = ThisMonth(), calSel = DateTime.Today;
         readonly List<DateTime> calDays = new List<DateTime>();
@@ -230,6 +236,18 @@ namespace DropDeck
                 if (old != null) old.Dispose();
             }
             notices.Apply(cfg.island);
+            stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
+            stats.WantFreq = true;
+            stats.DisksChanged = delegate
+            {
+                if (!IsHandleCreated) return;
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    if (lastDiskCount == 0) disksAt = watch.Elapsed.TotalSeconds;   // first read: rows slide in
+                    lastDiskCount = stats.Disks.Count;
+                    if (Mode == Mode.Peek && disksOpen) { Animate(0.6); Relayout(); }
+                });
+            };
             EnsureScreen(HomeScreen(), true);
             if (Mode == Mode.Idle) Relayout(); else SetMode(Mode);
         }
@@ -469,7 +487,7 @@ namespace DropDeck
         public void Peek(bool fromTray)
         {
             if (Mode == Mode.Drag || Mode == Mode.DragOver) return;
-            if (Mode != Mode.Peek) { toolOpen = 0; calOpen = false; calMonth = ThisMonth(); calSel = DateTime.Today; }
+            if (Mode != Mode.Peek) { toolOpen = 0; disksOpen = false; calOpen = false; calMonth = ThisMonth(); calSel = DateTime.Today; }
             LoadPeekContent(fromTray);
             SetMode(Mode.Peek);
         }
@@ -757,6 +775,16 @@ namespace DropDeck
             hits.Add(new Hit { Id = "pin", R = new RectangleF(pinX, 16, 30, 30) });
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
             float y = Math.Max(88, chipsBottom + 8);
+            disksY = -1;
+            if (disksOpen)
+            {
+                disksY = y;
+                var dl = stats.Disks;
+                float dh = 8 + Math.Max(1, dl.Count) * 42 + 4;
+                hits.Add(new Hit { Id = "drv-card", R = new RectangleF(16, y, tw - 32, dh) });
+                for (int k = 0; k < dl.Count; k++) hits.Add(new Hit { Id = "drv" + k, R = new RectangleF(22, y + 6 + k * 42, tw - 44, 40) });
+                y += dh + 8;
+            }
             calY = -1; calDays.Clear(); calList.Clear();
             if (calOpen)
             {
@@ -949,12 +977,21 @@ namespace DropDeck
             bool settled = sw.Settled && sh.Settled && sr.Settled;
             if (settled) { sw.Snap(); sh.Snap(); sr.Snap(); }
             Render();
-            bool fading = watch.Elapsed.TotalSeconds - contentStart < 0.25;
+            bool fading = watch.Elapsed.TotalSeconds - contentStart < 0.25 || watch.Elapsed.TotalSeconds < animUntil;
             if (settled && alpha == alphaT && !hlBusy && !fading) StopAnim();
             else if (shown) { try { DwmFlush(); } catch { } }   // wait for the next composition: one frame per refresh, evenly spaced
         }
 
         float HL_(string id) { float v; return hl.TryGetValue(id, out v) ? v : 0f; }
+
+        /// <summary>Keep frames coming for a while (staggered reveals and the like).</summary>
+        void Animate(double secs)
+        {
+            animUntil = Math.Max(animUntil, watch.Elapsed.TotalSeconds + secs);
+            Kick();
+        }
+
+        static float Ease(double t) { t = Math.Max(0, Math.Min(1, t)); return (float)(t * t * (3 - 2 * t)); }
 
         // ---- rendering -----------------------------------------------------------------------
 
@@ -1362,18 +1399,47 @@ namespace DropDeck
                 if (h == null) break;
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
                 float hs = HL_(h.Id);
-                Theme.Fill(g, r, 10, Theme.A(Color.FromArgb((int)(18 + 22 * hs), 255, 255, 255), ca));
+                string key = i < chipKeys.Count ? chipKeys[i] : "";
+                bool active = key == "disk" && disksOpen;
+                Theme.Fill(g, r, 10, Theme.A(Color.FromArgb((int)(18 + 22 * hs + (active ? 16 : 0)), 255, 255, 255), ca));
                 Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 8, r.Y + 3, 40, 15));
+                var clip = g.Save();
+                g.IntersectClip(r);
                 if (c.Item3 <= -2)
                 {
-                    // network: down and up side by side, tinted arrows, no bar
+                    // network: down and up side by side; hovering slides them up and the local IP in. The icon says wired / Wi-Fi.
+                    if (stats.NetKind > 0)
+                        Theme.GlyphAt(g, stats.NetKind == 2 ? "wifi" : "ethernet-port", T.Tiny10, Theme.A(Theme.Faint, ca), r.X + 8 + M(c.Item1, T.Tiny) + 10, r.Y + 10);
                     float half = (r.Width - 44) / 2;
                     string[] parts = c.Item2.Split('|');
-                    Theme.Text(g, parts[0], T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 36, r.Y + 2, half, 26), StringAlignment.Far, false);
-                    Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 36 + half, r.Y + 2, half, 26), StringAlignment.Far, false);
+                    float oa = ca * (1 - hs), oy = -hs * 9;
+                    if (oa > 0.01f)
+                    {
+                        Theme.Text(g, parts[0], T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
+                        Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36 + half, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
+                    }
+                    if (hs > 0.01f)
+                        Theme.Text(g, stats.NetIp.Length > 0 ? stats.NetIp : "Offline", T.BodyBold, Theme.A(Theme.Fg, ca * hs),
+                                   new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44, 26), StringAlignment.Far, false);
+                    g.Restore(clip);
                     continue;
                 }
-                Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 30, r.Y + 2, r.Width - 38, 17), StringAlignment.Far, false);
+                if (key == "cpu")
+                {
+                    // hover: percentage slides up, clock speed slides in
+                    string ghz = stats.CpuGHz > 0 ? stats.CpuGHz.ToString("0.00", CultureInfo.InvariantCulture) + " GHz" : "…";
+                    if (hs < 0.99f) Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (1 - hs)), new RectangleF(r.X + 30, r.Y + 2 - hs * 8, r.Width - 38, 17), StringAlignment.Far, false);
+                    if (hs > 0.01f) Theme.Text(g, ghz, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 26, r.Y + 2 + (1 - hs) * 8, r.Width - 34, 17), StringAlignment.Far, false);
+                }
+                else if (key == "disk")
+                {
+                    // hover / open: the value makes room for a chevron
+                    float cv = Math.Max(hs, active ? 1f : 0f);
+                    Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 30, r.Y + 2, r.Width - 38 - 13 * cv, 17), StringAlignment.Far, false);
+                    if (cv > 0.01f) Theme.GlyphAt(g, active ? "chevron-up" : "chevron-down", T.Tiny10, Theme.A(Theme.Sub, ca * cv), r.Right - 12, r.Y + 10.5f);
+                }
+                else Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 30, r.Y + 2, r.Width - 38, 17), StringAlignment.Far, false);
+                g.Restore(clip);
                 if (c.Item3 >= 0)
                 {
                     var bar = new RectangleF(r.X + 8, r.Y + 21, r.Width - 16, 3);
@@ -1382,6 +1448,7 @@ namespace DropDeck
                 }
             }
 
+            DrawDisks(g, Tg, ca, accent);
             DrawCalendar(g, Tg, ca, accent);
             DrawTools(g, Tg, ca, accent);
             var pinHit = hits.FirstOrDefault(x => x.Id == "pin");
@@ -1428,8 +1495,12 @@ namespace DropDeck
         List<Tuple<string, string, float, Color>> Chips()
         {
             var l = new List<Tuple<string, string, float, Color>>();
+            chipKeys.Clear();
             foreach (var k in cfg.island.info)
             {
+                string ck = (k ?? "").ToLowerInvariant();
+                if (ck == "network") ck = "net";
+                int before = l.Count;
                 switch ((k ?? "").ToLowerInvariant())
                 {
                     case "cpu":
@@ -1462,6 +1533,7 @@ namespace DropDeck
                         break;
                     }
                 }
+                if (l.Count > before) chipKeys.Add(ck);
             }
             return l;
         }
@@ -1625,6 +1697,46 @@ namespace DropDeck
                 }
                 DrawDismissAt(g, Tg, "tm-close", ca);
             }
+        }
+
+        static string GbText(float gb) { return gb >= 1000 ? (gb / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " TB" : gb.ToString(gb < 10 ? "0.0" : "0", CultureInfo.InvariantCulture) + " GB"; }
+
+        /// <summary>All drives, opened from the disk tile; rows slide in one after another. Click one to open it.</summary>
+        void DrawDisks(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            var hc = hits.FirstOrDefault(x => x.Id == "drv-card");
+            if (disksY < 0 || hc == null) return;
+            var card = AtTg(Tg, hc.R);
+            Theme.Fill(g, card, 18, Theme.A(Color.FromArgb(16, 255, 255, 255), ca));
+            var dl = stats.Disks;
+            if (dl.Count == 0) { Theme.Text(g, "Reading drives…", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 18, card.Y + 6, card.Width - 36, 42)); return; }
+            double now = watch.Elapsed.TotalSeconds;
+            var st = g.Save();
+            g.IntersectClip(card);
+            for (int k = 0; k < dl.Count; k++)
+            {
+                var h = hits.FirstOrDefault(x => x.Id == "drv" + k);
+                if (h == null) break;
+                var d = dl[k];
+                float a = Ease((now - disksAt - k * 0.045) / 0.24), ra = ca * a;
+                var r = AtTg(Tg, h.R);
+                r.Y += (1 - a) * 12;
+                float hi = HL_(h.Id);
+                if (hi > 0.01f) Theme.Fill(g, r, 11, Theme.A(Color.FromArgb((int)(26 * hi), 255, 255, 255), ra));
+                Theme.Circle(g, r.X + 20, r.Y + 20, 15, Theme.A(Color.FromArgb((int)(26 + 20 * hi), 255, 255, 255), ra));
+                Theme.GlyphAt(g, d.Kind == 1 ? "usb" : d.Kind == 2 ? "server" : "hard-drive", T.IconSmall, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ra), r.X + 20, r.Y + 20);
+                string name = d.Root.TrimEnd('\\');
+                string label = d.Label.Length > 0 ? d.Label : d.Kind == 2 ? "Network" : d.Kind == 1 ? "Removable" : d.Kind == 3 ? "Disc" : "Local disk";
+                float nw = M(name, T.BodyBold);
+                Theme.Text(g, name, T.BodyBold, Theme.A(Theme.Fg, ra), new RectangleF(r.X + 44, r.Y + 3, nw + 4, 18));
+                Theme.Text(g, label, T.Small, Theme.A(Theme.Sub, ra), new RectangleF(r.X + 50 + nw, r.Y + 4, r.Width - 220 - nw, 18));
+                Theme.Text(g, GbText(d.FreeGB) + " free of " + GbText(d.TotalGB), T.Small, Theme.A(Theme.Sub, ra), new RectangleF(r.Right - 170, r.Y + 4, 162, 18), StringAlignment.Far, false);
+                var bar = new RectangleF(r.X + 44, r.Y + 26, r.Width - 52, 4);
+                Theme.Fill(g, bar, 2, Theme.A(Color.FromArgb(40, 255, 255, 255), ra));
+                Theme.Fill(g, new RectangleF(bar.X, bar.Y, Math.Max(4, bar.Width * Math.Min(1, d.Used / 100f) * a), 4), 2,
+                           Theme.A(d.Used > 90 ? Theme.Bad : Color.FromArgb(100, 210, 255), ra));
+            }
+            g.Restore(st);
         }
 
         void DrawAlarms(Graphics g, RectangleF Tg, float ca, Color accent, Color cardBg)
@@ -2053,9 +2165,27 @@ namespace DropDeck
                     {
                         int si;
                         var cl = Chips();
-                        if (int.TryParse(h.Id.Substring(4), out si) && si < cl.Count && cl[si].Item1 == "VOL") { Volume.ToggleMute(); Kick(); return; }
-                        SetMode(Mode.Idle);
-                        try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); } catch { }
+                        if (!int.TryParse(h.Id.Substring(4), out si) || si >= cl.Count) return;
+                        string ck = si < chipKeys.Count ? chipKeys[si] : "";
+                        if (cl[si].Item1 == "VOL") { Volume.ToggleMute(); Kick(); return; }
+                        if (ck == "disk")
+                        {
+                            disksOpen = !disksOpen;
+                            if (disksOpen) { disksAt = watch.Elapsed.TotalSeconds + 0.05; stats.SampleDisksAsync(); Animate(0.8); }
+                            Relayout();
+                            return;
+                        }
+                        if (!Pinned) SetMode(Mode.Idle);
+                        try { Process.Start(new ProcessStartInfo(ck == "net" ? "resmon.exe" : "taskmgr.exe") { UseShellExecute = true }); } catch { }
+                        return;
+                    }
+                    if (h.Id.StartsWith("drv") && h.Id != "drv-card")
+                    {
+                        int di;
+                        var dl = stats.Disks;
+                        if (!int.TryParse(h.Id.Substring(3), out di) || di >= dl.Count) return;
+                        if (!Pinned) SetMode(Mode.Idle);
+                        try { Process.Start(new ProcessStartInfo(dl[di].Root) { UseShellExecute = true }); } catch { }
                         return;
                     }
                     if (h.Tile >= 0 && h.Tile < acts.Count && content != null)
@@ -2227,6 +2357,20 @@ namespace DropDeck
             };
         }
 
+        public void PreviewStats(bool drives, string hoverKey)
+        {
+            disksOpen = drives; disksAt = watch.Elapsed.TotalSeconds - 10; previewHoverKey = hoverKey;
+            if (drives)
+                stats.Disks = new List<Stats.DiskInfo>
+                {
+                    new Stats.DiskInfo { Root = "C:\\", Label = "Windows", Kind = 0, FreeGB = 118, TotalGB = 512, Used = 77 },
+                    new Stats.DiskInfo { Root = "D:\\", Label = "Games", Kind = 0, FreeGB = 64, TotalGB = 2000, Used = 96.8f },
+                    new Stats.DiskInfo { Root = "M:\\", Label = "Movies", Kind = 2, FreeGB = 3400, TotalGB = 8000, Used = 57 },
+                    new Stats.DiskInfo { Root = "E:\\", Label = "", Kind = 1, FreeGB = 12.4f, TotalGB = 32, Used = 61 },
+                };
+            stats.Sample(false, true);   // starts the clock-speed counter
+        }
+
         public void PreviewOsd(int kind)
         {
             osdTitle = null;
@@ -2250,6 +2394,12 @@ namespace DropDeck
             hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "app" : m == Mode.Done ? "folder" : null;
             hl.Clear();
             if (hoverId != null) hl[hoverId] = 1f;
+            if (previewHoverKey != null && m == Mode.Peek)
+            {
+                Chips();
+                int pi = chipKeys.IndexOf(previewHoverKey);
+                if (pi >= 0) { hoverId = "stat" + pi; hl.Clear(); hl[hoverId] = 1f; }
+            }
             if (m == Mode.Peek) { System.Threading.Thread.Sleep(700); stats.Sample(false, true); }
             float oldScale = scale;
             scale = renderScale;
@@ -2286,7 +2436,11 @@ namespace DropDeck
             if (clocks.Ringing && (DateTime.Now - clocks.RingSince).TotalSeconds > 60) clocks.Silence();   // sound stops after a minute; the card stays
             notices.Poll(tickCount);
             if (Mode == Mode.Ring) Kick();
-            stats.Sample(tickCount % 15 == 0, WantsNet());
+            if (Mode == Mode.Peek)   // the tiles only show in the opened island
+            {
+                stats.Sample(tickCount % 15 == 0, WantsNet());
+                if (disksOpen && tickCount % 15 == 0) stats.SampleDisksAsync();
+            }
             if (cfg.hideInFullscreen)
             {
                 bool fs = false;

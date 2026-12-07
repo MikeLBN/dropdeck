@@ -210,24 +210,118 @@ namespace DropDeck
         long lastRx = -1, lastTx;
         DateTime lastNet;
         public double NetDown = -1, NetUp = -1;
+        public string NetIp = "", NetAdapter = "";
+        public int NetKind;          // 0 unknown/none, 1 wired, 2 wireless
+
+        // ---- all drives (the opened disk chip) -------------------------------------------------
+        public sealed class DiskInfo { public string Root, Label; public int Kind; public float FreeGB, TotalGB, Used; }   // Kind 0 fixed, 1 removable, 2 network, 3 optical
+        public volatile List<DiskInfo> Disks = new List<DiskInfo>();
+        public Action DisksChanged;
+        int diskBusy;
+
+        /// <summary>On a worker thread: a disconnected network drive can take seconds to answer.</summary>
+        public void SampleDisksAsync()
+        {
+            if (System.Threading.Interlocked.Exchange(ref diskBusy, 1) == 1) return;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                var l = new List<DiskInfo>();
+                try
+                {
+                    foreach (var d in DriveInfo.GetDrives())
+                    {
+                        try
+                        {
+                            int kind = d.DriveType == DriveType.Removable ? 1 : d.DriveType == DriveType.Network ? 2 : d.DriveType == DriveType.CDRom ? 3 : d.DriveType == DriveType.Fixed ? 0 : -1;
+                            if (kind < 0 || !d.IsReady) continue;
+                            float tot = d.TotalSize / 1e9f, free = d.AvailableFreeSpace / 1e9f;
+                            string label = "";
+                            try { label = d.VolumeLabel; } catch { }
+                            l.Add(new DiskInfo { Root = d.Name, Label = label, Kind = kind, FreeGB = free, TotalGB = tot, Used = tot > 0 ? 100f - 100f * free / tot : 0 });
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+                Disks = l;
+                diskBusy = 0;
+                var cb = DisksChanged;
+                if (cb != null) cb();
+            });
+        }
+
+        // ---- CPU clock: "% Processor Performance" × base clock, like Task Manager ----------------
+        System.Diagnostics.PerformanceCounter perf;
+        float baseMhz = -1;
+        int freqInit;
+        public float CpuGHz = -1;
+        public bool WantFreq;
+
+        void InitFreqAsync()
+        {
+            if (System.Threading.Interlocked.Exchange(ref freqInit, 1) == 1) return;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                    {
+                        object v = k == null ? null : k.GetValue("~MHz");
+                        if (v is int) baseMhz = (int)v;
+                    }
+                }
+                catch { }
+                try
+                {
+                    var pc = new System.Diagnostics.PerformanceCounter("Processor Information", "% Processor Performance", "_Total");
+                    pc.NextValue();   // the first value is always 0
+                    perf = pc;
+                }
+                catch { }
+            });
+        }
+
+        void SampleFreq()
+        {
+            InitFreqAsync();
+            if (baseMhz <= 0) return;
+            float pct = 100f;
+            if (perf != null) { try { pct = perf.NextValue(); } catch { } }
+            CpuGHz = baseMhz * pct / 100f / 1000f;
+        }
 
         /// <summary>Bytes/s over adapters that have a gateway (the real internet link), so VPN/virtual adapters don't double-count.</summary>
         void SampleNet()
         {
             long rx = 0, tx = 0;
+            string ip = "", name = ""; int kind = 0, best = -1;
             foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
             {
                 try
                 {
                     if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
                     if (ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
-                    if (ni.GetIPProperties().GatewayAddresses.Count == 0) continue;
+                    var props = ni.GetIPProperties();
+                    if (props.GatewayAddresses.Count == 0) continue;
                     var s = ni.GetIPStatistics();
                     rx += s.BytesReceived;
                     tx += s.BytesSent;
+                    // the adapter to describe: a real Wi-Fi/Ethernet one beats VPNs and virtual switches
+                    bool wifi = ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211;
+                    bool eth = ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Ethernet || ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet;
+                    string desc = (ni.Description ?? "").ToLowerInvariant();
+                    bool virt = desc.Contains("virtual") || desc.Contains("hyper-v") || desc.Contains("vpn") || desc.Contains("tap") || desc.Contains("wireguard") || desc.Contains("vmware");
+                    int score = (wifi || eth ? 2 : 0) + (virt ? 0 : 1);
+                    if (score <= best) continue;
+                    string v4 = "";
+                    foreach (var ua in props.UnicastAddresses)
+                        if (ua.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) { v4 = ua.Address.ToString(); break; }
+                    if (v4.Length == 0) continue;
+                    best = score; ip = v4; name = ni.Name; kind = wifi ? 2 : eth ? 1 : 0;
                 }
                 catch { }
             }
+            NetIp = ip; NetAdapter = name; NetKind = kind;
             var now = DateTime.UtcNow;
             double dt = (now - lastNet).TotalSeconds;
             if (lastRx >= 0 && dt > 0.2 && rx >= lastRx && tx >= lastTx)
@@ -238,13 +332,18 @@ namespace DropDeck
             lastRx = rx; lastTx = tx; lastNet = now;
         }
 
+        /// <summary>Which tiles are switched on ("cpu", "ram", "disk", "battery", "net", "uptime"…): nothing else is read.</summary>
+        public HashSet<string> Want = new HashSet<string>();
+
         public void Sample(bool disk, bool net)
         {
-            if (net) { try { SampleNet(); } catch { } }
+            bool cpu = Want.Contains("cpu");
+            if (net && Want.Contains("net")) { try { SampleNet(); } catch { } }
+            if (WantFreq && cpu) { try { SampleFreq(); } catch { } }
             try
             {
                 Native.FILETIME i, k, u;
-                if (Native.GetSystemTimes(out i, out k, out u))
+                if (cpu && Native.GetSystemTimes(out i, out k, out u))
                 {
                     ulong idle = i.Value, total = k.Value + u.Value;
                     if (lastTotal > 0 && total > lastTotal)
@@ -256,11 +355,11 @@ namespace DropDeck
                 }
                 var m = new Native.MEMORYSTATUSEX();
                 m.dwLength = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(Native.MEMORYSTATUSEX));
-                if (Native.GlobalMemoryStatusEx(ref m)) Ram = m.dwMemoryLoad;
-                UptimeMs = Native.GetTickCount64();
+                if (Want.Contains("ram") && Native.GlobalMemoryStatusEx(ref m)) Ram = m.dwMemoryLoad;
+                if (Want.Contains("uptime")) UptimeMs = Native.GetTickCount64();
             }
             catch { }
-            if (disk || DiskUsed < 0)
+            if (Want.Contains("disk") && (disk || DiskUsed < 0))
             {
                 try
                 {
@@ -272,6 +371,7 @@ namespace DropDeck
                 }
                 catch { }
             }
+            if (Want.Contains("battery"))
             try
             {
                 var ps = SystemInformation.PowerStatus;
