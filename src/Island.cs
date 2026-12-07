@@ -779,7 +779,6 @@ namespace DropDeck
             var chipRects = new List<RectangleF>();
             float chipsBottom = LayoutChips(Chips(), chipRects);
             float pinX = Math.Max(150, (chipRects.Count > 0 ? chipRects[0].X : tw - 18) - 40);
-            hits.Add(new Hit { Id = "pin", R = new RectangleF(pinX, 16, 30, 30) });
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
             for (int i = 0; i < chipRects.Count && i < chipKeys.Count; i++)
                 if (ChipAction(chipKeys[i]) != null)
@@ -790,9 +789,8 @@ namespace DropDeck
             float y = Math.Max(88, chipsBottom + 8);
             if (cfg.island.privacy)
             {
-                hits.Add(new Hit { Id = "mic", R = new RectangleF(pinX, 50, 30, 30) });
-                hits.Add(new Hit { Id = "cam", R = new RectangleF(pinX, 84, 30, 30) });
-                y = Math.Max(y, 122);
+                hits.Add(new Hit { Id = "mic", R = new RectangleF(pinX, 16, 30, 30) });
+                hits.Add(new Hit { Id = "cam", R = new RectangleF(pinX, 50, 30, 30) });
             }
             disksY = -1;
             if (disksOpen)
@@ -1542,14 +1540,8 @@ namespace DropDeck
             DrawDisks(g, Tg, ca, accent);
             DrawCalendar(g, Tg, ca, accent);
             DrawTools(g, Tg, ca, accent);
-            var pinHit = hits.FirstOrDefault(x => x.Id == "pin");
-            if (pinHit != null)
-            {
-                float pcx = Tg.X + pinHit.R.X + 15, pcy = Tg.Y + pinHit.R.Y + 15, ph = HL_("pin");
-                if (Pinned) Theme.Circle(g, pcx, pcy, 14, Theme.A(accent, ca));
-                else Theme.Circle(g, pcx, pcy, 14, Theme.A(Color.FromArgb((int)(18 + 30 * ph), 255, 255, 255), ca));
-                Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(Pinned ? Color.White : Theme.Mix(Theme.Sub, Color.White, ph), ca), pcx, pcy);
-            }
+            if (Pinned)   // kept open (right-click menu): a small pin after the date
+                Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(accent, ca), Tg.X + 24 + M(DateText(), T.Body) + 26, Tg.Y + 67);
             foreach (var pid in new[] { "mic", "cam" })
             {
                 var ph2 = hits.FirstOrDefault(x => x.Id == pid);
@@ -2192,8 +2184,8 @@ namespace DropDeck
             Point sp = Cursor.Position;
             if (e.Button == MouseButtons.Right)
             {
-                if (Mode == Mode.Alert) alertOn = false;
-                SetMode(Mode.Idle);
+                if (Mode == Mode.Alert) { alertOn = false; SetMode(Mode.Idle); return; }
+                ShowMenu(sp);
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
@@ -2267,13 +2259,6 @@ namespace DropDeck
                         }
                         if (!Pinned) SetMode(Mode.Idle);
                         try { Process.Start(new ProcessStartInfo(k2 == "battery" ? "ms-settings:batterysaver" : "ms-settings:apps-volume") { UseShellExecute = true }); } catch { }
-                        return;
-                    }
-                    if (h.Id == "pin")
-                    {
-                        cfg.island.keepOpen = !cfg.island.keepOpen;
-                        app.SaveConfig();
-                        Relayout();
                         return;
                     }
                     if (h.Id == "clipdismiss")
@@ -2602,6 +2587,31 @@ namespace DropDeck
             fgHook = SetWinEventHook(3, 3, IntPtr.Zero, fgProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context (delivered on this thread)
         }
 
+        ContextMenuStrip menu;
+        ToolStripMenuItem miKeep;
+
+        /// <summary>Right-click: keep open (pin), Control Center, close.</summary>
+        void ShowMenu(Point at)
+        {
+            if (menu == null)
+            {
+                menu = new ContextMenuStrip { ShowImageMargin = false };
+                miKeep = new ToolStripMenuItem("Keep open", null, delegate
+                {
+                    cfg.island.keepOpen = !cfg.island.keepOpen;
+                    app.SaveConfig();
+                    if (cfg.island.keepOpen) Peek(false); else if (Mode == Mode.Peek) SetMode(Mode.Idle);
+                    Relayout();
+                });
+                menu.Items.Add(miKeep);
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add("Control Center…", null, delegate { App.OpenSettings(); });
+                menu.Items.Add("Close", null, delegate { if (!Pinned) SetMode(Mode.Idle); else { cfg.island.keepOpen = false; app.SaveConfig(); SetMode(Mode.Idle); } });
+                menu.Opening += delegate { miKeep.Checked = Pinned; };
+            }
+            menu.Show(at);
+        }
+
         void KeepOnTop()
         {
             if (!shown || !IsHandleCreated || fullscreen) return;
@@ -2613,6 +2623,7 @@ namespace DropDeck
             if (disposing)
             {
                 if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
+                if (menu != null) menu.Dispose();
                 anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();

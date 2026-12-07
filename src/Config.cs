@@ -39,7 +39,7 @@ namespace DropDeck
         public bool media = true;
         public bool keepOpen;          // pinned: the opened island stays open
         public bool tools = true;      // stopwatch, timer, alarms (click the time in the opened island)
-        public bool privacy = true;    // camera / microphone switches under the pin
+        public bool privacy = true;    // camera / microphone switches next to the clock
         public string style = "pill";  // pill | notch (flush with the screen edge)
         public bool notifyPower = true, notifyBattery = true, notifyAudio = true, notifyLocks = true, notifyBluetooth = true;
         public List<string> info;
