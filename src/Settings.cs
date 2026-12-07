@@ -115,9 +115,9 @@ namespace DropDeck
             {
                 if (i == 0 || i == FirstSettingsPage)
                 {
-                    var head = new TextBlock { Text = i == 0 ? "CONTROLS" : "SETTINGS", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, i == 0 ? 4 : 18, 0, 6) };
-                    head.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
-                    navPanel.Children.Add(head);
+                    var grpHead = new TextBlock { Text = i == 0 ? "CONTROLS" : "SETTINGS", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, i == 0 ? 4 : 18, 0, 6) };
+                    grpHead.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
+                    navPanel.Children.Add(grpHead);
                 }
                 string name = Pages[i];
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
