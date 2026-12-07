@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace DropDeck
 {
-    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert, Done, Ring }
+    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert, Done, Ring, Soon }
 
     /// <summary>Damped spring (slight overshoot) for the island's morphing shape.</summary>
     sealed class Spring
@@ -396,6 +396,8 @@ namespace DropDeck
                 case "tm-start": clocks.TmToggle(); break;
                 case "tm-reset": clocks.TmReset(); break;
                 case "tm-add": clocks.TmAddMinute(); break;
+                case "tm-add5": clocks.TmAddMinutes(5); break;
+                case "tm-loop": clocks.TmLoop = !clocks.TmLoop; break;
                 case "tm-minus": clocks.TmAdjust(-1); break;
                 case "tm-plus": clocks.TmAdjust(1); break;
                 case "tm-close": clocks.TmReset(); if (toolOpen == 2) toolOpen = 0; break;
@@ -608,6 +610,7 @@ namespace DropDeck
             if (m == Mode.Idle && clocks.Ringing) m = Mode.Ring;
             else if (m == Mode.Idle && alertOn) m = Mode.Alert;
             else if (m == Mode.Idle && donePending) { donePending = false; doneUntil = DateTime.Now.AddSeconds(9); m = Mode.Done; }
+            else if (m == Mode.Idle && !osdFromPin && SoonAlarm(out soonAt) != null) m = Mode.Soon;   // an alarm within 5 minutes
             else if (m == Mode.Idle && cfg.island.keepOpen && cfg.island.enabled && !osdFromPin) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
             Mode = m;
             hoverId = null;
@@ -618,7 +621,7 @@ namespace DropDeck
                 EnsureScreen(HomeScreen(), false);
                 if (m == Mode.Idle) { acts = new List<ActionDef>(); content = null; }
             }
-            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert || m == Mode.Done || m == Mode.Ring;
+            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert || m == Mode.Done || m == Mode.Ring || m == Mode.Soon;
             if (interactive) poll.Start(); else poll.Stop();
             SetClickThrough(m == Mode.Idle);
             Relayout();
@@ -705,10 +708,21 @@ namespace DropDeck
                 case Mode.Peek: LayoutPeek(); break;
                 case Mode.Ring:
                 {
-                    tw = Math.Min(430, MaxW); th = 60; tr = 30;
+                    bool timer = clocks.RingKind == 0;
+                    tw = Math.Min(timer ? 470 : 430, MaxW); th = 60; tr = 30;
                     var stop = new RectangleF(tw - 16 - 70, 16, 70, 28);
                     hits.Add(new Hit { Id = "ring-stop", R = stop });
-                    hits.Add(new Hit { Id = "ring-plus", R = new RectangleF(stop.X - 8 - 74, 16, 74, 28) });
+                    var plus = new RectangleF(stop.X - 8 - 74, 16, 74, 28);
+                    hits.Add(new Hit { Id = "ring-plus", R = plus });
+                    if (timer && !clocks.RingAuto) hits.Add(new Hit { Id = "ring-repeat", R = new RectangleF(plus.X - 8 - 74, 16, 74, 28) });
+                    break;
+                }
+                case Mode.Soon:
+                {
+                    tw = Math.Min(430, MaxW); th = 60; tr = 30;
+                    var dis = new RectangleF(tw - 16 - 80, 16, 80, 28);
+                    hits.Add(new Hit { Id = "soon-dismiss", R = dis });
+                    hits.Add(new Hit { Id = "soon-snooze", R = new RectangleF(dis.X - 8 - 78, 16, 78, 28) });
                     break;
                 }
                 case Mode.Done:
@@ -898,6 +912,8 @@ namespace DropDeck
                         hits.Add(new Hit { Id = "tm-start", R = new RectangleF(card.Right - 64, y + 42, 46, 46) });
                         hits.Add(new Hit { Id = "tm-reset", R = new RectangleF(card.Right - 114, y + 47, 38, 38) });
                         hits.Add(new Hit { Id = "tm-add", R = new RectangleF(card.Right - 160, y + 47, 38, 38) });
+                        hits.Add(new Hit { Id = "tm-add5", R = new RectangleF(card.Right - 206, y + 47, 38, 38) });
+                        hits.Add(new Hit { Id = "tm-loop", R = new RectangleF(card.Right - 252, y + 47, 38, 38) });
                     }
                     y += h + 8;
                 }
@@ -1169,6 +1185,7 @@ namespace DropDeck
                     case Mode.Peek: DrawPeek(g, Tg, ca, accent); break;
                     case Mode.Done: DrawDone(g, Tg, ca, accent); break;
                     case Mode.Ring: DrawRing(g, Tg, ca, accent); break;
+                    case Mode.Soon: DrawSoon(g, Tg, ca, accent); break;
                 }
                 g.ResetClip();
                 var inset = RectangleF.Inflate(S, -0.5f, -0.5f);
@@ -1832,12 +1849,14 @@ namespace DropDeck
                 else
                 {
                     DrawTime(g, Clocks.FmtLeft(clocks.TmLeft), T.Big, Theme.A(clocks.TmRunning ? Theme.Fg : Theme.Sub, ca), card.X + 14, card.Y + 26, 46);
-                    var bar = new RectangleF(card.X + 16, card.Y + 78, card.Width - 190, 4);
+                    var bar = new RectangleF(card.X + 16, card.Y + 78, card.Width - 282, 4);
                     Theme.Fill(g, bar, 2, Theme.A(Color.FromArgb(45, 255, 255, 255), ca));
                     Theme.Fill(g, new RectangleF(bar.X, bar.Y, Math.Max(4, bar.Width * (1 - clocks.TmProgress)), 4), 2, Theme.A(accent, ca));
                     RoundBtn(g, Tg, "tm-start", clocks.TmRunning ? "pause" : "play", null, true, true, ca, accent);
                     RoundBtn(g, Tg, "tm-reset", "rotate-ccw", null, false, true, ca, accent);
                     RoundBtn(g, Tg, "tm-add", null, "+1", false, true, ca, accent);
+                    RoundBtn(g, Tg, "tm-add5", null, "+5", false, true, ca, accent);
+                    RoundBtn(g, Tg, "tm-loop", "repeat", null, clocks.TmLoop, true, ca, accent);   // accent = repeats by itself
                 }
                 DrawDismissAt(g, Tg, "tm-close", ca);
             }
@@ -2095,14 +2114,54 @@ namespace DropDeck
             float cy = Tg.Y + Tg.Height / 2;
             Theme.Circle(g, Tg.X + 30, cy, 16, Theme.A(accent, ca));
             Theme.GlyphAt(g, clocks.RingKind == 2 ? "calendar" : clocks.RingKind == 1 ? "alarm-clock" : "bell-ring", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy);
-            var first = hits.FirstOrDefault(x => x.Id == "ring-plus");
+            var first = hits.FirstOrDefault(x => x.Id == "ring-repeat") ?? hits.FirstOrDefault(x => x.Id == "ring-plus");
             float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 8;
             Theme.Text(g, clocks.RingTitle, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
             string rsub = clocks.RingKind == 2 ? EventSub(clocks.RingEvent) : clocks.RingSub + " · " + Clocks.Fmt(DateTime.Now - clocks.RingSince, false) + " ago";
             Theme.Text(g, rsub, T.Small, Theme.A(Theme.Sub, ca),
                        new RectangleF(Tg.X + 56, Tg.Y + 30, textW, 17));
+            PillButton(g, Tg, "ring-repeat", "Repeat", false, ca, accent);
             PillButton(g, Tg, "ring-plus", clocks.RingKind != 0 ? "Snooze" : "+1 min", false, ca, accent);
             PillButton(g, Tg, "ring-stop", clocks.RingKind == 2 ? "OK" : "Stop", true, ca, accent);
+        }
+
+        DateTime soonAt;
+
+        /// <summary>An alarm due within 5 minutes that hasn't been dismissed or snoozed ahead of time.</summary>
+        Alarm SoonAlarm(out DateTime at)
+        {
+            at = DateTime.MinValue;
+            if (!cfg.island.tools || clocks.Ringing) return null;
+            var now = DateTime.Now;
+            foreach (var a in alarms)
+            {
+                if (!a.on) continue;
+                var u = a.Until(now);
+                if (u.TotalSeconds <= 0 || u.TotalMinutes > 5) continue;
+                int h, m; a.Get(out h, out m);
+                var t = now.Date.AddHours(h).AddMinutes(m);
+                if (t <= now) t = t.AddDays(1);
+                if (clocks.Skip.Contains(a.time + "@" + t.ToString("yyyyMMdd", CultureInfo.InvariantCulture))) continue;
+                at = t;
+                return a;
+            }
+            return null;
+        }
+
+        void DrawSoon(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            float cy = Tg.Y + Tg.Height / 2;
+            Theme.Circle(g, Tg.X + 30, cy, 16, Theme.A(accent, ca));
+            Theme.GlyphAt(g, "alarm-clock", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy);
+            DateTime at;
+            var a = SoonAlarm(out at);
+            var first = hits.FirstOrDefault(x => x.Id == "soon-snooze");
+            float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 8;
+            Theme.Text(g, "Alarm · " + (a != null ? a.time : ""), T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
+            if (a != null)
+                Theme.Text(g, "Rings in " + Clocks.FmtLeft(at - DateTime.Now) + (a.daily ? " · every day" : ""), T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 56, Tg.Y + 30, textW, 17));
+            PillButton(g, Tg, "soon-snooze", "Snooze", false, ca, accent);
+            PillButton(g, Tg, "soon-dismiss", "Dismiss", true, ca, accent);
         }
 
         /// <summary>Called every second: a finished timer rings, the island shows it whatever it's doing.</summary>
@@ -2256,8 +2315,26 @@ namespace DropDeck
                     if (hr.Id == "ring-plus" && clocks.RingKind != 0) clocks.Snooze(5);
                     else
                     {
+                        bool auto = clocks.RingAuto;
                         clocks.StopRinging();
                         if (hr.Id == "ring-plus") clocks.TmAddMinute();
+                        else if (hr.Id == "ring-repeat") clocks.TmRepeat();
+                        else if (auto) { clocks.TmLoop = false; clocks.TmReset(); }   // Stop on a looping timer stops the loop
+                    }
+                    SetMode(Mode.Idle);
+                    return;
+                }
+                case Mode.Soon:
+                {
+                    var hn = HitAt(ToLogical(sp));
+                    if (hn == null) return;
+                    DateTime at;
+                    var a = SoonAlarm(out at);
+                    if (a != null)
+                    {
+                        if (hn.Id == "soon-snooze") clocks.SnoozeAt(a.time, at.AddMinutes(5));
+                        if (a.daily) clocks.Skip.Add(a.time + "@" + at.ToString("yyyyMMdd", CultureInfo.InvariantCulture));   // just this ring
+                        else { a.on = false; SaveAlarmsSoon(); }
                     }
                     SetMode(Mode.Idle);
                     return;
@@ -2550,6 +2627,21 @@ namespace DropDeck
             stats.Sample(false, true);   // starts the clock-speed counter
         }
 
+        public void PreviewSoon()
+        {
+            var t = DateTime.Now.AddMinutes(4);
+            alarms = new List<Alarm>();
+            var a = new Alarm { daily = true }; a.Set(t.Hour, t.Minute); alarms.Add(a);
+        }
+
+        public void PreviewTimerRing(bool on)
+        {
+            if (!on) { clocks.StopRinging(); clocks.TmReset(); return; }
+            clocks.TmTotal = TimeSpan.FromMinutes(10); clocks.TmRunning = true; clocks.TmEnds = DateTime.Now.AddSeconds(-1);
+            clocks.CheckFinished();
+            clocks.Silence();
+        }
+
         public void PreviewOsd(int kind)
         {
             osdTitle = null;
@@ -2614,7 +2706,16 @@ namespace DropDeck
             CheckTimer();
             if (clocks.Ringing && (DateTime.Now - clocks.RingSince).TotalSeconds > cfg.sounds.ringSeconds) clocks.Silence();   // sound stops after a minute; the card stays
             notices.Poll(tickCount);
-            if (Mode == Mode.Ring) Kick();
+            if (Mode == Mode.Ring)
+            {
+                if (clocks.RingAuto && (DateTime.Now - clocks.RingSince).TotalSeconds > 6) { clocks.StopRinging(); clocks.RingAuto = false; SetMode(Mode.Idle); }
+                else Kick();
+            }
+            // an alarm within 5 minutes: show the countdown (not over a panel opened by hand)
+            DateTime soonT;
+            bool soon = SoonAlarm(out soonT) != null;
+            if (Mode == Mode.Soon) { if (!soon) SetMode(Mode.Idle); else Kick(); }
+            else if (soon && (Mode == Mode.Idle || (Mode == Mode.Peek && Pinned && hoverId == null))) SetMode(Mode.Soon);
             if (Mode == Mode.Peek)   // the tiles only show in the opened island
             {
                 stats.Sample(tickCount % 15 == 0, WantsNet());

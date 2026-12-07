@@ -45,6 +45,11 @@ namespace DropDeck
             Save(island.Snapshot(Mode.Idle, null, longMedia, 2f), outDir, "2b-idle-media-long");
             Save(island.Snapshot(Mode.Peek, Content.FromText("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), media, 2f), outDir, "3-peek");
             Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3b-peek-no-clipboard");
+            island.PreviewSoon();
+            Save(island.Snapshot(Mode.Soon, null, null, 2f), outDir, "13a-alarm-soon");
+            island.PreviewTimerRing(true);
+            Save(island.Snapshot(Mode.Ring, null, null, 2f), outDir, "13b-timer-finished");
+            island.PreviewTimerRing(false);
             island.PreviewStats(true, "net");
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "12a-peek-drives-net-hover");
             island.PreviewStats(false, "cpu");

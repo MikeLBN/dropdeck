@@ -191,11 +191,34 @@ namespace DropDeck
         }
 
         /// <summary>Adds time to a running/paused timer, or restarts a finished one for that long.</summary>
-        public void TmAddMinute()
+        public void TmAddMinute() { TmAddMinutes(1); }
+
+        /// <summary>Extend a running or paused timer (or start one of that length).</summary>
+        public void TmAddMinutes(int n)
         {
-            if (TmRunning) { TmEnds = TmEnds.AddMinutes(1); TmTotal += TimeSpan.FromMinutes(1); }
-            else if (TmPaused) { TmLeftPaused += TimeSpan.FromMinutes(1); TmTotal += TimeSpan.FromMinutes(1); }
-            else { TmTotal = TimeSpan.FromMinutes(1); TmEnds = DateTime.Now.AddMinutes(1); TmRunning = true; }
+            var d = TimeSpan.FromMinutes(n);
+            if (TmRunning) { TmEnds = TmEnds + d; TmTotal += d; }
+            else if (TmPaused) { TmLeftPaused += d; TmTotal += d; }
+            else { TmTotal = d; TmEnds = DateTime.Now + d; TmRunning = true; }
+        }
+
+        /// <summary>Run the last timer again.</summary>
+        public void TmRepeat()
+        {
+            if (TmTotal > TimeSpan.Zero) TmDuration = TmTotal;
+            TmRunning = TmPaused = false;
+            TmToggle();
+        }
+
+        public bool TmLoop;      // restart by itself each time it ends
+        public bool RingAuto;    // this ring closes by itself (looping timer)
+        public readonly HashSet<string> Skip = new HashSet<string>();   // alarm rings dismissed ahead of time: "07:30@20261208"
+
+        /// <summary>Before it rings: ring later instead (the original ring is skipped by the caller).</summary>
+        public void SnoozeAt(string label, DateTime until)
+        {
+            snoozeTitle = "Alarm"; snoozeLabel = label; snoozeKind = 1; snoozeEvent = null;
+            SnoozeUntil = until;
         }
 
         /// <summary>True once when a running timer reaches zero.</summary>
@@ -203,6 +226,18 @@ namespace DropDeck
         {
             if (!TmRunning || DateTime.Now < TmEnds) return false;
             TmRunning = false;
+            if (TmLoop)
+            {
+                var total = TmTotal;
+                TmDuration = total;
+                TmToggle();   // straight back on
+                Ring("Timer done · starting again", Fmt(total, false) + " timer, on repeat", 0, null);
+                RingAuto = true;
+                StopSound();
+                Sound.Play(Sound.Resolve(Sounds.timer, "Alarm01.wav"), false, Sounds.volume);   // once, not on and on
+                return true;
+            }
+            RingAuto = false;
             Ring("Timer finished", Fmt(TmTotal, false) + " timer", 0, null);
             return true;
         }
@@ -224,6 +259,7 @@ namespace DropDeck
             foreach (var a in alarms)
             {
                 if (!a.on || a.time != hm) continue;
+                if (Skip.Contains(a.time + "@" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture))) continue;
                 lastAlarmKey = key;
                 if (!a.daily) { a.on = false; changed = true; }
                 Ring("Alarm", a.time + (a.daily ? " · every day" : ""), 1, null);
