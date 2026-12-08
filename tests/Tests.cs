@@ -12,7 +12,7 @@ static class TestMain {
     Check(cfg.actions.First(a => a.name == "Movies").dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions.First(a => a.name == "Movies").dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
-    Check(cfg.island.info.Count == 6 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
+    Check(cfg.island.info.Count == 8 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
     Check(cfg.tools.ContainsKey("7Z"), "tools case-insensitive");
     var partial = Config.Parse("{\"accent\":\"#ff0000\"}");
     Check(partial.island != null && partial.island.enabled && partial.actions.Count==0, "partial config gets defaults");
