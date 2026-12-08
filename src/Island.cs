@@ -1781,7 +1781,13 @@ namespace DropDeck
                     float half = (r.Width - 44) / 2;
                     string[] parts = c.Item2.Split('|');
                     float oa = ca * (1 - hs), oy = -hs * 9;
-                    if (oa > 0.01f)
+                    if (oa > 0.01f && r.Width < 150)
+                    {
+                        // one slot wide: down and up together, no arrows
+                        string both = stats.NetDown < 0 ? "–" : Rate(stats.NetDown + Math.Max(0, stats.NetUp));
+                        Theme.Text(g, both, T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 30, r.Y + 2 + oy, r.Width - 38, 26), StringAlignment.Far, false);
+                    }
+                    else if (oa > 0.01f)
                     {
                         Theme.Text(g, parts[0], T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
                         Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36 + half, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
