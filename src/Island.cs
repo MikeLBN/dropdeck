@@ -265,6 +265,7 @@ namespace DropDeck
             notices.Apply(cfg.island);
             clocks.Sounds = cfg.sounds;
             RefreshPrivacy();
+            if (blurOn && IsHandleCreated) { Glass.SetBlur(Handle, false); blurOn = false; glassKey = null; }   // re-applied with the new darkness on the next frame
             stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
             stats.WantFreq = true;
             stats.DisksChanged = delegate
