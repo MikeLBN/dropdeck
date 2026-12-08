@@ -266,7 +266,6 @@ namespace DropDeck
             notices.Apply(cfg.island);
             clocks.Sounds = cfg.sounds;
             RefreshPrivacy();
-            if (backdrop != null && !cfg.glass) backdrop.HideGlass();
             stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
             stats.WantFreq = true;
             QuickSettings.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { Kick(); }); } catch { } };
@@ -1232,7 +1231,6 @@ namespace DropDeck
             if (alpha <= 0.004f && alphaT <= 0f)
             {
                 if (shown) { Hide(); shown = false; }
-                if (backdrop != null) backdrop.HideGlass();
                 return;
             }
             RectangleF S = Shape(sw.V, sh.V);
@@ -1264,42 +1262,7 @@ namespace DropDeck
                 HookForeground();
             }
             surf.Present(Handle, winX + R.X, winY + R.Y, R, (byte)Math.Max(0, Math.Min(255, alpha * 255)));
-            UpdateGlass(S, R);
             if (marqueeActive && !marqueeT.Enabled) marqueeT.Start();
-        }
-
-        bool blurOn;
-        GlassBackdrop backdrop;
-
-        /// <summary>
-        /// Windows' blur sits behind the whole window and can't fade, so: clip the window to the island's shape,
-        /// and only blur while the island is fully shown (not while fading or see-through under the mouse).
-        /// </summary>
-        void UpdateGlass(RectangleF S, Rectangle R)
-        {
-            // the glass is a separate window right behind the island, shaped exactly like it (blur only there).
-            // Hidden while the island fades or turns see-through under the mouse (so clicks reach what's underneath).
-            bool want = cfg.glass && alpha >= 0.97f && !ghost && shown;
-            if (!want)
-            {
-                if (backdrop != null) backdrop.HideGlass();
-                if (blurOn) { blurOn = false; Kick(); }   // back to the solid fill
-                return;
-            }
-            try
-            {
-                if (backdrop == null) backdrop = new GlassBackdrop();
-                using (var p = IslandPath(S, sr.V, true))
-                {
-                    using (var m = new Matrix()) { m.Scale(scale, scale); p.Transform(m); }
-                    var bf = p.GetBounds();
-                    var rect = Rectangle.FromLTRB((int)Math.Floor(bf.Left), (int)Math.Floor(bf.Top), (int)Math.Ceiling(bf.Right), (int)Math.Ceiling(bf.Bottom));
-                    using (var m2 = new Matrix()) { m2.Translate(-rect.X, -rect.Y); p.Transform(m2); }
-                    backdrop.Place(Handle, new Rectangle(winX + rect.X, winY + rect.Y, rect.Width, rect.Height), p, (float)cfg.glassTint, Theme.Bg);
-                }
-                if (!blurOn) { blurOn = true; Kick(); }   // redraw with the light fill
-            }
-            catch (Exception ex) { Program.Log(ex); }
         }
 
         /// <summary>
@@ -1332,7 +1295,7 @@ namespace DropDeck
 
         /// <summary>
         /// Draws into a small off-screen layer and fades the text itself out at the edges (true transparency),
-        /// so it looks right on any background: solid, tiles, or frosted glass.
+        /// so it looks right on any background: solid, tiles, or see-through.
         /// </summary>
         void FadeEdges(Graphics g, RectangleF r, bool left, Action<Graphics> draw)
         {
@@ -1403,10 +1366,8 @@ namespace DropDeck
             bool dragging = Mode == Mode.Drag || Mode == Mode.DragOver;
             using (var path = IslandPath(S, sr.V, true))
             {
-                // glass: Windows' acrylic supplies the blur and tint; a faint fill keeps the shape clickable
-                // without glass the background can still be see-through (no blur): Background opacity
-                using (var b = new SolidBrush(cfg.glass && blurOn ? Color.FromArgb(10, Theme.Bg) : cfg.glass ? Color.FromArgb((int)(255 * cfg.glassTint), Theme.Bg)
-                                              : Color.FromArgb((int)(255 * cfg.bgOpacity), Theme.Bg))) g.FillPath(b, path);
+                // Background opacity: see-through, no blur
+                using (var b = new SolidBrush(Color.FromArgb((int)(255 * cfg.bgOpacity), Theme.Bg))) g.FillPath(b, path);
                 g.SetClip(path, CombineMode.Replace);
                 RectangleF Tg = Shape(tw, th);
                 switch (Mode)
@@ -3229,7 +3190,6 @@ namespace DropDeck
         {
             if (!shown || !IsHandleCreated || fullscreen) return;
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
-            if (backdrop != null) backdrop.Restack(Handle);   // the glass stays right under the island
         }
 
         protected override void Dispose(bool disposing)
@@ -3239,7 +3199,6 @@ namespace DropDeck
                 if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
                 if (menu != null) menu.Dispose();
                 if (QuickSettings.NightLight) { QuickSettings.NightLight = false; QuickSettings.ApplyNightLight(); }   // leave the screen as we found it
-                if (backdrop != null) backdrop.Dispose();
                 anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();

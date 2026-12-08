@@ -466,11 +466,7 @@ namespace DropDeck
                 var vals = new[] { "" }.Concat(widths).ToArray();
                 Row(c, "Width", null, Seg(widthLabels, vals, vals.Contains(cfg.fontWidth ?? "") ? cfg.fontWidth ?? "" : "", v => cfg.fontWidth = v));
             }
-            Row(c, "Frosted glass", "Windows' acrylic material behind the island (blur, tint, grain)", Toggle(cfg.glass, v => { cfg.glass = v; Dispatcher.BeginInvoke((Action)delegate { ShowPage("General"); }); }));
-            if (cfg.glass)
-                Row(c, "Glass darkness", "Lower = more see-through", SliderBox(20, 95, cfg.glassTint * 100, 5, v => v.ToString("0") + "%", v => cfg.glassTint = v / 100));
-            else
-                Row(c, "Background opacity", "Lower = see-through, without blur", SliderBox(20, 100, cfg.bgOpacity * 100, 5, v => v.ToString("0") + "%", v => cfg.bgOpacity = v / 100));
+            Row(c, "Background opacity", "Lower = see-through", SliderBox(20, 100, cfg.bgOpacity * 100, 5, v => v.ToString("0") + "%", v => cfg.bgOpacity = v / 100));
             Row(c, "Control Center", "Light or dark look for this window", Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
             {
                 cfg.settingsTheme = v;

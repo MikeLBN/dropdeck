@@ -91,9 +91,7 @@ namespace DropDeck
         public int maxWidth = 460;
         public int fontWeight = 400;     // body-text weight; all text shifts with it
         public string fontWidth = "";    // "" or a width the font has (Condensed, Expanded…)
-        public bool glass;               // frosted glass (Windows blur behind the island)
-        public double glassTint = 0.6;   // how dark the glass is, 0.2–0.95
-        public double bgOpacity = 1.0;   // without glass: how opaque the island's background is (see-through, no blur), 0.2–1
+        public double bgOpacity = 1.0;   // how opaque the island's background is (see-through, no blur), 0.2–1
         public string robocopyFlags = "/R:1 /W:2 /NJH /NDL /NC /NS";
         public Dictionary<string, string> tools;
         public IslandCfg island;
@@ -139,7 +137,6 @@ namespace DropDeck
             if (island.tileSizes == null) island.tileSizes = new List<string> { "volume:2", "net:2" };
             if (clipboard == null) clipboard = new ClipCfg();
             if (sounds == null) sounds = new SoundsCfg();
-            glassTint = Math.Max(0.2, Math.Min(0.95, glassTint));
             bgOpacity = Math.Max(0.2, Math.Min(1.0, bgOpacity));
             fontWeight = Math.Max(100, Math.Min(900, fontWeight));
             if (fontWidth == null) fontWidth = "";
@@ -286,7 +283,7 @@ namespace DropDeck
             Add(so, "volume", c.sounds.volume); Add(so, "ringSeconds", c.sounds.ringSeconds);
             Add(root, "sounds", so);
             Add(root, "fontWeight", c.fontWeight); Add(root, "fontWidth", c.fontWidth ?? "");
-            Add(root, "glass", c.glass); Add(root, "glassTint", c.glassTint); Add(root, "bgOpacity", c.bgOpacity);
+            Add(root, "bgOpacity", c.bgOpacity);
             var acts = new List<object>();
             foreach (var a in c.actions)
             {
