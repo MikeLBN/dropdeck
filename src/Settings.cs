@@ -195,6 +195,22 @@ namespace DropDeck
             try
             {
                 cfg.Normalize();
+                // the island arranges itself while this window is open: keep its layout, not the one loaded with this window
+                try
+                {
+                    string e2;
+                    var disk = Config.Load(path, out e2);
+                    if (e2 == null && disk != null && disk.island != null)
+                    {
+                        cfg.island.order = disk.island.order;
+                        cfg.island.tileSizes = disk.island.tileSizes;
+                        var arranged = disk.island.info.Select(x => (x ?? "").ToLowerInvariant()).ToList();
+                        cfg.island.info = cfg.island.info.OrderBy(x => { int o = arranged.IndexOf((x ?? "").ToLowerInvariant()); return o < 0 ? int.MaxValue : o; }).ToList();
+                        var aq = disk.island.quick ?? new List<string>();
+                        cfg.island.quick = cfg.island.quick.OrderBy(x => { int o = aq.IndexOf(x); return o < 0 ? int.MaxValue : o; }).ToList();
+                    }
+                }
+                catch { }
                 cfg.Save(path);
                 savedLabel.Text = "✓  Saved";
                 savedLabel.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
@@ -531,7 +547,7 @@ namespace DropDeck
                 };
                 quick.Children.Add(cb);
             }
-            WideRow(c, "Quick settings", "Round buttons under the date. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light).", quick);
+            WideRow(c, "Quick settings", "Round buttons; drag them anywhere in the island. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light).", quick);
             foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
             {
                 string key = kv[0];
@@ -546,6 +562,37 @@ namespace DropDeck
                 chips.Children.Add(cb);
             }
             WideRow(c, "Tiles", "In the island: drag a tile to move it, drag its right edge to make it wider or narrower. Hover for details. Click: Task Manager (Disk lists all drives, Network opens Resource Monitor). Volume: scroll to change, click to mute.", chips);
+            // a tile per drive: every drive this PC has now, plus any switched on that isn't connected right now
+            var drives = new WrapPanel();
+            var letters = new List<KeyValuePair<string, string>>();
+            try
+            {
+                foreach (var d in System.IO.DriveInfo.GetDrives())
+                {
+                    if (d.DriveType != System.IO.DriveType.Fixed && d.DriveType != System.IO.DriveType.Removable && d.DriveType != System.IO.DriveType.Network) continue;
+                    string label = "";
+                    if (d.DriveType != System.IO.DriveType.Network) { try { if (d.IsReady) label = d.VolumeLabel; else continue; } catch { continue; } }
+                    string l = d.Name.Substring(0, 1).ToUpperInvariant();
+                    letters.Add(new KeyValuePair<string, string>("drive:" + l.ToLowerInvariant(), l + ":" + (label.Length > 0 ? " " + label : "")));
+                }
+            }
+            catch { }
+            foreach (var x in i.info.Where(x => x != null && x.StartsWith("drive:", StringComparison.OrdinalIgnoreCase)))
+                if (!letters.Any(kv => string.Equals(kv.Key, x, StringComparison.OrdinalIgnoreCase)))
+                    letters.Add(new KeyValuePair<string, string>(x.ToLowerInvariant(), x.Substring(6).ToUpperInvariant() + ": (not connected)"));
+            foreach (var kv in letters.OrderBy(kv => kv.Key))
+            {
+                string key = kv.Key;
+                var cb = new CheckBox { Content = kv.Value, Style = (Style)res["Chip"], IsChecked = i.info.Any(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase)) };
+                cb.Click += delegate
+                {
+                    i.info.RemoveAll(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase));
+                    if (cb.IsChecked == true) i.info.Add(key);
+                    Changed();
+                };
+                drives.Children.Add(cb);
+            }
+            WideRow(c, "Drive tiles", "A tile for each drive you pick: free space, and on hover its name and how full it is. Click opens it in Explorer. A drive that isn't connected just doesn't show.", drives);
         }
 
         void PageClipboard()

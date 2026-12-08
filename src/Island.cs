@@ -268,6 +268,7 @@ namespace DropDeck
             RefreshPrivacy();
             stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
             stats.WantFreq = true;
+            if (WantsDrives()) stats.SampleDisksAsync();
             QuickSettings.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { Kick(); }); } catch { } };
             stats.DisksChanged = delegate
             {
@@ -276,7 +277,7 @@ namespace DropDeck
                 {
                     if (lastDiskCount == 0) disksAt = watch.Elapsed.TotalSeconds;   // first read: rows slide in
                     lastDiskCount = stats.Disks.Count;
-                    if (Mode == Mode.Peek && disksOpen) { Animate(0.6); Relayout(); }
+                    if (Mode == Mode.Peek && (disksOpen || WantsDrives())) { if (disksOpen) Animate(0.6); Relayout(); }
                 });
             };
             EnsureScreen(HomeScreen(), true);
@@ -1206,10 +1207,21 @@ namespace DropDeck
             Kick();
         }
 
+        Stats.DiskInfo DriveOf(string key)
+        {
+            if (key == null || !key.StartsWith("drive:") || key.Length < 7) return null;
+            char letter = char.ToUpperInvariant(key[6]);
+            return stats.Disks.FirstOrDefault(x => x.Root.Length > 0 && char.ToUpperInvariant(x.Root[0]) == letter);
+        }
+
+        bool WantsDrives() { return cfg.island.info.Any(x => x != null && x.StartsWith("drive:", StringComparison.OrdinalIgnoreCase)); }
+
         /// <summary>What a system tile shows while hovered.</summary>
         string ChipSecondary(string key)
         {
             var inv = CultureInfo.InvariantCulture;
+            var drv = DriveOf(key);
+            if (drv != null) return (drv.Label.Length > 0 ? drv.Label + " · " : "") + drv.Used.ToString("0", inv) + "% full";
             switch (key)
             {
                 case "cpu": return stats.CpuGHz > 0 ? stats.CpuGHz.ToString("0.00", inv) + " GHz" : "…";
@@ -1945,6 +1957,14 @@ namespace DropDeck
                     {
                         var up = TimeSpan.FromMilliseconds(stats.UptimeMs);
                         l.Add(Tuple.Create("UP", up.TotalDays >= 1 ? (int)up.TotalDays + "d " + up.Hours + "h" : up.Hours + "h " + up.Minutes + "m", -1f, Color.Empty));
+                        break;
+                    }
+                    default:
+                    {
+                        // a drive of its own ("drive:d"); shown while it's there
+                        var d = DriveOf(ck);
+                        if (d != null)
+                            l.Add(Tuple.Create(d.Root.TrimEnd('\\'), d.FreeGB.ToString("0") + " GB", d.Used / 100f, d.Used > 90 ? Theme.Bad : Color.FromArgb(100, 210, 255)));
                         break;
                     }
                 }
@@ -2904,6 +2924,8 @@ namespace DropDeck
                             return;
                         }
                         if (!Pinned) SetMode(Mode.Idle);
+                        var own = DriveOf(ck);
+                        if (own != null) { try { Process.Start(new ProcessStartInfo(own.Root) { UseShellExecute = true }); } catch { } return; }   // a drive tile opens that drive
                         try { Process.Start(new ProcessStartInfo(ck == "net" ? "resmon.exe" : "taskmgr.exe") { UseShellExecute = true }); } catch { }
                         return;
                     }
@@ -3210,7 +3232,7 @@ namespace DropDeck
             if (Mode == Mode.Peek)   // the tiles only show in the opened island
             {
                 stats.Sample(tickCount % 15 == 0, WantsNet());
-                if (disksOpen && tickCount % 15 == 0) stats.SampleDisksAsync();
+                if ((disksOpen || WantsDrives()) && tickCount % 15 == 0) stats.SampleDisksAsync();
                 RefreshPrivacy();
                 if (tickCount % 2 == 0 && (HasQuick("bluetooth") || HasQuick("hotspot") || HasQuick("airplane")))
                     QuickSettings.RefreshAsync(HasQuick("bluetooth"), HasQuick("hotspot"), HasQuick("airplane"));
