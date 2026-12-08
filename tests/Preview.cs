@@ -62,6 +62,10 @@ namespace DropDeck
             island.PreviewStats(false, null);
             island.PreviewClocks(true, true);
             Save(island.Snapshot(Mode.Idle, null, null, 2f), outDir, "9a-idle-clocks");
+            island.AddNote("Buy 0.30 mm fluorocarbon leader\nand size 8 hooks");
+            island.AddNote("Order #48213 — call supplier about the carp rods");
+            Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "14-peek-notes");
+            island.ClearNotes();
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "9b-peek-clocks-running");
             island.PreviewClocks(false, false);
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "9c-peek-timer-setup");

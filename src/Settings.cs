@@ -537,7 +537,7 @@ namespace DropDeck
             Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
             var chips = new WrapPanel();
             var quick = new WrapPanel();
-            foreach (var kv in new[] { new[] { "mic", "Microphone" }, new[] { "cam", "Camera" }, new[] { "bluetooth", "Bluetooth" }, new[] { "hotspot", "Mobile hotspot" }, new[] { "nightlight", "Night light" }, new[] { "airplane", "Airplane mode" }, new[] { "location", "Location" }, new[] { "energysaver", "Energy saver" } })
+            foreach (var kv in new[] { new[] { "mic", "Microphone" }, new[] { "cam", "Camera" }, new[] { "bluetooth", "Bluetooth" }, new[] { "hotspot", "Mobile hotspot" }, new[] { "nightlight", "Night light" }, new[] { "airplane", "Airplane mode" }, new[] { "location", "Location" }, new[] { "energysaver", "Energy saver" }, new[] { "notes", "Notes" } })
             {
                 string key = kv[0];
                 var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.quick.Contains(key) };

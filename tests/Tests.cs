@@ -8,7 +8,7 @@ static class TestMain {
   public static int Main(string[] argv) {
     if (argv.Length > 1 && argv[0] == "--preview") return Preview.Run(argv[1], argv.Length > 2 ? argv[2] : null);
     var cfg = Config.Parse(Config.DefaultJson());
-    Check(cfg.actions.Count == 21, "actions parsed: " + cfg.actions.Count);
+    Check(cfg.actions.Count == 22, "actions parsed: " + cfg.actions.Count);
     Check(cfg.actions.First(a => a.name == "Movies").dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions.First(a => a.name == "Movies").dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
@@ -70,7 +70,7 @@ static class TestMain {
     var old = Config.Parse("{\"actions\":[{\"name\":\"Movies\",\"type\":\"copy\",\"dest\":\"D:\\\\M\"},{\"name\":\"Mine\",\"type\":\"run\",\"exe\":\"x\"}]}");
     bool up = old.Upgrade();
     Check(up && old.version == Config.CurrentVersion && old.actions.Any(a => a.name == "Download") && old.actions.Any(a => a.name == "Mine")
-          && old.actions.Count(a => a.name == "Movies") == 1 && old.actions.Count(a => a.name == "Play in MPC-HC") == 2 && old.actions.Count == 5, "old settings get new default tiles only: " + string.Join(", ", old.actions.Select(a => a.name)));
+          && old.actions.Count(a => a.name == "Movies") == 1 && old.actions.Count(a => a.name == "Play in MPC-HC") == 2 && old.actions.Count == 6, "old settings get new default tiles only: " + string.Join(", ", old.actions.Select(a => a.name)));
     var cur = Config.Parse(Config.DefaultJson()); cur.actions.RemoveAll(a => a.name == "Download");
     Check(!cur.Upgrade() && !cur.actions.Any(a => a.name == "Download"), "a tile deleted on purpose doesn't come back");
     YtdlpSites.ExcludeDomains = new List<string>{"youtube.com"};

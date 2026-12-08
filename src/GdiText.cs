@@ -156,7 +156,7 @@ namespace DropDeck
             return WeightNames.TryGetValue(w, out n) ? n[0] : w.ToString();
         }
 
-        static KeyValuePair<string, int> Resolve(string family, float px, int weight, string width = "")
+        internal static KeyValuePair<string, int> Resolve(string family, float px, int weight, string width = "")
         {
             string fam = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family.Trim();
             bool display = px >= 20;

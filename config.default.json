@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -237,6 +237,16 @@
       "type": "saveText",
       "match": ["text"],
       "dest": "{desktop}"
+    },
+    {
+      "name": "Note",
+      "icon": "sticky-note",
+      "type": "note",
+      "match": ["text"],
+      "on": "clipboard",
+      "hint": "Keep on the note shelf",
+      "since": 10,
+      "color": "#FFD60A"
     },
     {
       "name": "Open link",

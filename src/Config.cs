@@ -15,7 +15,7 @@ namespace DropDeck
     {
         public string name;
         public string icon;
-        public string type;          // copy | move | run | copyPath | saveText | saveImage | openUrl | openFolder
+        public string type;          // copy | move | run | copyPath | saveText | saveImage | openUrl | openFolder | note
         public List<string> match;   // image, video, audio, archive, document, folder, file, any, text, url, .ext
         public string on;            // drag | clipboard | both (default)
         public string dest;
@@ -49,7 +49,8 @@ namespace DropDeck
         public List<string> info;
         public int peekDwellMs = 400;
         public double ghostOpacity = 0.2;
-        public double closedScale = 1.0;   // size of the closed island / notch, on top of the overall size
+        public double closedScale = 1.0;
+        public bool notesCollapsed;        // the note shelf hidden with its quick setting   // size of the closed island / notch, on top of the overall size
         public string monitor = "primary";
     }
 
@@ -78,7 +79,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 9;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 10;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -306,7 +307,7 @@ namespace DropDeck
             Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);
             Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); Add(isl, "tileSizes", i.tileSizes); Add(isl, "order", i.order); Add(isl, "place", i.place); Add(isl, "style", i.style);
             Add(isl, "notifyPower", i.notifyPower); Add(isl, "notifyBattery", i.notifyBattery); Add(isl, "notifyAudio", i.notifyAudio); Add(isl, "notifyLocks", i.notifyLocks); Add(isl, "notifyBluetooth", i.notifyBluetooth); Add(isl, "info", i.info);
-            Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "closedScale", i.closedScale); Add(isl, "monitor", i.monitor);
+            Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "closedScale", i.closedScale); Add(isl, "notesCollapsed", i.notesCollapsed); Add(isl, "monitor", i.monitor);
             Add(root, "island", isl);
             var cl = new List<KeyValuePair<string, object>>();
             Add(cl, "enabled", c.clipboard.enabled); Add(cl, "seconds", c.clipboard.seconds);

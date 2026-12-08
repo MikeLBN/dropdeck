@@ -112,7 +112,7 @@ namespace DropDeck
                 if (on != "both" && on != source) continue;
                 string t = (a.type ?? "").ToLowerInvariant();
                 if (t == "saveimage" && c.Kind != Kind.Image) continue;
-                if ((t == "savetext" || t == "openurl") && c.Kind != Kind.Text) continue;
+                if ((t == "savetext" || t == "openurl" || t == "note") && c.Kind != Kind.Text) continue;
                 if (c.Matches(a.match)) l.Add(a);
             }
             return l;

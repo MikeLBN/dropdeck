@@ -74,6 +74,12 @@ namespace DropDeck
         List<CalEvent> events = EventStore.Load();
         DateTime eventsStamp = StampOf(EventStore.FilePath), remindFrom = DateTime.Now;
         List<Alarm> alarms = AlarmStore.Load();
+        List<Note> notes = NoteStore.Load();
+        bool notesForced;            // opened with the quick setting while empty
+        float notesY = -1;
+        NoteEditor noteEditor;
+        DateTime purgeArmUntil, noteCopiedUntil;
+        Note noteCopied;
         readonly Timer alarmSaveT = new Timer { Interval = 700 };
         readonly Notices notices;
         bool osdFromPin;
@@ -535,7 +541,7 @@ namespace DropDeck
         }
 
         bool ccOpen;   // Control Center is open: keep the island open so changes show live
-        bool Pinned { get { return (cfg.island.keepOpen || ccOpen) && cfg.island.enabled; } }
+        bool Pinned { get { return ((cfg.island.keepOpen || ccOpen) && cfg.island.enabled) || noteEditor != null; } }   // editing a note keeps it open
 
         public void Peek(bool fromTray)
         {
@@ -674,7 +680,7 @@ namespace DropDeck
 
         bool HasQuick(string key) { return cfg.island.quick != null && cfg.island.quick.Contains(key); }
 
-        static readonly string[] QuickKeys = { "mic", "cam", "bluetooth", "hotspot", "nightlight", "airplane", "location", "energysaver" };
+        static readonly string[] QuickKeys = { "mic", "cam", "bluetooth", "hotspot", "nightlight", "airplane", "location", "energysaver", "notes" };
         List<string> QuickList()
         {
             return Arrangement().Where(k => k.StartsWith("q:")).Select(k => k.Substring(2)).ToList();
@@ -693,6 +699,7 @@ namespace DropDeck
                 case "nightlight": return QuickSettings.NightLight ? 1 : 0;
                 case "location": return QuickSettings.Location;
                 case "energysaver": return QuickSettings.EnergySaver;
+                case "notes": return NotesVisible() ? 1 : 0;
             }
             return -1;
         }
@@ -709,6 +716,7 @@ namespace DropDeck
                 case "nightlight": return "Night light · " + (s == 1 ? "on" : "off");
                 case "airplane": return "Airplane mode · " + (s < 0 ? "not available" : s == 1 ? "on" : "off");
                 case "location": return "Location · " + (s < 0 ? "turned off for this PC" : s == 1 ? "on" : "off");
+                case "notes": return "Notes · " + (notes.Count == 0 ? "empty" : notes.Count == 1 ? "1 note" : notes.Count + " notes") + (s == 1 ? " · click to hide" : " · click to show");
                 case "energysaver": return "Energy saver · " + (s < 0 ? "not available" : s == 1 ? "on" : "off") + (QuickSettings.PluggedIn() ? " · click for Settings (can't switch while plugged in)" : "");
             }
             return key;
@@ -725,6 +733,7 @@ namespace DropDeck
                 case "nightlight": return "moon";
                 case "airplane": return "plane";
                 case "location": return s == 1 ? "map-pin" : "map-pin-off";
+                case "notes": return "sticky-note";
                 case "energysaver": return "leaf";
             }
             return "circle-alert";
@@ -1249,6 +1258,26 @@ namespace DropDeck
                 y += 4;
             }
             else mediaY = -1;
+            notesY = -1;
+            if (NotesVisible())
+            {
+                // the note shelf: a header with add / clear all, then a row per note (click to edit; copy, remove)
+                notesY = y;
+                bool armed = DateTime.Now < purgeArmUntil;
+                if (notes.Count > 0) hits.Add(new Hit { Id = "note-purge", R = armed ? new RectangleF(tw - 16 - 92, y, 92, 24) : new RectangleF(tw - 16 - 28, y, 28, 24) });
+                hits.Add(new Hit { Id = "note-add", R = new RectangleF(tw - 16 - (notes.Count > 0 ? (armed ? 92 : 28) + 4 : 0) - 28, y, 28, 24) });
+                y += 28;
+                for (int k = 0; k < notes.Count; k++)
+                {
+                    var row = new RectangleF(16, y, tw - 32, 44);
+                    hits.Add(new Hit { Id = "note" + k, R = row });
+                    hits.Add(new Hit { Id = "notec" + k, R = new RectangleF(row.Right - 70, y + 9, 26, 26) });
+                    hits.Add(new Hit { Id = "notex" + k, R = new RectangleF(row.Right - 38, y + 9, 26, 26) });
+                    y += 50;
+                }
+                if (notes.Count == 0) { hits.Add(new Hit { Id = "note-new", R = new RectangleF(16, y, tw - 32, 44) }); y += 50; }
+                y += 4;
+            }
             jobsY = y;
             int nj = app.Jobs.Running().Count;
             if (nj > 0) y += nj * 34 + 6;
@@ -2067,6 +2096,7 @@ namespace DropDeck
             if (cfg.island.keepOpen)   // kept open (right-click menu): a small pin after the date
                 Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(accent, ca), Tg.X + 24 + M(DateText(), T.Body) + 26, Tg.Y + 67);
             if (mediaY >= 0 && media != null) { DrawMediaCard(g, Tg, ca, accent); DrawSources(g, Tg, ca, accent); }
+            if (notesY >= 0) DrawNotes(g, Tg, ca, accent);
 
             // jobs
             var run = app.Jobs.Running();
@@ -2698,6 +2728,148 @@ namespace DropDeck
             }
         }
 
+        // ---- note shelf -------------------------------------------------------------------------------
+
+        bool NotesVisible() { return !cfg.island.notesCollapsed && (notes.Count > 0 || notesForced); }
+
+        /// <summary>From the clipboard's "Note" tile: newest first, and the shelf shows again.</summary>
+        public void AddNote(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            notes.Insert(0, new Note { text = text.Replace("\r\n", "\n").TrimEnd(), at = DateTime.Now });
+            NoteStore.Save(notes);
+            if (cfg.island.notesCollapsed) { cfg.island.notesCollapsed = false; app.SaveConfig(); }
+            if (Mode == Mode.Peek) Relayout();
+        }
+
+        internal void ClearNotes() { notes.Clear(); NoteStore.Save(notes); notesForced = false; }
+
+        void ToggleNotes()
+        {
+            if (NotesVisible()) { cfg.island.notesCollapsed = true; notesForced = false; }
+            else { cfg.island.notesCollapsed = false; notesForced = true; }
+            app.SaveConfig();
+            Relayout();
+        }
+
+        void DrawNotes(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            float y = Tg.Y + notesY;
+            string head = "NOTES" + (notes.Count > 0 ? "  " + notes.Count : "");
+            Theme.Text(g, head, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, y + 5, 200, 14));
+            var add = hits.FirstOrDefault(x => x.Id == "note-add");
+            if (add != null)
+            {
+                float hx = HL_("note-add"), cx = Tg.X + add.R.X + add.R.Width / 2, cy = Tg.Y + add.R.Y + add.R.Height / 2;
+                if (hx > 0.01f) Theme.Circle(g, cx, cy, 12, Theme.A(Color.FromArgb((int)(40 * hx), 255, 255, 255), ca));
+                Theme.GlyphAt(g, "plus", T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hx), ca), cx, cy);
+            }
+            var pg = hits.FirstOrDefault(x => x.Id == "note-purge");
+            if (pg != null)
+            {
+                // clear all: the first click asks, the second clears
+                float hx = HL_("note-purge");
+                var r = new RectangleF(Tg.X + pg.R.X, Tg.Y + pg.R.Y, pg.R.Width, pg.R.Height);
+                if (DateTime.Now < purgeArmUntil)
+                {
+                    Theme.Fill(g, r, r.Height / 2, Theme.A(Theme.Mix(Theme.Bad, Color.White, 0.15f * hx), ca));
+                    Theme.Text(g, "Clear all?", T.Small, Theme.A(Color.White, ca), r, StringAlignment.Center, false);
+                }
+                else
+                {
+                    if (hx > 0.01f) Theme.Circle(g, r.X + r.Width / 2, r.Y + r.Height / 2, 12, Theme.A(Color.FromArgb((int)(40 * hx), 255, 255, 255), ca));
+                    Theme.GlyphAt(g, "trash-2", T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hx), ca), r.X + r.Width / 2, r.Y + r.Height / 2);
+                }
+            }
+            for (int k = 0; k < notes.Count; k++)
+            {
+                var h = hits.FirstOrDefault(x => x.Id == "note" + k);
+                if (h == null) break;
+                var n = notes[k];
+                var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
+                float hv = Math.Max(HL_("note" + k), Math.Max(HL_("notec" + k), HL_("notex" + k)));
+                Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(12 + 14 * hv), 255, 255, 255), ca));
+                Theme.Circle(g, r.X + 23, r.Y + 22, 15, Theme.A(Color.FromArgb(46, 255, 214, 10), ca));
+                Theme.GlyphAt(g, "sticky-note", T.Tiny10, Theme.A(Color.FromArgb(255, 214, 10), ca), r.X + 23, r.Y + 22);
+                var lines = (n.text ?? "").Split('\n');
+                string first = lines.FirstOrDefault(l => l.Trim().Length > 0) ?? "";
+                int more = lines.Count(l => l.Trim().Length > 0) - 1;
+                float tx = r.X + 48, tW = r.Width - 48 - 76;
+                Theme.Text(g, first.Trim(), T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(tx, r.Y + 5, tW, 18));
+                string when = n.at.Date == DateTime.Today ? n.at.ToString("HH:mm", culture) : n.at.ToString("d MMM, HH:mm", culture);
+                Theme.Text(g, when + (more > 0 ? " · +" + more + (more == 1 ? " line" : " lines") : "") + (hv > 0.5f ? " · click to edit" : ""), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(tx, r.Y + 22, tW, 16));
+                foreach (var b in new[] { new[] { "notec", noteCopied == n && DateTime.Now < noteCopiedUntil ? "check" : "copy" }, new[] { "notex", "x" } })
+                {
+                    var bh = hits.FirstOrDefault(x => x.Id == b[0] + k);
+                    if (bh == null) continue;
+                    float cx = Tg.X + bh.R.X + bh.R.Width / 2, cy = Tg.Y + bh.R.Y + bh.R.Height / 2, hb = HL_(b[0] + k);
+                    if (hb > 0.01f) Theme.Circle(g, cx, cy, 12, Theme.A(Color.FromArgb((int)(50 * hb), 255, 255, 255), ca));
+                    Color gc = b[1] == "check" ? Theme.Good : Theme.Mix(Theme.Faint, Color.White, hb);
+                    Theme.GlyphAt(g, b[1], T.Tiny10, Theme.A(gc, ca * (b[1] == "check" ? 1f : 0.35f + 0.65f * hv)), cx, cy);
+                }
+            }
+            var nn = hits.FirstOrDefault(x => x.Id == "note-new");
+            if (nn != null)
+            {
+                var r = new RectangleF(Tg.X + nn.R.X, Tg.Y + nn.R.Y, nn.R.Width, nn.R.Height);
+                float hv = HL_("note-new");
+                using (var pen = new Pen(Theme.A(Color.FromArgb((int)(50 + 40 * hv), 255, 255, 255), ca), 1f) { DashPattern = new[] { 3f, 3f } })
+                using (var p = Theme.RR(r, 14)) g.DrawPath(pen, p);
+                Theme.Text(g, "No notes yet · click to write one, or use Note on copied text", T.Small, Theme.A(Theme.Sub, ca), r, StringAlignment.Center, false);
+            }
+        }
+
+        bool NoteClick(string id)
+        {
+            if (id == "note-add" || id == "note-new")
+            {
+                var n = new Note { text = "", at = DateTime.Now };
+                notes.Insert(0, n);
+                Relayout();
+                EditNote(n, true);
+                return true;
+            }
+            if (id == "note-purge")
+            {
+                if (DateTime.Now < purgeArmUntil) { ClearNotes(); purgeArmUntil = DateTime.MinValue; }
+                else purgeArmUntil = DateTime.Now.AddSeconds(3);
+                Relayout();
+                return true;
+            }
+            int k;
+            if (id.StartsWith("notex") && int.TryParse(id.Substring(5), out k) && k < notes.Count) { notes.RemoveAt(k); NoteStore.Save(notes); Relayout(); return true; }
+            if (id.StartsWith("notec") && int.TryParse(id.Substring(5), out k) && k < notes.Count)
+            {
+                app.SetClipboardText((notes[k].text ?? "").Replace("\n", "\r\n"));
+                noteCopied = notes[k]; noteCopiedUntil = DateTime.Now.AddSeconds(1.4);
+                Kick();
+                return true;
+            }
+            if (id.StartsWith("note") && int.TryParse(id.Substring(4), out k) && k < notes.Count) { EditNote(notes[k], false); return true; }
+            return false;
+        }
+
+        void EditNote(Note n, bool isNew)
+        {
+            if (noteEditor != null) return;
+            int k = notes.IndexOf(n);
+            var h = hits.FirstOrDefault(x => x.Id == "note" + k);
+            if (h == null) { if (isNew) notes.Remove(n); return; }
+            var tg = Shape(tw, th);
+            var sr2 = ToScreen(new RectangleF(tg.X + h.R.X, tg.Y + h.R.Y, h.R.Width, h.R.Height));
+            string face = GdiText.Resolve(cfg.font, 14, 400 + (cfg.fontWeight - 400), cfg.fontWidth).Key;
+            noteEditor = new NoteEditor(Rectangle.Round(sr2), n.text, face, scale, t =>
+            {
+                noteEditor = null;
+                if (t == null) { if (isNew) notes.Remove(n); }                               // Esc: as it was
+                else if (t.Trim().Length == 0) notes.Remove(n);                                // emptied: gone
+                else { n.text = t; if (isNew) n.at = DateTime.Now; }
+                NoteStore.Save(notes);
+                Relayout();
+            });
+            noteEditor.Show(this);
+        }
+
         string MediaOrigin()
         {
             return media == null ? "" : media.App;
@@ -3015,6 +3187,7 @@ namespace DropDeck
                         string qk = h.Id.Substring(2);
                         if (qk == "mic") Privacy.SetMicMuted(!micMuted);
                         else if (qk == "cam") Privacy.SetCameraBlocked(!camOff);
+                        else if (qk == "notes") ToggleNotes();
                         else QuickSettings.Toggle(qk);
                         RefreshPrivacy();
                         Kick();
@@ -3093,6 +3266,7 @@ namespace DropDeck
                         app.Jobs.Run(a, c);
                         return;
                     }
+                    if (NoteClick(h.Id)) return;
                     MediaClick(h, sp);
                     return;
                 }
@@ -3378,6 +3552,7 @@ namespace DropDeck
             else if (soon && (Mode == Mode.Idle || (Mode == Mode.Peek && Pinned && hoverId == null))) SetMode(Mode.Soon);
             if (Mode == Mode.Peek)   // the tiles only show in the opened island
             {
+                if (purgeArmUntil != DateTime.MinValue && DateTime.Now > purgeArmUntil) { purgeArmUntil = DateTime.MinValue; Relayout(); }   // "Clear all?" timed out
                 stats.Sample(tickCount % 15 == 0, WantsNet());
                 if ((disksOpen || WantsDrives()) && tickCount % 15 == 0) stats.SampleDisksAsync();
                 RefreshPrivacy();

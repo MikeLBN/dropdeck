@@ -68,6 +68,10 @@ namespace DropDeck
 
             switch (type)
             {
+                case "note":
+                    app.Island.AddNote(c.Text ?? "");
+                    app.Island.Flash("Saved to notes", true, null);
+                    return;
                 case "copypath":
                 {
                     string text = c.Kind == Kind.Files ? string.Join("\r\n", c.Paths) : (c.Text ?? "");
