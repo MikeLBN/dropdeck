@@ -1399,7 +1399,9 @@ namespace DropDeck
             using (var path = IslandPath(S, sr.V, true))
             {
                 // glass: Windows' acrylic supplies the blur and tint; a faint fill keeps the shape clickable
-                using (var b = new SolidBrush(cfg.glass && blurOn ? Color.FromArgb(10, Theme.Bg) : cfg.glass ? Color.FromArgb((int)(255 * cfg.glassTint), Theme.Bg) : Theme.Bg)) g.FillPath(b, path);
+                // without glass the background can still be see-through (no blur): Background opacity
+                using (var b = new SolidBrush(cfg.glass && blurOn ? Color.FromArgb(10, Theme.Bg) : cfg.glass ? Color.FromArgb((int)(255 * cfg.glassTint), Theme.Bg)
+                                              : Color.FromArgb((int)(255 * cfg.bgOpacity), Theme.Bg))) g.FillPath(b, path);
                 g.SetClip(path, CombineMode.Replace);
                 RectangleF Tg = Shape(tw, th);
                 switch (Mode)
