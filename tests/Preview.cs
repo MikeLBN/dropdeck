@@ -75,7 +75,6 @@ namespace DropDeck
             }
             island.Mode = Mode.Idle;
             island.PreviewOsd(0);
-            app_StretchPreview(island, cfg, outDir);
             var oldInfo = cfg.island.info;
             cfg.island.info = new System.Collections.Generic.List<string> { "cpu", "ram", "disk", "battery", "volume", "uptime", "net" };
             Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3d-peek-all-tiles");
@@ -105,17 +104,6 @@ namespace DropDeck
             SettingsApp.RenderPages(cfgPath, outDir);
             Console.WriteLine("Previews written to " + outDir);
             return 0;
-        }
-
-        /// <summary>The same island with narrow and wide letters (font stretch), to check the synthetic stretch renders.</summary>
-        static void app_StretchPreview(Island island, Config cfg, string outDir)
-        {
-            foreach (var st in new[] { 75, 125 })
-            {
-                GdiText.Stretch = st / 100f; GdiText.Reset();
-                Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "14-stretch-" + st);
-            }
-            GdiText.Stretch = 1f; GdiText.Reset();
         }
 
         static void Save(Bitmap b, string dir, string name)

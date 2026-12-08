@@ -78,19 +78,6 @@ namespace DropDeck
             masks.Clear();
         }
 
-        /// <summary>Horizontal stretch for every font (1 = as designed): works with any font, real width variants or not.</summary>
-        public static float Stretch = 1f;
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct TEXTMETRIC
-        {
-            public int tmHeight, tmAscent, tmDescent, tmInternalLeading, tmExternalLeading, tmAveCharWidth, tmMaxCharWidth,
-                       tmWeight, tmOverhang, tmDigitizedAspectX, tmDigitizedAspectY;
-            public char tmFirstChar, tmLastChar, tmDefaultChar, tmBreakChar;
-            public byte tmItalic, tmUnderlined, tmStruckOut, tmPitchAndFamily, tmCharSet;
-        }
-        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool GetTextMetrics(IntPtr hdc, out TEXTMETRIC tm);
-
         static IntPtr Create(string face, int heightPx, int weight)
         {
             var lf = new LOGFONT
@@ -102,16 +89,6 @@ namespace DropDeck
                 lfQuality = 4,          // ANTIALIASED_QUALITY: grayscale, no ClearType colour fringes
                 lfFaceName = face
             };
-            IntPtr h = CreateFontIndirect(ref lf);
-            if (Math.Abs(Stretch - 1f) < 0.005f || h == IntPtr.Zero) return h;
-            // stretched: GDI scales the glyphs horizontally when given an average character width
-            TEXTMETRIC tm;
-            IntPtr old = Native.SelectObject(DC, h);
-            bool ok = GetTextMetrics(DC, out tm);
-            Native.SelectObject(DC, old);
-            if (!ok || tm.tmAveCharWidth <= 0) return h;
-            Native.DeleteObject(h);
-            lf.lfWidth = Math.Max(1, (int)Math.Round(tm.tmAveCharWidth * Stretch));
             return CreateFontIndirect(ref lf);
         }
 

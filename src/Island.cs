@@ -126,7 +126,6 @@ namespace DropDeck
             AllowDrop = true;
             Text = "DropDeck";
             Size = new Size(1, 1);
-            GdiText.Stretch = app.Cfg.fontStretch / 100f;
             T = new Theme(app.Cfg.font, app.Cfg.fontWeight, app.Cfg.fontWidth);
             anim.Tick += delegate { Frame(); };
             tick.Tick += delegate
@@ -255,11 +254,10 @@ namespace DropDeck
         public void ApplyConfig()
         {
             try { culture = new CultureInfo(cfg.island.culture); } catch { culture = CultureInfo.InvariantCulture; }
-            string fontKey = cfg.font + "|" + cfg.fontWeight + "|" + cfg.fontWidth + "|" + cfg.fontStretch;
+            string fontKey = cfg.font + "|" + cfg.fontWeight + "|" + cfg.fontWidth;
             if (fontFamily != fontKey)
             {
                 fontFamily = fontKey;
-                GdiText.Stretch = cfg.fontStretch / 100f;
                 GdiText.Reset();
                 var old = T;
                 T = new Theme(cfg.font, cfg.fontWeight, cfg.fontWidth);

@@ -335,7 +335,7 @@ namespace DropDeck
                 if (!popup.IsOpen || list.SelectedItem == null) return;
                 box.Text = (string)list.SelectedItem;
                 popup.IsOpen = false;
-                cfg.fontWeight = 400; cfg.fontWidth = ""; cfg.fontStretch = 100;   // a new font: start from its regular face
+                cfg.fontWeight = 400; cfg.fontWidth = "";   // a new font: start from its regular face
                 Dispatcher.BeginInvoke((Action)delegate { ShowPage("General"); });   // show the new font's weights and widths
             };
             dp.Children.Add(btn);
@@ -462,12 +462,10 @@ namespace DropDeck
             var widths = GdiText.WidthsOf(cfg.font);
             if (widths.Count > 0)
             {
-                // real width variants the font ships with (drawn by the type designer)
                 var widthLabels = new[] { "Normal" }.Concat(widths).ToArray();
                 var vals = new[] { "" }.Concat(widths).ToArray();
-                Row(c, "Width", "The font's own narrow / wide faces", Seg(widthLabels, vals, vals.Contains(cfg.fontWidth ?? "") ? cfg.fontWidth ?? "" : "", v => cfg.fontWidth = v));
+                Row(c, "Width", null, Seg(widthLabels, vals, vals.Contains(cfg.fontWidth ?? "") ? cfg.fontWidth ?? "" : "", v => cfg.fontWidth = v));
             }
-            Row(c, "Stretch", "Narrower or wider letters, any font", SliderBox(70, 130, cfg.fontStretch, 5, v => v.ToString("0") + "%", v => cfg.fontStretch = (int)v));
             Row(c, "Background opacity", "Lower = see-through", SliderBox(20, 100, cfg.bgOpacity * 100, 5, v => v.ToString("0") + "%", v => cfg.bgOpacity = v / 100));
             Row(c, "Control Center", "Light or dark look for this window", Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
             {
