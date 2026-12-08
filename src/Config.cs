@@ -129,7 +129,7 @@ namespace DropDeck
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(tools, StringComparer.OrdinalIgnoreCase);
             if (island == null) island = new IslandCfg();
-            if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "volume", "net" };
+            if (island.info == null) island.info = new List<string> { "mic", "cam", "cpu", "ram", "disk", "battery", "volume", "net" };
             if (clipboard == null) clipboard = new ClipCfg();
             if (sounds == null) sounds = new SoundsCfg();
             glassTint = Math.Max(0.2, Math.Min(0.95, glassTint));
