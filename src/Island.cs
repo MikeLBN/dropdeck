@@ -2670,7 +2670,9 @@ namespace DropDeck
         /// <summary>Over another tile or quick setting: take its place (the rest shift along). Past the last one: go to the end.</summary>
         void MoveTo(string key, PointF p)
         {
-            string target = null;
+            string target = null, beside = null;
+            bool after = false;
+            float bestDx = float.MaxValue;
             RectangleF last = RectangleF.Empty;
             foreach (var h in hits)
             {
@@ -2681,6 +2683,12 @@ namespace DropDeck
                 if (k == null) continue;
                 if (last.IsEmpty || h.R.Y > last.Y + 1 || (Math.Abs(h.R.Y - last.Y) <= 1 && h.R.X > last.X)) last = h.R;
                 if (k != key && h.R.Contains(p)) target = k;
+                // in the same row but over empty space: goes next to the nearest one there
+                if (k != key && p.Y >= h.R.Y - 3 && p.Y <= h.R.Bottom + 3)
+                {
+                    float dx = p.X < h.R.X ? h.R.X - p.X : p.X > h.R.Right ? p.X - h.R.Right : 0;
+                    if (dx < bestDx) { bestDx = dx; beside = k; after = p.X > h.R.X + h.R.Width / 2; }
+                }
             }
             int from = arrangeOrder.IndexOf(key);
             if (from < 0) return;
@@ -2691,6 +2699,14 @@ namespace DropDeck
                 arrangeOrder.RemoveAt(from);
                 arrangeOrder.Insert(to, key);
                 Relayout();
+            }
+            else if (beside != null)
+            {
+                var o = new List<string>(arrangeOrder);
+                o.RemoveAt(from);
+                int b = o.IndexOf(beside);
+                o.Insert(after ? b + 1 : b, key);
+                if (!o.SequenceEqual(arrangeOrder)) { arrangeOrder.Clear(); arrangeOrder.AddRange(o); Relayout(); }
             }
             else if (!last.IsEmpty && from != arrangeOrder.Count - 1 && p.Y < last.Bottom + 36
                      && (p.Y > last.Bottom || (p.Y >= last.Y && p.X > last.Right)))
