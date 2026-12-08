@@ -1829,6 +1829,13 @@ namespace DropDeck
                 float hs = Math.Max(HL_(h.Id), ah);   // hovering the tile's icon button still counts as hovering the tile
                 bool active = key == "disk" && disksOpen;
                 string sec = ChipSecondary(key);
+                if (key == "net" && overWifi && stats.NetKind == 2)
+                {
+                    // over the Wi-Fi icon: the network's name and signal instead of the IP
+                    string wn; int sig;
+                    if (Wifi.Current(out wn, out sig)) sec = (wn.Length > 0 ? wn : "Name hidden (needs location access)") + " · " + sig + "%";
+                    else sec = "Wi-Fi · not connected";
+                }
                 if (i == dragIdx) hs = 1f;
                 int chipA = (int)(18 + 22 * hs + (active ? 16 : 0));
                 bool off = (key == "mic" && micMuted) || (key == "cam" && camOff);
@@ -2773,6 +2780,7 @@ namespace DropDeck
             app.SaveConfig();
         }
 
+        bool overWifi;
         string downQuick;
         bool quickDragging;
         List<string> arrangeOrder;   // while dragging
@@ -2802,6 +2810,19 @@ namespace DropDeck
             base.OnMouseMove(e);
             if (e.Button == MouseButtons.Left && Mode == Mode.Peek) DragMove();
             else if (Mode == Mode.Peek) Cursor = EdgeAt(IslandPoint()) >= 0 ? Cursors.SizeWE : Cursors.Default;   // a tile's right edge can be dragged
+            if (Mode == Mode.Peek)
+            {
+                // the Wi-Fi icon in the network tile (left part, under the label)
+                bool ow = false;
+                int ni = chipKeys.IndexOf("net");
+                var nh = ni >= 0 ? hits.FirstOrDefault(x => x.Id == "stat" + ni) : null;
+                if (nh != null)
+                {
+                    var ip = IslandPoint();
+                    ow = ip.X >= nh.R.X && ip.X <= nh.R.X + 30 && ip.Y >= nh.R.Y && ip.Y <= nh.R.Bottom;
+                }
+                if (ow != overWifi) { overWifi = ow; Kick(); }
+            }
             if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done) UpdateHover(Cursor.Position);
         }
 
