@@ -91,6 +91,7 @@ namespace DropDeck
         public int maxWidth = 460;
         public int fontWeight = 400;     // body-text weight; all text shifts with it
         public string fontWidth = "";    // "" or a width the font has (Condensed, Expanded…)
+        public int fontStretch = 100;    // % horizontal stretch, any font (70–130)
         public double bgOpacity = 1.0;   // how opaque the island's background is (see-through, no blur), 0.2–1
         public string robocopyFlags = "/R:1 /W:2 /NJH /NDL /NC /NS";
         public Dictionary<string, string> tools;
@@ -140,6 +141,7 @@ namespace DropDeck
             bgOpacity = Math.Max(0.2, Math.Min(1.0, bgOpacity));
             fontWeight = Math.Max(100, Math.Min(900, fontWeight));
             if (fontWidth == null) fontWidth = "";
+            fontStretch = Math.Max(70, Math.Min(130, fontStretch));
             sounds.volume = Math.Max(0, Math.Min(100, sounds.volume));
             sounds.ringSeconds = Math.Max(3, Math.Min(600, sounds.ringSeconds));
             if (clipboard.types == null) clipboard.types = new List<string> { "files", "image", "text" };
@@ -282,7 +284,7 @@ namespace DropDeck
             Add(so, "timer", c.sounds.timer ?? ""); Add(so, "alarm", c.sounds.alarm ?? ""); Add(so, "calendar", c.sounds.calendar ?? "");
             Add(so, "volume", c.sounds.volume); Add(so, "ringSeconds", c.sounds.ringSeconds);
             Add(root, "sounds", so);
-            Add(root, "fontWeight", c.fontWeight); Add(root, "fontWidth", c.fontWidth ?? "");
+            Add(root, "fontWeight", c.fontWeight); Add(root, "fontWidth", c.fontWidth ?? ""); Add(root, "fontStretch", c.fontStretch);
             Add(root, "bgOpacity", c.bgOpacity);
             var acts = new List<object>();
             foreach (var a in c.actions)
