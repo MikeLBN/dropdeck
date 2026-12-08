@@ -73,7 +73,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 5;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 6;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -186,6 +186,12 @@ namespace DropDeck
             {
                 int k = island.info.FindIndex(x => x != null && x.StartsWith("net", StringComparison.OrdinalIgnoreCase));
                 if (k < 0) island.info.Add("volume"); else island.info.Insert(k, "volume");
+            }
+            if (version < 6 && island.privacy)
+            {
+                // the camera / microphone buttons became tiles that can be placed anywhere: put them first, where the buttons were
+                if (!island.info.Any(x => string.Equals(x, "cam", StringComparison.OrdinalIgnoreCase))) island.info.Insert(0, "cam");
+                if (!island.info.Any(x => string.Equals(x, "mic", StringComparison.OrdinalIgnoreCase))) island.info.Insert(0, "mic");
             }
             version = CurrentVersion;
             return true;

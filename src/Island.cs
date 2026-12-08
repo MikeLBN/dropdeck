@@ -524,7 +524,8 @@ namespace DropDeck
             stats.Sample(true, WantsNet());
         }
 
-        bool Pinned { get { return cfg.island.keepOpen && cfg.island.enabled; } }
+        bool ccOpen;   // Control Center is open: keep the island open so changes show live
+        bool Pinned { get { return (cfg.island.keepOpen || ccOpen) && cfg.island.enabled; } }
 
         public void Peek(bool fromTray)
         {
@@ -625,7 +626,7 @@ namespace DropDeck
             else if (m == Mode.Idle && alertOn) m = Mode.Alert;
             else if (m == Mode.Idle && donePending) { donePending = false; doneUntil = DateTime.Now.AddSeconds(9); m = Mode.Done; }
             else if (m == Mode.Idle && !osdFromPin && SoonAlarm(out soonAt) != null) m = Mode.Soon;   // an alarm within 5 minutes
-            else if (m == Mode.Idle && cfg.island.keepOpen && cfg.island.enabled && !osdFromPin) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
+            else if (m == Mode.Idle && Pinned && !osdFromPin) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
             Mode = m;
             hoverId = null;
             ghost = false;
@@ -659,6 +660,12 @@ namespace DropDeck
                 else alphaT = ghost ? (float)cfg.island.ghostOpacity : 1f;
             }
             else alphaT = 1f;
+        }
+
+        bool HasTile(string key)
+        {
+            foreach (var k in cfg.island.info) if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         bool WantsNet()
@@ -862,11 +869,6 @@ namespace DropDeck
                     hits.Add(new Hit { Id = "act-" + chipKeys[i], R = chipKeys[i] == "net" ? new RectangleF(cr.Right - 26, cr.Y + 3, 24, 24) : new RectangleF(cr.Right - 25, cr.Y, 24, 21) });
                 }
             float y = Math.Max(88, chipsBottom + 8);
-            if (cfg.island.privacy)
-            {
-                hits.Add(new Hit { Id = "mic", R = new RectangleF(pinX, 16, 30, 30) });
-                hits.Add(new Hit { Id = "cam", R = new RectangleF(pinX, 50, 30, 30) });
-            }
             disksY = -1;
             if (disksOpen)
             {
@@ -1108,6 +1110,8 @@ namespace DropDeck
                     return mu ? "Muted" : (lv * 100).ToString("0") + "%";
                 }
                 case "net": return stats.NetIp.Length > 0 ? stats.NetIp : "Offline";
+                case "mic": return micUse ? "In use" : micMuted ? "Click to unmute" : "Click to mute";
+                case "cam": return camUse ? "In use" : camOff ? "Click to allow" : "Click to block";
                 case "uptime":
                 {
                     var boot = DateTime.Now - TimeSpan.FromMilliseconds(stats.UptimeMs);
@@ -1131,7 +1135,7 @@ namespace DropDeck
 
         void RefreshPrivacy()
         {
-            if (!cfg.island.privacy) return;
+            if (!HasTile("mic") && !HasTile("cam")) return;
             micOk = Privacy.MicState(out micMuted);
             camOff = Privacy.CameraBlocked();
             micUse = Privacy.InUse("microphone");
@@ -1483,8 +1487,8 @@ namespace DropDeck
             {
                 // microphone muted / camera blocked: small red icons before the clock
                 float px = Tg.X + 16;
-                if (micMuted && micOk) { Theme.GlyphAt(g, "mic-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy); px += 18; }
-                if (camOff) Theme.GlyphAt(g, "video-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy);
+                if (HasTile("mic") && micMuted && micOk) { Theme.GlyphAt(g, "mic-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy); px += 18; }
+                if (HasTile("cam") && camOff) Theme.GlyphAt(g, "video-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy);
                 Tg = new RectangleF(Tg.X + piw, Tg.Y, Tg.Width - piw, Tg.Height);
             }
             if (cfg.island.showDate)
@@ -1500,8 +1504,7 @@ namespace DropDeck
 
         float PrivacyIconsW()
         {
-            if (!cfg.island.privacy) return 0;
-            int n = (micMuted && micOk ? 1 : 0) + (camOff ? 1 : 0);
+            int n = (HasTile("mic") && micMuted && micOk ? 1 : 0) + (HasTile("cam") && camOff ? 1 : 0);
             return n == 0 ? 0 : n * 18 + 6;
         }
 
@@ -1663,21 +1666,45 @@ namespace DropDeck
 
             // info chips: click opens Task Manager
             var chips = Chips();
-            for (int i = 0; i < chips.Count; i++)
+            // the tile being dragged is drawn last, under the cursor; its slot shows where it will land
+            var drawOrder = Enumerable.Range(0, chips.Count).ToList();
+            int dragIdx = chipDragging ? chipKeys.IndexOf(dragKey) : -1;
+            if (dragIdx >= 0) { drawOrder.Remove(dragIdx); drawOrder.Add(dragIdx); }
+            foreach (int i in drawOrder)
             {
                 var c = chips[i];
                 var h = hits.FirstOrDefault(x => x.Id == "stat" + i);
-                if (h == null) break;
+                if (h == null) continue;
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
+                if (i == dragIdx)
+                {
+                    using (var pp = Theme.RR(RectangleF.Inflate(r, -0.5f, -0.5f), 10))
+                    using (var pen = new Pen(Theme.A(Color.FromArgb(70, 255, 255, 255), ca), 1f) { DashPattern = new[] { 3f, 3f } })
+                        g.DrawPath(pen, pp);
+                    r = new RectangleF(Tg.X + dragPos.X - dragGrab.X, Tg.Y + dragPos.Y - dragGrab.Y, r.Width, r.Height);
+                    for (int s2 = 3; s2 >= 1; s2--)   // lifted: a soft shadow
+                        Theme.Fill(g, new RectangleF(r.X - s2 * 2, r.Y - s2 + 3, r.Width + s2 * 4, r.Height + s2 * 3), 10 + s2 * 2, Theme.A(Color.FromArgb(22, 0, 0, 0), ca));
+                    Theme.Fill(g, r, 10, Theme.A(Theme.Bg, ca));
+                }
                 string key = i < chipKeys.Count ? chipKeys[i] : "";
                 string actId = ChipAction(key) != null ? "act-" + key : null;
                 float ah = actId != null ? HL_(actId) : 0f;
                 float hs = Math.Max(HL_(h.Id), ah);   // hovering the tile's icon button still counts as hovering the tile
                 bool active = key == "disk" && disksOpen;
                 string sec = ChipSecondary(key);
+                if (i == dragIdx) hs = 1f;
                 int chipA = (int)(18 + 22 * hs + (active ? 16 : 0));
-                Theme.Fill(g, r, 10, Theme.A(Color.FromArgb(chipA, 255, 255, 255), ca));
+                bool off = (key == "mic" && micMuted) || (key == "cam" && camOff);
+                Theme.Fill(g, r, 10, Theme.A(off ? Theme.Mix(Theme.Mix(Theme.Bad, Theme.Bg, 0.35f), Color.White, 0.12f * hs) : Color.FromArgb(chipA, 255, 255, 255), ca));
                 Color chipBg = Theme.Mix(Theme.Bg, Color.White, chipA / 255f);   // what the fades blend into
+                if (key == "mic" || key == "cam")
+                {
+                    // switch tiles: the icon says it all; orange / green dot while an app uses it (like macOS)
+                    bool isMic = key == "mic", use = isMic ? micUse : camUse;
+                    Theme.GlyphAt(g, isMic ? (off ? "mic-off" : "mic") : (off ? "video-off" : "video"), T.Tiny10,
+                                  Theme.A(off ? Color.White : Theme.Mix(Theme.Sub, Color.White, hs), ca), r.X + 8 + M(c.Item1, T.Tiny) / 2, r.Y + 21.5f);
+                    if (use && !off) Theme.Circle(g, r.Right - 7, r.Y + 7, 3f, Theme.A(isMic ? Color.FromArgb(255, 159, 10) : Color.FromArgb(48, 209, 88), ca));
+                }
                 var clip = g.Save();
                 g.IntersectClip(r);
                 float actW = actId != null ? 22 : 0;
@@ -1737,21 +1764,8 @@ namespace DropDeck
             DrawDisks(g, Tg, ca, accent);
             DrawCalendar(g, Tg, ca, accent);
             DrawTools(g, Tg, ca, accent);
-            if (Pinned)   // kept open (right-click menu): a small pin after the date
+            if (cfg.island.keepOpen)   // kept open (right-click menu): a small pin after the date
                 Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(accent, ca), Tg.X + 24 + M(DateText(), T.Body) + 26, Tg.Y + 67);
-            foreach (var pid in new[] { "mic", "cam" })
-            {
-                var ph2 = hits.FirstOrDefault(x => x.Id == pid);
-                if (ph2 == null) continue;
-                bool isMic = pid == "mic", off = isMic ? micMuted : camOff, use = isMic ? micUse : camUse, avail = !isMic || micOk;
-                float pcx = Tg.X + ph2.R.X + 15, pcy = Tg.Y + ph2.R.Y + 15, hi = HL_(pid), av = avail ? 1f : 0.4f;
-                Color bg = off ? Theme.Mix(Theme.Bad, Color.White, 0.12f * hi) : Color.FromArgb((int)(18 + 30 * hi), 255, 255, 255);
-                Theme.Circle(g, pcx, pcy, 14, Theme.A(bg, ca * av));
-                string icon = isMic ? (off ? "mic-off" : "mic") : (off ? "video-off" : "video");
-                Theme.GlyphAt(g, icon, T.Tiny10, Theme.A(off ? Color.White : Theme.Mix(Theme.Sub, Color.White, hi), ca * av), pcx, pcy);
-                if (use && !off)   // in use right now: orange for the microphone, green for the camera (like macOS)
-                    Theme.Circle(g, pcx + 10, pcy - 10, 3.5f, Theme.A(isMic ? Color.FromArgb(255, 159, 10) : Color.FromArgb(48, 209, 88), ca));
-            }
             if (mediaY >= 0 && media != null) { DrawMediaCard(g, Tg, ca, accent); DrawSources(g, Tg, ca, accent); }
 
             // jobs
@@ -1789,7 +1803,7 @@ namespace DropDeck
         {
             var l = new List<Tuple<string, string, float, Color>>();
             chipKeys.Clear();
-            foreach (var k in cfg.island.info)
+            foreach (var k in (dragOrder ?? cfg.island.info))
             {
                 string ck = (k ?? "").ToLowerInvariant();
                 if (ck == "network") ck = "net";
@@ -1820,6 +1834,12 @@ namespace DropDeck
                     case "net":
                     case "network":
                         l.Add(Tuple.Create("NET", "\u2193 " + Rate(stats.NetDown) + "|\u2191 " + Rate(stats.NetUp), -2f, Color.Empty));
+                        break;
+                    case "mic":
+                        if (micOk) l.Add(Tuple.Create("MIC", micMuted ? "Muted" : "On", -1f, Color.Empty));
+                        break;
+                    case "cam":
+                        l.Add(Tuple.Create("CAM", camOff ? "Blocked" : "On", -1f, Color.Empty));
                         break;
                     case "uptime":
                     {
@@ -2438,7 +2458,7 @@ namespace DropDeck
                     break;
                 case Mode.ClipOpen:
                 case Mode.Peek:
-                    if (Mode == Mode.Peek && Pinned) break;   // pinned open
+                    if (Mode == Mode.Peek && (Pinned || chipDragging)) break;   // pinned open, or arranging tiles
                     if (inside) { outsideSince = DateTime.MinValue; graceUntil = DateTime.MinValue; }
                     else if (DateTime.Now < graceUntil) { }
                     else if (outsideSince == DateTime.MinValue) outsideSince = DateTime.Now;
@@ -2447,15 +2467,78 @@ namespace DropDeck
             }
         }
 
+        // ---- arranging tiles: press on a tile, drag it over another tile's place, let go ----------------
+        int downChip = -1;
+        Point downAt;
+        bool chipDragging, chipDragged;
+        string dragKey;
+        List<string> dragOrder;
+        PointF dragPos, dragGrab;
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            chipDragged = false;
+            if (e.Button != MouseButtons.Left || Mode != Mode.Peek) return;
+            var p = ToLogical(Cursor.Position);
+            var h = HitAt(p);
+            int i;
+            if (h == null || !h.Id.StartsWith("stat") || !int.TryParse(h.Id.Substring(4), out i) || i >= chipKeys.Count) return;
+            downChip = i; downAt = Cursor.Position;
+            dragGrab = new PointF(p.X - h.R.X, p.Y - h.R.Y);
+        }
+
+        void DragMove()
+        {
+            var p = ToLogical(Cursor.Position);
+            if (!chipDragging)
+            {
+                if (downChip < 0 || Math.Abs(Cursor.Position.X - downAt.X) + Math.Abs(Cursor.Position.Y - downAt.Y) < 6) return;
+                chipDragging = true;
+                dragKey = chipKeys[downChip];
+                dragOrder = cfg.island.info.Select(x => (x ?? "").ToLowerInvariant() == "network" ? "net" : (x ?? "").ToLowerInvariant()).ToList();
+            }
+            dragPos = p;
+            // over another tile's place: take it (the rest shift along)
+            int me = chipKeys.IndexOf(dragKey);
+            foreach (var h in hits)
+            {
+                int j;
+                if (!h.Id.StartsWith("stat") || !int.TryParse(h.Id.Substring(4), out j) || j == me || j >= chipKeys.Count || !h.R.Contains(p)) continue;
+                string target = chipKeys[j];
+                int from = dragOrder.IndexOf(dragKey), to = dragOrder.IndexOf(target);
+                if (from < 0 || to < 0) break;
+                dragOrder.RemoveAt(from);
+                dragOrder.Insert(to, dragKey);
+                Relayout();
+                break;
+            }
+            Kick();
+        }
+
+        bool DragEnd()
+        {
+            downChip = -1;
+            if (!chipDragging) return false;
+            chipDragging = false; chipDragged = true;
+            cfg.island.info = dragOrder;
+            dragOrder = null; dragKey = null;
+            app.SaveConfig();
+            Relayout();
+            return true;
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (e.Button == MouseButtons.Left && Mode == Mode.Peek) DragMove();
             if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done) UpdateHover(Cursor.Position);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left && DragEnd()) return;   // a drag, not a click
             Point sp = Cursor.Position;
             if (e.Button == MouseButtons.Right)
             {
@@ -2570,6 +2653,13 @@ namespace DropDeck
                         if (!int.TryParse(h.Id.Substring(4), out si) || si >= cl.Count) return;
                         string ck = si < chipKeys.Count ? chipKeys[si] : "";
                         if (cl[si].Item1 == "VOL") { Volume.ToggleMute(); Kick(); return; }
+                        if (ck == "mic" || ck == "cam")
+                        {
+                            if (ck == "mic") Privacy.SetMicMuted(!micMuted); else Privacy.SetCameraBlocked(!camOff);
+                            RefreshPrivacy();
+                            Relayout();
+                            return;
+                        }
                         if (ck == "disk")
                         {
                             disksOpen = !disksOpen;
@@ -2861,6 +2951,13 @@ namespace DropDeck
         void OnTick()
         {
             tickCount++;
+            bool cc = FindWindow(null, App.SettingsTitle) != IntPtr.Zero;
+            if (cc != ccOpen)
+            {
+                ccOpen = cc;
+                if (cc && Mode == Mode.Idle) SetMode(Mode.Idle);                                           // becomes the opened island
+                else if (!cc && Mode == Mode.Peek && !Pinned && !Bounds.Contains(Cursor.Position)) SetMode(Mode.Idle);
+            }
             CheckTimer();
             if (clocks.Ringing && (DateTime.Now - clocks.RingSince).TotalSeconds > cfg.sounds.ringSeconds) clocks.Silence();   // sound stops after a minute; the card stays
             notices.Poll(tickCount);
@@ -2902,6 +2999,8 @@ namespace DropDeck
         // Other "always on top" windows (the taskbar, Task Manager, video players…) go above us whenever they're
         // activated. So: re-assert the moment any window comes to the front, and once a second as a fallback.
 
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+
         delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
@@ -2935,7 +3034,7 @@ namespace DropDeck
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Control Center…", null, delegate { App.OpenSettings(); });
                 menu.Items.Add("Close", null, delegate { if (!Pinned) SetMode(Mode.Idle); else { cfg.island.keepOpen = false; app.SaveConfig(); SetMode(Mode.Idle); } });
-                menu.Opening += delegate { miKeep.Checked = Pinned; };
+                menu.Opening += delegate { miKeep.Checked = cfg.island.keepOpen; };
             }
             menu.Show(at);
         }

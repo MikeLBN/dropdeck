@@ -498,24 +498,21 @@ namespace DropDeck
             Row(c, "Open after resting the mouse", "On the island or at the very top edge", SliderBox(0, 1500, i.peekDwellMs, 50, v => v.ToString("0") + " ms", v => i.peekDwellMs = (int)v));
             Row(c, "Keep the island open", "Same as Keep open in the island's right-click menu", Toggle(i.keepOpen, v => i.keepOpen = v));
             Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
-            Row(c, "Camera and microphone switches", "Next to the clock: mute every microphone, block apps from the camera",
-                Toggle(i.privacy, v => i.privacy = v));
             var chips = new WrapPanel();
-            foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
+            foreach (var kv in new[] { new[] { "mic", "Microphone switch" }, new[] { "cam", "Camera switch" }, new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
             {
                 string key = kv[0];
                 var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.info.Any(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase)) };
                 cb.Click += delegate
                 {
-                    var order = new[] { "cpu", "ram", "disk", "battery", "volume", "uptime", "net" };
-                    var set = new HashSet<string>(i.info.Select(x => x.ToLowerInvariant()));
-                    if (cb.IsChecked == true) set.Add(key); else set.Remove(key);
-                    i.info = order.Where(x => set.Contains(x)).ToList();
+                    // keep the order you arranged in the island; a newly switched-on tile goes at the end
+                    i.info.RemoveAll(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase) || (key == "net" && string.Equals(x, "network", StringComparison.OrdinalIgnoreCase)));
+                    if (cb.IsChecked == true) i.info.Add(key);
                     Changed();
                 };
                 chips.Children.Add(cb);
             }
-            WideRow(c, "System info", "Hover for details. Click: Task Manager (Disk lists all drives, Network opens Resource Monitor). Volume: scroll to change, click to mute.", chips);
+            WideRow(c, "Tiles", "Drag them in the island to arrange them. Hover for details. Click: Task Manager (Disk lists all drives, Network opens Resource Monitor, Microphone mutes every mic, Camera blocks apps from it). Volume: scroll to change, click to mute.", chips);
         }
 
         void PageClipboard()
@@ -853,55 +850,111 @@ namespace DropDeck
             alSaveT.Stop(); alSaveT.Start();
         }
 
+        Alarm selAlarm;
+
+        /// <summary>Same layout as Calendar: the list on the left, the selected one's editor on the right, Add / Delete below.</summary>
         void PageAlarms()
         {
             if (!alSaveT.IsEnabled) alarmList = PreviewAlarms ?? AlarmStore.Load();   // the island may have changed them
             var l = alarmList;
-            Para("Alarms ring in the island with the sound chosen in Settings → Notifications. " +
-                 "Five minutes before, the island counts down with Snooze and Dismiss. You can also add and change alarms in the island: click the time, then Alarm.");
-            var c = Card();
-            if (l.Count == 0) Para("No alarms yet.", c);
-            foreach (var a0 in l.OrderBy(x => x.time).ToList())
-            {
-                var a = a0;
-                var g = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-                foreach (var w in new[] { new GridLength(84), new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
-                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            Para("Alarms ring in the island with the sound chosen in Settings → Notifications. Five minutes before, the island counts down " +
+                 "with Snooze and Dismiss. You can also add and change alarms in the island: click the time, then Alarm.");
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var left = new StackPanel();
+            var listCard = new Border { Background = P("Card"), CornerRadius = new CornerRadius(12), Padding = new Thickness(6) };
+            var list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Height = 470, Foreground = P("Text") };
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            listCard.Child = list;
+            left.Children.Add(listCard);
+            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            left.Children.Add(bar);
+            grid.Children.Add(left);
+            var editor = new StackPanel();
+            Grid.SetColumn(editor, 2);
+            grid.Children.Add(editor);
+            pageHost.Children.Add(grid);
 
-                var time = Field(a.time, 72, v =>
+            List<Alarm> order = new List<Alarm>();
+            Alarm shown = null;
+            Action fill = null;
+            Action<Alarm> select = null;
+            fill = delegate
+            {
+                order = l.OrderBy(x => x.time).ToList();
+                list.Items.Clear();
+                foreach (var x in order) list.Items.Add(AlarmItem(x));
+                int i = selAlarm != null ? order.IndexOf(selAlarm) : -1;
+                if (i < 0 && order.Count > 0) i = 0;
+                if (i >= 0) { list.SelectedIndex = i; list.ScrollIntoView(list.Items[i]); }
+            };
+            select = a =>
+            {
+                editor.Children.Clear();
+                shown = a;
+                if (a == null) { Para("No alarms yet. Add one here, or in the island: click the time, then Alarm.", editor); return; }
+                selAlarm = a;
+                loading = true; stacked = true;
+                Action refreshItem = delegate { int k = order.IndexOf(a); if (k >= 0) { list.Items[k] = AlarmItem(a); list.SelectedIndex = k; } };
+                var c = Card(editor);
+                var hint = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Foreground = P("Faint"), Text = "e.g. 7:30 or 0730" };
+                var timeRow = new StackPanel { Orientation = Orientation.Horizontal };
+                timeRow.Children.Add(Field(a.time, 80, v =>
                 {
                     int h, m;
-                    if (EventStore.ParseTime(v, out h, out m)) { a.Set(h, m); a.on = true; SaveAlarmsSoon(); }
-                });
-                time.ToolTip = "e.g. 7:30 or 0730";
-                time.FontSize = 15; time.FontWeight = FontWeights.SemiBold;
-                g.Children.Add(time);
-                var label = Field(a.label ?? "", double.NaN, v => { a.label = v.Trim(); SaveAlarmsSoon(); });
-                label.ToolTip = "Name (optional): shows when it rings";
-                label.Margin = new Thickness(0, 0, 10, 0);
-                Grid.SetColumn(label, 1); g.Children.Add(label);
-                var rep = Seg(new[] { "Once", "Daily" }, new[] { "once", "daily" }, a.daily ? "daily" : "once", v => { a.daily = v == "daily"; SaveAlarmsSoon(); });
-                ((FrameworkElement)rep).Margin = new Thickness(0, 0, 10, 0);
-                Grid.SetColumn((UIElement)rep, 2); g.Children.Add((UIElement)rep);
-                var on = Toggle(a.on, v => { a.on = v; SaveAlarmsSoon(); });
-                ((FrameworkElement)on).Margin = new Thickness(0, 0, 10, 0);
-                ((FrameworkElement)on).VerticalAlignment = VerticalAlignment.Center;
-                Grid.SetColumn((UIElement)on, 3); g.Children.Add((UIElement)on);
-                var del = Btn("Remove", false, delegate { l.Remove(a); SaveAlarmsSoon(); ShowPage("Alarms"); });
-                del.Margin = new Thickness(0);
-                Grid.SetColumn(del, 4); g.Children.Add(del);
-                c.Children.Add(g);
-            }
-            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-            bar.Children.Add(Btn("Add alarm", true, delegate
+                    if (!EventStore.ParseTime(v, out h, out m)) { hint.Text = "e.g. 7:30 or 0730"; return; }
+                    a.Set(h, m); a.on = true; SaveAlarmsSoon(); fill();
+                }));
+                timeRow.Children.Add(hint);
+                Row(c, "Time", null, timeRow);
+                Row(c, "Name", "Optional: shows when it rings", Field(a.label ?? "", 260, v => { a.label = v.Trim(); refreshItem(); SaveAlarmsSoon(); }));
+                Row(c, "Repeat", null, Seg(new[] { "Once", "Every day" }, new[] { "once", "daily" }, a.daily ? "daily" : "once", v => { a.daily = v == "daily"; refreshItem(); SaveAlarmsSoon(); }));
+                Row(c, "On", null, Toggle(a.on, v => { a.on = v; refreshItem(); SaveAlarmsSoon(); }));
+                stacked = false; loading = false;
+            };
+            list.SelectionChanged += delegate
+            {
+                if (list.SelectedIndex >= 0 && list.SelectedIndex < order.Count && order[list.SelectedIndex] != shown) select(order[list.SelectedIndex]);
+            };
+            bar.Children.Add(Btn("Add", true, delegate
             {
                 var a = new Alarm();
                 a.Set(DateTime.Now.AddHours(1).Hour, 0);
                 l.Add(a);
-                SaveAlarmsSoon();
-                ShowPage("Alarms");
+                selAlarm = a;
+                fill(); select(a); SaveAlarmsSoon();
             }));
-            pageHost.Children.Add(bar);
+            bar.Children.Add(Btn("Delete", false, delegate
+            {
+                if (selAlarm == null || !l.Contains(selAlarm)) return;
+                int k = order.IndexOf(selAlarm);
+                l.Remove(selAlarm);
+                selAlarm = k + 1 < order.Count ? order[k + 1] : k > 0 ? order[k - 1] : null;
+                fill(); select(selAlarm); SaveAlarmsSoon();
+            }));
+            fill();
+            select(list.SelectedIndex >= 0 ? order[list.SelectedIndex] : null);
+        }
+
+        /// <summary>A list row in the same style as calendar events: a badge (the time), the name, and what it does.</summary>
+        UIElement AlarmItem(Alarm a)
+        {
+            var g = new Grid { Opacity = a.on ? 1 : 0.5 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            var badge = new Border { Width = 54, Height = 38, CornerRadius = new CornerRadius(9), HorizontalAlignment = HorizontalAlignment.Left, Background = P("Ctrl") };
+            var t = new TextBlock { Text = a.time, FontSize = 15, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            if (a.on) t.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            badge.Child = t;
+            g.Children.Add(badge);
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(new TextBlock { Text = a.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            sp.Children.Add(new TextBlock { Text = (a.daily ? "Every day" : "Once") + " · " + (a.on ? "on" : "off"), FontSize = 11.5, Foreground = P("Faint") });
+            Grid.SetColumn(sp, 1);
+            g.Children.Add(sp);
+            return g;
         }
 
         // ---- calendar --------------------------------------------------------------------------
