@@ -1234,6 +1234,7 @@ namespace DropDeck
                 {
                     float lv; bool mu;
                     if (string.IsNullOrEmpty(notices.OutputShort) || !Volume.TryGet(out lv, out mu)) return null;
+                    if (TileSpan("volume") < 2) return notices.OutputShort;   // narrow: the level is up front, the device on hover
                     return mu ? "Muted" : (lv * 100).ToString("0") + "%";
                 }
                 case "net": return stats.NetIp.Length > 0 ? stats.NetIp : "Offline";
@@ -1943,7 +1944,8 @@ namespace DropDeck
                     case "volume":
                     {
                         float lv; bool mu;
-                        string dev = notices.OutputShort;   // the device up front, the level on hover
+                        string dev = notices.OutputShort;   // the device up front, the level on hover (narrower than half: the other way round)
+                        if (TileSpan("volume") < 2) dev = null;
                         if (Volume.TryGet(out lv, out mu))
                             l.Add(Tuple.Create("VOL", !string.IsNullOrEmpty(dev) ? dev : mu ? "Muted" : (lv * 100).ToString("0") + "%", mu ? 0f : lv, mu ? Theme.Faint : Color.FromArgb(255, 214, 10)));
                         else l.Add(Tuple.Create("VOL", "–", 0f, Theme.Faint));   // enabled: always there (the reason it can't read goes to errors.log)
