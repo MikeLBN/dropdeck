@@ -451,20 +451,22 @@ namespace DropDeck
             Row(c, "Max width", "How wide the opened island and drop panel get", SliderBox(320, 640, cfg.maxWidth, 10, v => v.ToString("0") + " px", v => cfg.maxWidth = (int)v));
             Row(c, "Font", null, FontPicker());
             // what this font actually comes in: only its own weights, and widths only if it has them
-            var weights = GdiText.WeightsOf(cfg.font);
+            // what Windows says this font really has (DirectWrite): only those weights and widths are offered
+            var faces = FontFaces.Of(cfg.font);
+            var stretches = faces.Select(f => f.Stretch).Distinct().OrderBy(x => x).ToList();
+            int curStretch;
+            if (!int.TryParse(cfg.fontWidth, out curStretch) || !stretches.Contains(curStretch)) curStretch = stretches.Contains(5) ? 5 : stretches.FirstOrDefault();
+            if (stretches.Count > 1)
+                Row(c, "Width", "The font's own narrow / wide faces", Seg(stretches.Select(s => FontFaces.StretchNames[Math.Max(1, Math.Min(9, s))]).ToArray(),
+                    stretches.Select(s => s.ToString()).ToArray(), curStretch.ToString(),
+                    v => { cfg.fontWidth = v == "5" ? "" : v; Dispatcher.BeginInvoke((Action)delegate { ShowPage("General"); }); }));   // weights can differ per width
+            var weights = faces.Where(f => f.Stretch == curStretch).Select(f => f.Weight).Distinct().OrderBy(x => x).ToList();
             if (weights.Count > 1)
             {
                 int cur = weights.OrderBy(w => Math.Abs(w - cfg.fontWeight)).First();
-                Row(c, "Weight", "All text shifts together; bold stays bolder", SliderBox(0, weights.Count - 1, weights.IndexOf(cur), 1,
-                    v => GdiText.WeightName(weights[Math.Max(0, Math.Min(weights.Count - 1, (int)Math.Round(v)))]),
+                Row(c, "Weight", "The font's own weights; all text shifts together, bold stays bolder", SliderBox(0, weights.Count - 1, weights.IndexOf(cur), 1,
+                    v => FontFaces.WeightName(weights[Math.Max(0, Math.Min(weights.Count - 1, (int)Math.Round(v)))]),
                     v => cfg.fontWeight = weights[Math.Max(0, Math.Min(weights.Count - 1, (int)Math.Round(v)))]));
-            }
-            var widths = GdiText.WidthsOf(cfg.font);
-            if (widths.Count > 0)
-            {
-                var widthLabels = new[] { "Normal" }.Concat(widths).ToArray();
-                var vals = new[] { "" }.Concat(widths).ToArray();
-                Row(c, "Width", null, Seg(widthLabels, vals, vals.Contains(cfg.fontWidth ?? "") ? cfg.fontWidth ?? "" : "", v => cfg.fontWidth = v));
             }
             Row(c, "Background opacity", "Lower = see-through", SliderBox(20, 100, cfg.bgOpacity * 100, 5, v => v.ToString("0") + "%", v => cfg.bgOpacity = v / 100));
             Row(c, "Control Center", "Light or dark look for this window", Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>

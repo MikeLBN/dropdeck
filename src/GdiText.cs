@@ -164,6 +164,18 @@ namespace DropDeck
             KeyValuePair<string, int> r;
             if (faces.TryGetValue(key, out r)) return r;
 
+            // the font's real faces (from DirectWrite): draw exactly the face for this weight and width
+            int stretch;
+            int.TryParse(width, out stretch);
+            var real = FontFaces.Pick(fam, weight, stretch, display);
+            if (real != null)
+            {
+                r = new KeyValuePair<string, int>(real.Win32Family, real.Win32Bold ? 700 : 400);
+                faces[key] = r;
+                LastResolved = r.Key;
+                return r;
+            }
+
             var fams = Bases(fam, display);
             fams.Add(display ? "Segoe UI Variable Display" : "Segoe UI Variable Text");
             fams.Add("Segoe UI");
