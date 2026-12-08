@@ -462,9 +462,9 @@ namespace DropDeck
             var widths = GdiText.WidthsOf(cfg.font);
             if (widths.Count > 0)
             {
-                var labels = new[] { "Normal" }.Concat(widths).ToArray();
+                var widthLabels = new[] { "Normal" }.Concat(widths).ToArray();
                 var vals = new[] { "" }.Concat(widths).ToArray();
-                Row(c, "Width", null, Seg(labels, vals, vals.Contains(cfg.fontWidth ?? "") ? cfg.fontWidth ?? "" : "", v => cfg.fontWidth = v));
+                Row(c, "Width", null, Seg(widthLabels, vals, vals.Contains(cfg.fontWidth ?? "") ? cfg.fontWidth ?? "" : "", v => cfg.fontWidth = v));
             }
             Row(c, "Frosted glass", "Windows' acrylic material behind the island (blur, tint, grain)", Toggle(cfg.glass, v => cfg.glass = v));
             Row(c, "Glass darkness", "Lower = more see-through", SliderBox(20, 95, cfg.glassTint * 100, 5, v => v.ToString("0") + "%", v => cfg.glassTint = v / 100));
