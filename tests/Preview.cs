@@ -85,6 +85,9 @@ namespace DropDeck
             cfg.island.tileSizes = new System.Collections.Generic.List<string> { "volume:6", "net:12", "cpu:6", "ram:6", "uptime:8", "drive:c:4" };
             cfg.island.order = new System.Collections.Generic.List<string> { "cpu", "ram", "q:mic", "q:cam", "uptime", "volume", "net" };
             Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3f-peek-wide-tiles");
+            cfg.island.place = new System.Collections.Generic.List<string> { "cpu@0,9", "q:mic@1,6", "uptime@3,0", "volume@2,6", "net@4,0", "drive:c@0,6", "q:cam@1,11" };
+            Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3g-peek-free-places");
+            cfg.island.place = new System.Collections.Generic.List<string>();
             cfg.island.tileSizes = new System.Collections.Generic.List<string> { "volume:6", "net:6" };
             cfg.island.order = new System.Collections.Generic.List<string>();
             cfg.island.quick = oldQuick;

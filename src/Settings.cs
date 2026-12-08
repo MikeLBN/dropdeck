@@ -203,6 +203,7 @@ namespace DropDeck
                     if (e2 == null && disk != null && disk.island != null)
                     {
                         cfg.island.order = disk.island.order;
+                        cfg.island.place = disk.island.place;
                         cfg.island.tileSizes = disk.island.tileSizes;
                         var arranged = disk.island.info.Select(x => (x ?? "").ToLowerInvariant()).ToList();
                         cfg.island.info = cfg.island.info.OrderBy(x => { int o = arranged.IndexOf((x ?? "").ToLowerInvariant()); return o < 0 ? int.MaxValue : o; }).ToList();

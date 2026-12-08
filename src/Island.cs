@@ -927,63 +927,144 @@ namespace DropDeck
             return rows * tileH + (rows - 1) * gap;
         }
 
-        /// <summary>
-        /// Lays out tiles and quick settings in one 4-column grid, in the user's order. The clock and date take the two
-        /// left columns of the first two rows. Tiles are 1–4 slots wide; quick settings are round buttons that sit
-        /// side by side (36 px apart) and claim slots as they need them. A tile too wide for what is left of a row lets
-        /// the next item that fits go first (no holes). Returns the bottom edge.
-        /// </summary>
+        // ---- the grid: 12 columns (quarters and thirds both line up); rows 36 px apart --------------------
+        // Everything has a place (row, column) you choose by dragging; empty space stays empty. Things without a place
+        // yet (new, or the first time) go into the first free spot. If something no longer fits where it was (it grew,
+        // or something else was put there) it moves on to the next free spot after its own.
+        const int GridCols = 12;
+        float gridUnit = 40;
+        int quickSpan = 1;
+        Dictionary<string, Point> lastPos = new Dictionary<string, Point>();   // where everything is right now: X column, Y row
+        Dictionary<string, Point> posOverride, posSnap;                       // while dragging / resizing
+        string pinKey;                                                         // the one being dragged / resized: it wins its spot
+        Point dragTarget;
+
+        int ItemSpan(string k) { return k.StartsWith("q:") ? quickSpan : Math.Min(GridCols, TileSpan(k)); }
+
+        Dictionary<string, Point> StoredPos()
+        {
+            var d = new Dictionary<string, Point>();
+            if (cfg.island.place != null)
+                foreach (var e in cfg.island.place)
+                {
+                    string t = e ?? "";
+                    int at = t.LastIndexOf('@');
+                    if (at <= 0) continue;
+                    var rc = t.Substring(at + 1).Split(',');
+                    int r, c;
+                    if (rc.Length == 2 && int.TryParse(rc[0], out r) && int.TryParse(rc[1], out c)) d[t.Substring(0, at)] = new Point(c, r);
+                }
+            return d;
+        }
+
         float LayoutChips(int nChips, List<RectangleF> rects, List<KeyValuePair<string, RectangleF>> quickAt)
         {
             float chh = 30, gap = 6;
-            const int cols = 12;   // twelfths: quarters and thirds both line up
-            float cw = (tw - 32 - (cols - 1) * gap) / cols;
-            Func<int, float> slotX = c => 16 + c * (cw + gap);
+            float uw = (tw - 32 - (GridCols - 1) * gap) / GridCols;
+            gridUnit = uw + gap;
+            quickSpan = Math.Max(1, (int)Math.Round(36 / gridUnit));
+            Func<int, float> slotX = c => 16 + c * (uw + gap);
             var items = Arrangement().Where(k => k.StartsWith("q:") || (chipKeys.IndexOf(k) >= 0 && chipKeys.IndexOf(k) < nChips)).ToList();
-            var at = new RectangleF[nChips];
-            var done = new bool[items.Count];
-            int left = items.Count, usedRows = 0;
-            for (int row = 0; left > 0 && row < 12; row++)
+            var occ = new List<bool[]>();
+            Func<int, bool[]> rowOf = r =>
             {
-                float y = 16 + row * (chh + gap);
-                int col = row < 2 ? 6 : 0;   // the clock and date take the left half of the first two rows
-                float qx = -1, qEnd = -1;   // a run of quick buttons in progress
-                while (true)
+                while (occ.Count <= r)
                 {
-                    bool roomInRun = qx >= 0 && qx + 30 <= qEnd + 0.5f;
-                    if (col >= cols && !roomInRun) break;
-                    int pick = -1;
-                    for (int j = 0; j < items.Count && pick < 0; j++)
-                    {
-                        if (done[j]) continue;
-                        if (items[j].StartsWith("q:")) { if (roomInRun || col < cols) pick = j; }
-                        else if (col < cols && TileSpan(items[j]) <= cols - col) pick = j;
-                    }
-                    if (pick < 0) break;
-                    done[pick] = true; left--; usedRows = row + 1;
-                    string k = items[pick];
-                    if (k.StartsWith("q:"))
-                    {
-                        if (!roomInRun)
-                        {
-                            // quick buttons take room a quarter at a time (or what's left of the row)
-                            if (qx < 0) qx = slotX(col);
-                            int take = Math.Min(3, cols - col);
-                            qEnd = slotX(col + take - 1) + cw; col += take;
-                        }
-                        quickAt.Add(new KeyValuePair<string, RectangleF>(k.Substring(2), new RectangleF(qx, y, 30, 30)));
-                        qx += 36;
-                    }
-                    else
-                    {
-                        int sp = TileSpan(k);
-                        at[chipKeys.IndexOf(k)] = new RectangleF(slotX(col), y, sp * cw + (sp - 1) * gap, chh);
-                        col += sp; qx = -1;
-                    }
+                    var a = new bool[GridCols];
+                    if (occ.Count < 2) for (int i = 0; i < 6; i++) a[i] = true;   // the clock and date: left half of the first two rows
+                    occ.Add(a);
+                }
+                return occ[r];
+            };
+            Func<int, int, int, bool> fits = (r, c, sp) =>
+            {
+                if (r < 0 || r >= 24 || c < 0 || c + sp > GridCols) return false;
+                var a = rowOf(r);
+                for (int i = c; i < c + sp; i++) if (a[i]) return false;
+                return true;
+            };
+            var placed = new Dictionary<string, Point>();
+            Action<string, int, int> take = (k, r, c) => { var a = rowOf(r); for (int i = c; i < c + ItemSpan(k); i++) a[i] = true; placed[k] = new Point(c, r); };
+            var pos = posOverride ?? StoredPos();
+            var hint = new Dictionary<string, Point>();
+            foreach (var k in items.Where(x => pos.ContainsKey(x)).OrderBy(x => x == pinKey ? 0 : 1).ThenBy(x => pos[x].Y).ThenBy(x => pos[x].X))
+            {
+                var q = pos[k];
+                if (fits(q.Y, q.X, ItemSpan(k))) take(k, q.Y, q.X); else hint[k] = q;
+            }
+            foreach (var k in items.Where(x => !placed.ContainsKey(x)))
+            {
+                // the next free spot: after its own place if it had one, else from the top
+                Point h;
+                int r0 = hint.TryGetValue(k, out h) ? h.Y : 0, c0 = hint.ContainsKey(k) ? h.X : 0, sp = ItemSpan(k);
+                bool done = false;
+                for (int r = r0; r < 24 && !done; r++)
+                    for (int c = r == r0 ? c0 : 0; c + sp <= GridCols && !done; c++)
+                        if (fits(r, c, sp)) { take(k, r, c); done = true; }
+                if (!done) for (int r = 0; r < 24 && !done; r++)
+                    for (int c = 0; c + sp <= GridCols && !done; c++)
+                        if (fits(r, c, sp)) { take(k, r, c); done = true; }
+            }
+            var at2 = new RectangleF[nChips];
+            int maxRow = -1;
+            foreach (var kv in placed)
+            {
+                float x = slotX(kv.Value.X), y = 16 + kv.Value.Y * (chh + gap);
+                maxRow = Math.Max(maxRow, kv.Value.Y);
+                if (kv.Key.StartsWith("q:")) quickAt.Add(new KeyValuePair<string, RectangleF>(kv.Key.Substring(2), new RectangleF(x, y, 30, 30)));
+                else
+                {
+                    int sp = ItemSpan(kv.Key);
+                    at2[chipKeys.IndexOf(kv.Key)] = new RectangleF(x, y, sp * uw + (sp - 1) * gap, chh);
                 }
             }
-            rects.AddRange(at);
-            return 16 + usedRows * (chh + gap);
+            lastPos = placed;
+            rects.AddRange(at2);
+            return 16 + (maxRow + 1) * (chh + gap);
+        }
+
+        /// <summary>Dragging: the item goes to the grid spot under it (empty space is fine). Whatever was there moves to where it came from, or on to the next free spot.</summary>
+        void PlaceAt(string key, PointF p)
+        {
+            if (posSnap == null || !posSnap.ContainsKey(key)) return;
+            int sp = ItemSpan(key);
+            float left = p.X - dragGrab.X, top = p.Y - dragGrab.Y;
+            int col = (int)Math.Round((left - 16) / gridUnit), row = (int)Math.Round((top - 16) / 36f);
+            int maxRow = posSnap.Values.Max(v => v.Y) + 1;
+            row = Math.Max(0, Math.Min(maxRow, row));
+            col = Math.Max(0, Math.Min(GridCols - sp, col));
+            if (row < 2 && col < 6) { if (sp <= 6) col = 6; else row = 2; }   // not over the clock
+            var t = new Point(col, row);
+            if (t == dragTarget) return;
+            dragTarget = t;
+            var from = posSnap[key];
+            var pos = new Dictionary<string, Point>(posSnap);
+            pos[key] = t;
+            var hit = posSnap.Where(kv => kv.Key != key && kv.Value.Y == row && kv.Value.X < col + sp && kv.Value.X + ItemSpan(kv.Key) > col).Select(kv => kv.Key).ToList();
+            if (hit.Count == 1 && ItemSpan(hit[0]) == sp) pos[hit[0]] = from;   // the same size: they swap
+            posOverride = pos;
+            pinKey = key;
+            Relayout();
+        }
+
+        void BeginArrange(string key)
+        {
+            posSnap = new Dictionary<string, Point>(lastPos);
+            posOverride = new Dictionary<string, Point>(lastPos);
+            pinKey = key;
+            Point p;
+            dragTarget = lastPos.TryGetValue(key, out p) ? p : new Point(-1, -1);
+        }
+
+        /// <summary>Keeps where everything is now (things not shown right now, like an unplugged drive, keep their place).</summary>
+        void SaveArrangement()
+        {
+            var keep = StoredPos();
+            foreach (var kv in lastPos) keep[kv.Key] = kv.Value;
+            var shown = new HashSet<string>(Arrangement());
+            cfg.island.place = keep.Where(kv => shown.Contains(kv.Key) || !lastPos.ContainsKey(kv.Key)).Select(kv => kv.Key + "@" + kv.Value.Y + "," + kv.Value.X).ToList();
+            posOverride = null; posSnap = null; pinKey = null; arrangeOrder = null;
+            app.SaveConfig();
         }
 
         void LayoutPeek()
@@ -2683,6 +2764,7 @@ namespace DropDeck
 
         int EdgeAt(PointF p)
         {
+            if (!ccOpen) return -1;   // resizing only while Control Center is open (arranging)
             foreach (var h in hits)
             {
                 int i;
@@ -2706,6 +2788,7 @@ namespace DropDeck
                 resizeKey = chipKeys[edge];
                 resizeLeft = eh.R.X;
                 resizeUnit = (eh.R.Width + 6) / TileSpan(resizeKey);
+                BeginArrange(resizeKey);
                 return;
             }
             var h = HitAt(ToLogical(Cursor.Position));
@@ -2731,10 +2814,10 @@ namespace DropDeck
                 {
                     if (Math.Abs(Cursor.Position.X - downAt.X) + Math.Abs(Cursor.Position.Y - downAt.Y) < 6) return;
                     quickDragging = true;
-                    arrangeOrder = new List<string>(Arrangement());
+                    BeginArrange("q:" + downQuick);
                 }
                 dragPos = p;
-                MoveTo("q:" + downQuick, p);
+                PlaceAt("q:" + downQuick, p);
                 Kick();
                 return;
             }
@@ -2749,71 +2832,11 @@ namespace DropDeck
                 if (downChip < 0 || Math.Abs(Cursor.Position.X - downAt.X) + Math.Abs(Cursor.Position.Y - downAt.Y) < 6) return;
                 chipDragging = true;
                 dragKey = chipKeys[downChip];
-                arrangeOrder = new List<string>(Arrangement());
+                BeginArrange(dragKey);
             }
             dragPos = p;
-            MoveTo(dragKey, p);
+            PlaceAt(dragKey, p);
             Kick();
-        }
-
-        /// <summary>Over another tile or quick setting: take its place (the rest shift along). Past the last one: go to the end.</summary>
-        void MoveTo(string key, PointF p)
-        {
-            string target = null, beside = null;
-            bool after = false;
-            float bestDx = float.MaxValue;
-            RectangleF last = RectangleF.Empty;
-            foreach (var h in hits)
-            {
-                string k = null;
-                int j;
-                if (h.Id.StartsWith("q-")) k = "q:" + h.Id.Substring(2);
-                else if (h.Id.StartsWith("stat") && int.TryParse(h.Id.Substring(4), out j) && j < chipKeys.Count) k = chipKeys[j];
-                if (k == null) continue;
-                if (last.IsEmpty || h.R.Y > last.Y + 1 || (Math.Abs(h.R.Y - last.Y) <= 1 && h.R.X > last.X)) last = h.R;
-                if (k != key && h.R.Contains(p)) target = k;
-                // in the same row but over empty space: goes next to the nearest one there
-                if (k != key && p.Y >= h.R.Y - 3 && p.Y <= h.R.Bottom + 3)
-                {
-                    float dx = p.X < h.R.X ? h.R.X - p.X : p.X > h.R.Right ? p.X - h.R.Right : 0;
-                    if (dx < bestDx) { bestDx = dx; beside = k; after = p.X > h.R.X + h.R.Width / 2; }
-                }
-            }
-            int from = arrangeOrder.IndexOf(key);
-            if (from < 0) return;
-            if (target != null)
-            {
-                int to = arrangeOrder.IndexOf(target);
-                if (to < 0) return;
-                arrangeOrder.RemoveAt(from);
-                arrangeOrder.Insert(to, key);
-                Relayout();
-            }
-            else if (beside != null)
-            {
-                var o = new List<string>(arrangeOrder);
-                o.RemoveAt(from);
-                int b = o.IndexOf(beside);
-                o.Insert(after ? b + 1 : b, key);
-                if (!o.SequenceEqual(arrangeOrder)) { arrangeOrder.Clear(); arrangeOrder.AddRange(o); Relayout(); }
-            }
-            else if (!last.IsEmpty && from != arrangeOrder.Count - 1 && p.Y < last.Bottom + 36
-                     && (p.Y > last.Bottom || (p.Y >= last.Y && p.X > last.Right)))
-            {
-                arrangeOrder.RemoveAt(from);
-                arrangeOrder.Add(key);
-                Relayout();
-            }
-        }
-
-        /// <summary>Saves the order being dragged: the combined order, and the tile and quick lists in that order.</summary>
-        void SaveArrangement()
-        {
-            cfg.island.order = new List<string>(arrangeOrder);
-            cfg.island.info = arrangeOrder.Where(k => !k.StartsWith("q:")).ToList();
-            cfg.island.quick = arrangeOrder.Where(k => k.StartsWith("q:")).Select(k => k.Substring(2)).ToList();
-            arrangeOrder = null;
-            app.SaveConfig();
         }
 
         bool overWifi;
@@ -2831,7 +2854,7 @@ namespace DropDeck
                 if (was) { chipDragged = true; Relayout(); return true; }
                 return false;
             }
-            if (resizeKey != null) { resizeKey = null; chipDragged = true; app.SaveConfig(); Relayout(); return true; }
+            if (resizeKey != null) { resizeKey = null; chipDragged = true; SaveArrangement(); Relayout(); return true; }
             downChip = -1;
             if (!chipDragging) return false;
             chipDragging = false; chipDragged = true;
