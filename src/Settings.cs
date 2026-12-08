@@ -527,6 +527,7 @@ namespace DropDeck
             Row(c, "Date format", "dddd, d MMMM · ddd d MMM · dd.MM.yyyy …", Field(i.dateFormat, 160, v => i.dateFormat = v));
             Row(c, "Language for dates", "en-GB, pl-PL …", Field(i.culture, 160, v => i.culture = v));
             Row(c, "Show what's playing", "Album art, title and time left. Opens to controls, seek bar and the source app.", Toggle(i.media, v => i.media = v));
+            Row(c, "Size", "Of the closed island / notch only; the opened one follows General → Size", SliderBox(50, 200, i.closedScale * 100, 5, v => v.ToString("0") + "%", v => i.closedScale = v / 100));
             Row(c, "Opacity under the mouse", "It fades so you can click what's underneath", SliderBox(0, 100, i.ghostOpacity * 100, 5, v => v.ToString("0") + "%", v => i.ghostOpacity = v / 100));
 
             Caption("Opened island");

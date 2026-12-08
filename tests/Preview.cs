@@ -40,6 +40,9 @@ namespace DropDeck
 
             Save(island.Snapshot(Mode.Idle, null, null, 2f), outDir, "1-idle-clock");
             Save(island.Snapshot(Mode.Idle, null, media, 2f), outDir, "2-idle-media");
+            cfg.island.closedScale = 1.4;
+            Save(island.Snapshot(Mode.Idle, null, null, 2f), outDir, "1b-idle-clock-140");
+            cfg.island.closedScale = 1.0;
             var longMedia = new MediaInfo { Title = "Midnight City (Eric Prydz Private Remix) [Extended Version]", Artist = "M83", Album = "", App = "Spotify", Playing = true,
                                             CanPlayPause = true, CanNext = true, CanPrev = true, Pos = TimeSpan.FromSeconds(20), End = TimeSpan.FromSeconds(400), PosAt = DateTime.Now };
             Save(island.Snapshot(Mode.Idle, null, longMedia, 2f), outDir, "2b-idle-media-long");

@@ -887,7 +887,18 @@ namespace DropDeck
 
         static float Clamp(float v, float a, float b) { return Math.Max(a, Math.Min(b, v)); }
 
+        float ClosedK() { return (float)Math.Max(0.5, Math.Min(2, cfg.island.closedScale)); }
+
+        /// <summary>The closed island at its own size: laid out as usual, then scaled (drawn scaled too).</summary>
         void LayoutIdle()
+        {
+            LayoutIdleNatural();
+            float k = ClosedK();
+            if (Math.Abs(k - 1) < 0.001f) return;
+            tw *= k; th *= k; tr *= k;
+        }
+
+        void LayoutIdleNatural()
         {
             if (OsdActive())
             {
@@ -1522,7 +1533,20 @@ namespace DropDeck
                 RectangleF Tg = Shape(tw, th);
                 switch (Mode)
                 {
-                    case Mode.Idle: DrawIdle(g, Tg, ca, accent); break;
+                    case Mode.Idle:
+                    {
+                        float k = ClosedK();
+                        if (Math.Abs(k - 1) < 0.001f) { DrawIdle(g, Tg, ca, accent); break; }
+                        // drawn at its natural size, scaled into the closed island's own size (text stays sharp: it follows the transform)
+                        var st = g.Save();
+                        float os = scale;
+                        g.TranslateTransform(Tg.X, Tg.Y);
+                        g.ScaleTransform(k, k);
+                        scale = os * k;
+                        try { DrawIdle(g, new RectangleF(0, 0, Tg.Width / k, Tg.Height / k), ca, accent); }
+                        finally { scale = os; g.Restore(st); }
+                        break;
+                    }
                     case Mode.Drag: DrawDragPill(g, Tg, ca, accent); break;
                     case Mode.Clip: DrawClipPill(g, Tg, ca, accent); break;
                     case Mode.Alert: DrawAlert(g, Tg, ca); break;

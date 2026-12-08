@@ -49,6 +49,7 @@ namespace DropDeck
         public List<string> info;
         public int peekDwellMs = 400;
         public double ghostOpacity = 0.2;
+        public double closedScale = 1.0;   // size of the closed island / notch, on top of the overall size
         public string monitor = "primary";
     }
 
@@ -165,6 +166,7 @@ namespace DropDeck
             if (island.peekDwellMs < 0) island.peekDwellMs = 0;
             island.style = string.Equals(island.style, "notch", StringComparison.OrdinalIgnoreCase) ? "notch" : "pill";
             island.ghostOpacity = Math.Max(0, Math.Min(1, island.ghostOpacity));
+            if (island.closedScale < 0.5 || island.closedScale > 2) island.closedScale = 1.0;
         }
 
         public bool Bottom { get { return position.StartsWith("bottom"); } }
@@ -304,7 +306,7 @@ namespace DropDeck
             Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);
             Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); Add(isl, "tileSizes", i.tileSizes); Add(isl, "order", i.order); Add(isl, "place", i.place); Add(isl, "style", i.style);
             Add(isl, "notifyPower", i.notifyPower); Add(isl, "notifyBattery", i.notifyBattery); Add(isl, "notifyAudio", i.notifyAudio); Add(isl, "notifyLocks", i.notifyLocks); Add(isl, "notifyBluetooth", i.notifyBluetooth); Add(isl, "info", i.info);
-            Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "monitor", i.monitor);
+            Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "closedScale", i.closedScale); Add(isl, "monitor", i.monitor);
             Add(root, "island", isl);
             var cl = new List<KeyValuePair<string, object>>();
             Add(cl, "enabled", c.clipboard.enabled); Add(cl, "seconds", c.clipboard.seconds);
