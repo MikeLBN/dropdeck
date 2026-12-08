@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace DropDeck
 {
-    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert, Done, Ring, Soon }
+    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert, Done, Ring, Soon, Menu }
 
     /// <summary>Damped spring (slight overshoot) for the island's morphing shape.</summary>
     sealed class Spring
@@ -646,7 +646,7 @@ namespace DropDeck
                 EnsureScreen(HomeScreen(), false);
                 if (m == Mode.Idle) { acts = new List<ActionDef>(); content = null; }
             }
-            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert || m == Mode.Done || m == Mode.Ring || m == Mode.Soon;
+            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert || m == Mode.Done || m == Mode.Ring || m == Mode.Soon || m == Mode.Menu;
             if (interactive) poll.Start(); else poll.Stop();
             SetClickThrough(m == Mode.Idle);
             Relayout();
@@ -846,6 +846,7 @@ namespace DropDeck
                     break;
                 }
                 case Mode.Peek: LayoutPeek(); break;
+                case Mode.Menu: LayoutMenu(); break;
                 case Mode.Ring:
                 {
                     bool timer = clocks.RingKind == 0;
@@ -1448,6 +1449,7 @@ namespace DropDeck
                     case Mode.Done: DrawDone(g, Tg, ca, accent); break;
                     case Mode.Ring: DrawRing(g, Tg, ca, accent); break;
                     case Mode.Soon: DrawSoon(g, Tg, ca, accent); break;
+                    case Mode.Menu: DrawMenu(g, Tg, ca, accent); break;
                 }
                 g.ResetClip();
                 var inset = RectangleF.Inflate(S, -0.5f, -0.5f);
@@ -2603,9 +2605,14 @@ namespace DropDeck
             RectangleF r = ShapeScreen(true);
             r.Inflate(6 * scale, 6 * scale);
             bool inside = r.Contains(p);
-            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done) UpdateHover(p);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done || Mode == Mode.Menu) UpdateHover(p);
             switch (Mode)
             {
+                case Mode.Menu:   // the mouse left the menu: back to what it was
+                    if (inside) outsideSince = DateTime.MinValue;
+                    else if (outsideSince == DateTime.MinValue) outsideSince = DateTime.Now;
+                    else if ((DateTime.Now - outsideSince).TotalMilliseconds > 450) SetMode(Mode.Idle);
+                    break;
                 case Mode.Done:
                     if (inside) { if (doneUntil < DateTime.Now.AddSeconds(2)) doneUntil = DateTime.Now.AddSeconds(2); }
                     else if (DateTime.Now > doneUntil) SetMode(Mode.Idle);
@@ -2823,7 +2830,7 @@ namespace DropDeck
                 }
                 if (ow != overWifi) { overWifi = ow; Kick(); }
             }
-            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done) UpdateHover(Cursor.Position);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done || Mode == Mode.Menu) UpdateHover(Cursor.Position);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -2834,12 +2841,18 @@ namespace DropDeck
             if (e.Button == MouseButtons.Right)
             {
                 if (Mode == Mode.Alert) { alertOn = false; SetMode(Mode.Idle); return; }
-                ShowMenu(sp);
+                ShowMenu();
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
             switch (Mode)
             {
+                case Mode.Menu:
+                {
+                    var hm = HitAt(ToLogical(sp));
+                    if (hm != null) MenuClick(hm.Id);
+                    return;
+                }
                 case Mode.Ring:
                 {
                     var hr = HitAt(ToLogical(sp));
@@ -3329,29 +3342,62 @@ namespace DropDeck
             fgHook = SetWinEventHook(3, 3, IntPtr.Zero, fgProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context (delivered on this thread)
         }
 
-        ContextMenuStrip menu;
-        ToolStripMenuItem miKeep;
+        // ---- right-click: the island itself turns into the menu ----
+        static readonly string[][] MenuItems = { new[] { "m-keep", "pin", "Keep open" }, new[] { "m-cc", "settings", "Control Center" }, new[] { "m-close", "x", "Close" } };
 
-        /// <summary>Right-click: keep open (pin), Control Center, close.</summary>
-        void ShowMenu(Point at)
+        void ShowMenu()
         {
-            if (menu == null)
+            if (Mode == Mode.Menu) { SetMode(Mode.Idle); return; }   // right-click again: back
+            SetMode(Mode.Menu);
+        }
+
+        void LayoutMenu()
+        {
+            tw = Math.Min(280, MaxW); tr = 24;
+            for (int i = 0; i < MenuItems.Length; i++) hits.Add(new Hit { Id = MenuItems[i][0], R = new RectangleF(8, 8 + i * 38, tw - 16, 36) });
+            th = 16 + MenuItems.Length * 38 - 2;
+        }
+
+        void DrawMenu(Graphics g, RectangleF Tg, float ca, Color accent)
+        {
+            foreach (var it in MenuItems)
             {
-                menu = new ContextMenuStrip { ShowImageMargin = false };
-                miKeep = new ToolStripMenuItem("Keep open", null, delegate
+                var h = hits.FirstOrDefault(x => x.Id == it[0]);
+                if (h == null) continue;
+                var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
+                float hi = HL_(it[0]);
+                if (hi > 0.01f) Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(28 * hi), 255, 255, 255), ca));
+                Theme.GlyphAt(g, it[1], T.IconSmall, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), r.X + 20, r.Y + r.Height / 2);
+                Theme.Text(g, it[2], T.Body, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 40, r.Y, r.Width - 90, r.Height), StringAlignment.Near, false);
+                if (it[0] == "m-keep")
                 {
+                    // a switch, like everywhere else
+                    bool on = cfg.island.keepOpen;
+                    var sw2 = new RectangleF(r.Right - 46, r.Y + (r.Height - 20) / 2, 36, 20);
+                    Theme.Fill(g, sw2, 10, Theme.A(on ? accent : Color.FromArgb(60, 255, 255, 255), ca));
+                    Theme.Circle(g, on ? sw2.Right - 10 : sw2.X + 10, sw2.Y + 10, 8, Theme.A(Color.White, ca));
+                }
+            }
+        }
+
+        void MenuClick(string id)
+        {
+            switch (id)
+            {
+                case "m-keep":
                     cfg.island.keepOpen = !cfg.island.keepOpen;
                     app.SaveConfig();
-                    if (cfg.island.keepOpen) Peek(false); else if (Mode == Mode.Peek) SetMode(Mode.Idle);
-                    Relayout();
-                });
-                menu.Items.Add(miKeep);
-                menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Control Center…", null, delegate { App.OpenSettings(); });
-                menu.Items.Add("Close", null, delegate { if (!Pinned) SetMode(Mode.Idle); else { cfg.island.keepOpen = false; app.SaveConfig(); SetMode(Mode.Idle); } });
-                menu.Opening += delegate { miKeep.Checked = cfg.island.keepOpen; };
+                    Kick();   // the switch flips; the menu stays so you see it
+                    return;
+                case "m-cc":
+                    SetMode(Mode.Idle);
+                    App.OpenSettings();
+                    return;
+                case "m-close":
+                    if (cfg.island.keepOpen) { cfg.island.keepOpen = false; app.SaveConfig(); }
+                    SetMode(Mode.Idle);
+                    return;
             }
-            menu.Show(at);
         }
 
         void KeepOnTop()
@@ -3365,7 +3411,6 @@ namespace DropDeck
             if (disposing)
             {
                 if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
-                if (menu != null) menu.Dispose();
                 if (QuickSettings.NightLight) { QuickSettings.NightLight = false; QuickSettings.ApplyNightLight(); }   // leave the screen as we found it
                 anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);

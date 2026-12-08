@@ -88,6 +88,7 @@ namespace DropDeck
             cfg.island.style = "notch";
             Save(island.Snapshot(Mode.Idle, null, media, 2f), outDir, "11a-notch-idle");
             Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "11b-notch-peek");
+            Save(island.Snapshot(Mode.Menu, null, null, 2f), outDir, "11c-notch-menu");
             cfg.island.style = "pill";
             Save(island.Snapshot(Mode.Drag, null, null, 2f), outDir, "4-drag");
             Save(island.Snapshot(Mode.DragOver, Content.FromPaths(files), null, 2f), outDir, "5-dragover");
