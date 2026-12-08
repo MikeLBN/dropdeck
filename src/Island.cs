@@ -887,7 +887,18 @@ namespace DropDeck
 
         static float Clamp(float v, float a, float b) { return Math.Max(a, Math.Min(b, v)); }
 
-        float ClosedK() { return (float)Math.Max(0.5, Math.Min(2, cfg.island.closedScale)); }
+        /// <summary>The size setting for the closed island applies only while it shows just the clock (not media, jobs, timers or pop-ups).</summary>
+        float ClosedK()
+        {
+            if (!ClockOnly()) return 1f;
+            return (float)Math.Max(0.5, Math.Min(2, cfg.island.closedScale));
+        }
+
+        bool ClockOnly()
+        {
+            return !OsdActive() && app.Jobs.Running().Count == 0 && !FlashActive() && cfg.island.enabled
+                && !(cfg.island.tools && (clocks.TmRunning || clocks.Sw.IsRunning)) && !ShowMediaCompact();
+        }
 
         /// <summary>The closed island at its own size: laid out as usual, then scaled (drawn scaled too).</summary>
         void LayoutIdle()
