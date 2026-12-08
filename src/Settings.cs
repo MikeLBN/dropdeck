@@ -1401,7 +1401,7 @@ namespace DropDeck
                     {
                         Dispatcher.BeginInvoke(new Action(() => { say("Update failed: " + ex.Message, true); install.IsEnabled = true; check.IsEnabled = true; }));
                     }
-                }) { IsBackground = true };
+                }) { IsBackground = false };   // finishes (and starts DropDeck again) even if this window gets closed
                 th.Start();
             });
             install.Visibility = Visibility.Collapsed;

@@ -87,6 +87,7 @@ namespace DropDeck
             var exitWatch = new Thread(() =>
             {
                 exitEv.WaitOne();
+                exitingForUpdate = true;   // the update in Control Center restarts us: don't close it
                 try { Island.BeginInvoke((MethodInvoker)delegate { ExitThread(); }); } catch { }
             }) { IsBackground = true };
             exitWatch.Start();
@@ -252,9 +253,12 @@ namespace DropDeck
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
 
+        volatile bool exitingForUpdate;
+
         protected override void ExitThreadCore()
         {
-            // close the settings window too (it saves pending changes on close)
+            // close the settings window too (it saves pending changes on close) — unless it's updating us and will start us again
+            if (!exitingForUpdate)
             try
             {
                 for (int i = 0; i < 3; i++)
