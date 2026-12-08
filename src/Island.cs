@@ -373,7 +373,7 @@ namespace DropDeck
         public void BeginDrag(Point cur)
         {
             if (Mode == Mode.DragOver) return;
-            if (chipDragging || downChip >= 0 || resizeKey != null || ccOpen) return;   // arranging tiles, or Control Center open: no drop shelf
+            if (chipDragging || downChip >= 0 || resizeKey != null || downQuick != null || ccOpen) return;   // arranging tiles, or Control Center open: no drop shelf
             endDragT.Stop();
             EnsureScreen(Screen.FromPoint(cur), false);
             content = null;
@@ -477,7 +477,7 @@ namespace DropDeck
                 Kick();
                 return true;
             }
-            if (h == null || !h.Id.StartsWith("stat")) return false;
+            if (h == null || !h.Id.StartsWith("stat") || ccOpen) return false;
             int si;
             var cl = Chips();
             if (!int.TryParse(h.Id.Substring(4), out si) || si >= cl.Count || cl[si].Item1 != "VOL") return false;
@@ -668,7 +668,11 @@ namespace DropDeck
         bool HasQuick(string key) { return cfg.island.quick != null && cfg.island.quick.Contains(key); }
 
         static readonly string[] QuickKeys = { "mic", "cam", "bluetooth", "hotspot", "nightlight", "airplane" };
-        List<string> QuickList() { return cfg.island.quick == null ? new List<string>() : cfg.island.quick.Where(k => QuickKeys.Contains(k)).Take(6).ToList(); }
+        List<string> QuickList()
+        {
+            var src = quickOrder ?? cfg.island.quick;
+            return src == null ? new List<string>() : src.Where(k => QuickKeys.Contains(k)).Take(6).ToList();
+        }
 
         /// <summary>0 off, 1 on, -1 unknown / not available on this PC. Mic and camera: 1 = muted / blocked.</summary>
         int QuickState(string key)
@@ -1739,7 +1743,7 @@ namespace DropDeck
             if (secs.Length > 0) clx = DrawTime(g, secs, T.Secs, Theme.A(Theme.Sub, ca), clx, Tg.Y + 26, 30) + 3;
             if (post.Length > 0) Theme.Text(g, post, T.Title, Theme.A(Theme.Sub, ca), new RectangleF(clx, Tg.Y + 34, M(post, T.Title) + 6, 20));
             bool qh = hoverId != null && hoverId.StartsWith("q-");   // hovering a quick setting: its name and state replace the date
-            Theme.Text(g, qh ? QuickLabel(hoverId.Substring(2)) : DateText(), T.Body, Theme.A(qh ? Theme.Fg : Theme.Sub, ca), new RectangleF(Tg.X + 24, Tg.Y + 58, 220, 18));
+            Theme.Text(g, qh ? QuickLabel(hoverId.Substring(2)) : ccOpen ? "Arranging · drag to move, edges to resize" : DateText(), T.Body, Theme.A(qh ? Theme.Fg : Theme.Sub, ca), new RectangleF(Tg.X + 24, Tg.Y + 58, 220, 18));
             foreach (var qk in QuickList())
             {
                 var qhit = hits.FirstOrDefault(x => x.Id == "q-" + qk);
@@ -1747,6 +1751,13 @@ namespace DropDeck
                 int st = QuickState(qk);
                 bool privacy = qk == "mic" || qk == "cam";
                 float qx = Tg.X + qhit.R.X + 15, qy = Tg.Y + qhit.R.Y + 15, qhi = HL_(qhit.Id), qa = st < 0 && qk != "nightlight" ? 0.4f : 1f;
+                if (quickDragging && qk == downQuick)
+                {
+                    using (var pen = new Pen(Theme.A(Color.FromArgb(70, 255, 255, 255), ca), 1f) { DashPattern = new[] { 3f, 3f } })
+                        g.DrawEllipse(pen, qx - 14, qy - 14, 28, 28);
+                    qx = Tg.X + dragPos.X - dragGrab.X + 15; qy = Tg.Y + dragPos.Y - dragGrab.Y + 15; qhi = 1f;
+                    Theme.Circle(g, qx, qy + 2, 17, Theme.A(Color.FromArgb(50, 0, 0, 0), ca));   // lifted
+                }
                 Color qbg = privacy && st == 1 ? Theme.Mix(Theme.Bad, Color.White, 0.12f * qhi)       // muted / blocked: red
                           : !privacy && st == 1 ? Theme.Mix(accent, Color.White, 0.12f * qhi)          // switched on: accent
                           : Color.FromArgb((int)(18 + 30 * qhi), 255, 255, 255);
@@ -2544,7 +2555,7 @@ namespace DropDeck
                     break;
                 case Mode.ClipOpen:
                 case Mode.Peek:
-                    if (Mode == Mode.Peek && (Pinned || chipDragging || resizeKey != null)) break;   // pinned open, or arranging tiles
+                    if (Mode == Mode.Peek && (Pinned || chipDragging || resizeKey != null || quickDragging)) break;   // pinned open, or arranging
                     if (inside) { outsideSince = DateTime.MinValue; graceUntil = DateTime.MinValue; }
                     else if (DateTime.Now < graceUntil) { }
                     else if (outsideSince == DateTime.MinValue) outsideSince = DateTime.Now;
@@ -2593,6 +2604,12 @@ namespace DropDeck
                 return;
             }
             var h = HitAt(p);
+            if (h != null && h.Id.StartsWith("q-"))
+            {
+                downQuick = h.Id.Substring(2); downAt = Cursor.Position;
+                dragGrab = new PointF(p.X - h.R.X, p.Y - h.R.Y);
+                return;
+            }
             int i;
             if (h == null || !h.Id.StartsWith("stat") || !int.TryParse(h.Id.Substring(4), out i) || i >= chipKeys.Count) return;
             downChip = i; downAt = Cursor.Position;
@@ -2602,6 +2619,29 @@ namespace DropDeck
         void DragMove()
         {
             var p = ToLogical(Cursor.Position);
+            if (downQuick != null)
+            {
+                // moving a quick setting along its row
+                if (!quickDragging)
+                {
+                    if (Math.Abs(Cursor.Position.X - downAt.X) + Math.Abs(Cursor.Position.Y - downAt.Y) < 6) return;
+                    quickDragging = true;
+                    quickOrder = new List<string>(cfg.island.quick);
+                }
+                dragPos = p;
+                foreach (var qh in hits)
+                {
+                    if (!qh.Id.StartsWith("q-") || qh.Id == "q-" + downQuick || !qh.R.Contains(p)) continue;
+                    int from = quickOrder.IndexOf(downQuick), to = quickOrder.IndexOf(qh.Id.Substring(2));
+                    if (from < 0 || to < 0) break;
+                    quickOrder.RemoveAt(from);
+                    quickOrder.Insert(to, downQuick);
+                    Relayout();
+                    break;
+                }
+                Kick();
+                return;
+            }
             if (resizeKey != null)
             {
                 int sp = Math.Max(1, Math.Min(4, (int)Math.Round((p.X - resizeLeft + 6) / resizeUnit)));
@@ -2633,8 +2673,20 @@ namespace DropDeck
             Kick();
         }
 
+        string downQuick;
+        bool quickDragging;
+        List<string> quickOrder;
+
         bool DragEnd()
         {
+            if (downQuick != null)
+            {
+                bool was = quickDragging;
+                if (quickDragging) { cfg.island.quick = quickOrder; app.SaveConfig(); }
+                downQuick = null; quickDragging = false; quickOrder = null;
+                if (was) { chipDragged = true; Relayout(); return true; }
+                return false;
+            }
             if (resizeKey != null) { resizeKey = null; chipDragged = true; app.SaveConfig(); Relayout(); return true; }
             downChip = -1;
             if (!chipDragging) return false;
@@ -2734,6 +2786,8 @@ namespace DropDeck
                 {
                     var h = HitAt(ToLogical(sp));
                     if (h == null) return;
+                    // Control Center open = arranging: tiles and quick settings only move and resize, they don't act
+                    if (ccOpen && (h.Id.StartsWith("stat") || h.Id.StartsWith("act-") || h.Id.StartsWith("q-"))) return;
                     if (h.Id == "dismiss") { DismissClipboard(); SetMode(Mode.Idle); return; }
                     if (ToolClick(h.Id)) return;
                     if (h.Id.StartsWith("q-"))
