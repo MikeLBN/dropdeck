@@ -535,7 +535,7 @@ namespace DropDeck
             Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
             var chips = new WrapPanel();
             var quick = new WrapPanel();
-            foreach (var kv in new[] { new[] { "mic", "Microphone" }, new[] { "cam", "Camera" }, new[] { "bluetooth", "Bluetooth" }, new[] { "hotspot", "Mobile hotspot" }, new[] { "nightlight", "Night light" }, new[] { "airplane", "Airplane mode" } })
+            foreach (var kv in new[] { new[] { "mic", "Microphone" }, new[] { "cam", "Camera" }, new[] { "bluetooth", "Bluetooth" }, new[] { "hotspot", "Mobile hotspot" }, new[] { "nightlight", "Night light" }, new[] { "airplane", "Airplane mode" }, new[] { "location", "Location" }, new[] { "energysaver", "Energy saver" } })
             {
                 string key = kv[0];
                 var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.quick.Contains(key) };
@@ -547,7 +547,7 @@ namespace DropDeck
                 };
                 quick.Children.Add(cb);
             }
-            WideRow(c, "Quick settings", "Round buttons; drag them anywhere in the island. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light).", quick);
+            WideRow(c, "Quick settings", "Round buttons; drag them anywhere in the island. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light); Location is Windows' "let apps access your location"; Energy saver switches by setting its automatic threshold to 100 % and back. The closed island shows the mic / camera only while something uses them: red if muted / blocked.", quick);
             foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
             {
                 string key = kv[0];

@@ -300,9 +300,16 @@ namespace DropDeck
         protected override void OnPaint(PaintEventArgs e) { }
         protected override void OnPaintBackground(PaintEventArgs e) { }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            QuickSettings.WatchEnergySaver(Handle);   // Windows sends the current state straight away, then every change
+        }
+
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
+            if (m.Msg == QuickSettings.WM_POWERBROADCAST && (int)m.WParam == QuickSettings.PBT_POWERSETTINGCHANGE) QuickSettings.OnPowerSetting(m.LParam);
             base.WndProc(ref m);
         }
 
@@ -667,7 +674,7 @@ namespace DropDeck
 
         bool HasQuick(string key) { return cfg.island.quick != null && cfg.island.quick.Contains(key); }
 
-        static readonly string[] QuickKeys = { "mic", "cam", "bluetooth", "hotspot", "nightlight", "airplane" };
+        static readonly string[] QuickKeys = { "mic", "cam", "bluetooth", "hotspot", "nightlight", "airplane", "location", "energysaver" };
         List<string> QuickList()
         {
             return Arrangement().Where(k => k.StartsWith("q:")).Select(k => k.Substring(2)).ToList();
@@ -684,6 +691,8 @@ namespace DropDeck
                 case "hotspot": return QuickSettings.Hotspot;
                 case "airplane": return QuickSettings.Airplane;
                 case "nightlight": return QuickSettings.NightLight ? 1 : 0;
+                case "location": return QuickSettings.Location;
+                case "energysaver": return QuickSettings.EnergySaver;
             }
             return -1;
         }
@@ -699,6 +708,8 @@ namespace DropDeck
                 case "hotspot": return "Mobile hotspot · " + (s < 0 ? "no internet to share" : s == 1 ? "on" : "off");
                 case "nightlight": return "Night light · " + (s == 1 ? "on" : "off");
                 case "airplane": return "Airplane mode · " + (s < 0 ? "not available" : s == 1 ? "on" : "off");
+                case "location": return "Location · " + (s < 0 ? "turned off for this PC" : s == 1 ? "on" : "off");
+                case "energysaver": return "Energy saver · " + (s < 0 ? "not available" : s == 1 ? "on" : "off");
             }
             return key;
         }
@@ -713,6 +724,8 @@ namespace DropDeck
                 case "hotspot": return "radio-tower";
                 case "nightlight": return "moon";
                 case "airplane": return "plane";
+                case "location": return s == 1 ? "map-pin" : "map-pin-off";
+                case "energysaver": return "leaf";
             }
             return "circle-alert";
         }
@@ -1575,10 +1588,12 @@ namespace DropDeck
             float piw = PrivacyIconsW();
             if (piw > 0)
             {
-                // microphone muted / camera blocked: small red icons before the clock
+                // something is using the microphone / camera: red if it's muted / blocked, otherwise the accent colour
+                // (white when the accent is itself red, so it never reads as "off")
                 float px = Tg.X + 16;
-                if (HasQuick("mic") && micMuted && micOk) { Theme.GlyphAt(g, "mic-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy); px += 18; }
-                if (HasQuick("cam") && camOff) Theme.GlyphAt(g, "video-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy);
+                Color inUse = IsReddish(accent) ? Color.White : accent;
+                if (MicIndicator()) { Theme.GlyphAt(g, micMuted ? "mic-off" : "mic", T.Tiny10, Theme.A(micMuted ? Theme.Bad : inUse, ca), px + 6, cy); px += 18; }
+                if (CamIndicator()) Theme.GlyphAt(g, camOff ? "video-off" : "video", T.Tiny10, Theme.A(camOff ? Theme.Bad : inUse, ca), px + 6, cy);
                 Tg = new RectangleF(Tg.X + piw, Tg.Y, Tg.Width - piw, Tg.Height);
             }
             if (cfg.island.showDate)
@@ -1592,9 +1607,18 @@ namespace DropDeck
             else Theme.Text(g, t, T.Clock, Theme.A(Theme.Fg, ca), Tg, StringAlignment.Center, false);
         }
 
+        bool MicIndicator() { return HasQuick("mic") && micOk && micUse; }
+        bool CamIndicator() { return HasQuick("cam") && camUse; }
+
+        static bool IsReddish(Color c)
+        {
+            float h = c.GetHue();
+            return c.GetSaturation() > 0.35f && (h < 20 || h > 335);
+        }
+
         float PrivacyIconsW()
         {
-            int n = (HasQuick("mic") && micMuted && micOk ? 1 : 0) + (HasQuick("cam") && camOff ? 1 : 0);
+            int n = (MicIndicator() ? 1 : 0) + (CamIndicator() ? 1 : 0);
             return n == 0 ? 0 : n * 18 + 6;
         }
 
@@ -3236,8 +3260,15 @@ namespace DropDeck
                 stats.Sample(tickCount % 15 == 0, WantsNet());
                 if ((disksOpen || WantsDrives()) && tickCount % 15 == 0) stats.SampleDisksAsync();
                 RefreshPrivacy();
-                if (tickCount % 2 == 0 && (HasQuick("bluetooth") || HasQuick("hotspot") || HasQuick("airplane")))
-                    QuickSettings.RefreshAsync(HasQuick("bluetooth"), HasQuick("hotspot"), HasQuick("airplane"));
+                if (tickCount % 2 == 0 && (HasQuick("bluetooth") || HasQuick("hotspot") || HasQuick("airplane") || HasQuick("location")))
+                    QuickSettings.RefreshAsync(HasQuick("bluetooth"), HasQuick("hotspot"), HasQuick("airplane"), HasQuick("location"));
+            }
+            else if (Mode == Mode.Idle)
+            {
+                // the closed pill shows the microphone / camera only while something uses them
+                bool before = MicIndicator(), beforeCam = CamIndicator(), beforeMute = micMuted, beforeOff = camOff;
+                RefreshPrivacy();
+                if (before != MicIndicator() || beforeCam != CamIndicator() || beforeMute != micMuted || beforeOff != camOff) Relayout();
             }
             if (QuickSettings.NightLight && tickCount % 20 == 0) QuickSettings.ApplyNightLight();   // display changes reset the ramp
             if (cfg.hideInFullscreen)
