@@ -71,6 +71,9 @@ static class TestMain {
     bool up = old.Upgrade();
     Check(up && old.version == Config.CurrentVersion && old.actions.Any(a => a.name == "Download") && old.actions.Any(a => a.name == "Mine")
           && old.actions.Count(a => a.name == "Movies") == 1 && old.actions.Count(a => a.name == "Play in MPC-HC") == 2 && old.actions.Count == 6, "old settings get new default tiles only: " + string.Join(", ", old.actions.Select(a => a.name)));
+    // note formatting survives a round trip, and stray asterisks stay text
+    string md = "# Title\nsome **bold** and *it* ~~gone~~ 5 * 3";
+    Check(NoteFormat.Write(NoteFormat.Parse(md)) == md && NoteFormat.Plain(md) == "Title\nsome bold and it gone 5 * 3", "note formatting: " + NoteFormat.Write(NoteFormat.Parse(md)));
     var cur = Config.Parse(Config.DefaultJson()); cur.actions.RemoveAll(a => a.name == "Download");
     Check(!cur.Upgrade() && !cur.actions.Any(a => a.name == "Download"), "a tile deleted on purpose doesn't come back");
     YtdlpSites.ExcludeDomains = new List<string>{"youtube.com"};

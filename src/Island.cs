@@ -2791,11 +2791,13 @@ namespace DropDeck
                 Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(12 + 14 * hv), 255, 255, 255), ca));
                 Theme.Circle(g, r.X + 23, r.Y + 22, 15, Theme.A(Color.FromArgb(46, 255, 214, 10), ca));
                 Theme.GlyphAt(g, "sticky-note", T.Tiny10, Theme.A(Color.FromArgb(255, 214, 10), ca), r.X + 23, r.Y + 22);
-                var lines = (n.text ?? "").Split('\n');
-                string first = lines.FirstOrDefault(l => l.Trim().Length > 0) ?? "";
-                int more = lines.Count(l => l.Trim().Length > 0) - 1;
+                // the first line as a preview (formatting markers left out; a heading shows a little bigger)
+                var lines = NoteFormat.Parse(n.text).Where(l => l.Plain.Trim().Length > 0).ToList();
+                var firstLn = lines.FirstOrDefault();
+                string first = firstLn != null ? firstLn.Plain.Trim() : "";
+                int more = lines.Count - 1;
                 float tx = r.X + 48, tW = r.Width - 48 - 76;
-                Theme.Text(g, first.Trim(), T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(tx, r.Y + 5, tW, 18));
+                Theme.Text(g, first, firstLn != null && firstLn.Heading > 0 ? T.Title : T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(tx, r.Y + 4, tW, 19));
                 string when = n.at.Date == DateTime.Today ? n.at.ToString("HH:mm", culture) : n.at.ToString("d MMM, HH:mm", culture);
                 Theme.Text(g, when + (more > 0 ? " · +" + more + (more == 1 ? " line" : " lines") : "") + (hv > 0.5f ? " · click to edit" : ""), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(tx, r.Y + 22, tW, 16));
                 foreach (var b in new[] { new[] { "notec", noteCopied == n && DateTime.Now < noteCopiedUntil ? "check" : "copy" }, new[] { "notex", "x" } })
@@ -2840,7 +2842,7 @@ namespace DropDeck
             if (id.StartsWith("notex") && int.TryParse(id.Substring(5), out k) && k < notes.Count) { notes.RemoveAt(k); NoteStore.Save(notes); Relayout(); return true; }
             if (id.StartsWith("notec") && int.TryParse(id.Substring(5), out k) && k < notes.Count)
             {
-                app.SetClipboardText((notes[k].text ?? "").Replace("\n", "\r\n"));
+                app.SetClipboardText(NoteFormat.Plain(notes[k].text).Replace("\n", "\r\n"));   // the text, without formatting marks
                 noteCopied = notes[k]; noteCopiedUntil = DateTime.Now.AddSeconds(1.4);
                 Kick();
                 return true;
@@ -2862,7 +2864,7 @@ namespace DropDeck
             {
                 noteEditor = null;
                 if (t == null) { if (isNew) notes.Remove(n); }                               // Esc: as it was
-                else if (t.Trim().Length == 0) notes.Remove(n);                                // emptied: gone
+                else if (NoteFormat.Plain(t).Trim().Length == 0) notes.Remove(n);              // emptied: gone
                 else { n.text = t; if (isNew) n.at = DateTime.Now; }
                 NoteStore.Save(notes);
                 Relayout();
