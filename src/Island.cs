@@ -1987,7 +1987,7 @@ namespace DropDeck
                     // over the Wi-Fi icon: the network's name and signal instead of the IP
                     string wn; int sig; bool isBars;
                     if (Wifi.Current(out wn, out sig, out isBars))
-                        sec = (wn.Length > 0 ? wn : "Name hidden (needs location access)") + (sig < 0 ? "" : isBars ? " · " + sig + "/5 bars" : " · " + sig + "%");
+                        sec = (wn.Length > 0 ? wn : "Name hidden (needs location access)") + (sig < 0 ? "" : isBars ? " · ~" + sig * 20 + "%" : " · " + sig + "%");   // bars only: an estimate (4 of 5 ≈ 80 %)
                     else sec = "Wi-Fi · not connected";
                 }
                 if (i == dragIdx) hs = 1f;
