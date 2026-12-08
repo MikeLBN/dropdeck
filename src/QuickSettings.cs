@@ -126,7 +126,13 @@ namespace DropDeck
                 var c = Changed; if (c != null) c();
                 return;
             }
-            if (key == "energysaver") { ThreadPool.QueueUserWorkItem(delegate { SetEnergySaver(EnergySaver != 1); }); return; }
+            if (key == "energysaver")
+            {
+                // plugged in, Windows ignores the switch below for normal apps: open Windows' own energy saver settings instead
+                if (PluggedIn()) { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:batterysaver") { UseShellExecute = true }); } catch { } return; }
+                ThreadPool.QueueUserWorkItem(delegate { SetEnergySaver(EnergySaver != 1); });
+                return;
+            }
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
@@ -229,6 +235,12 @@ namespace DropDeck
             catch { }
         }
 
+        public static bool PluggedIn()
+        {
+            var s = SystemInformation.PowerStatus;
+            return s.PowerLineStatus != PowerLineStatus.Offline || (s.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) != 0;
+        }
+
         static void SetEnergySaver(bool on)
         {
             IntPtr p;
@@ -250,7 +262,15 @@ namespace DropDeck
                 }
                 else
                 {
-                    int ac = 0, dc = 30;   // Windows' defaults: never when plugged in, 30 % on battery
+                    PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref set, 0);
+                    PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref set, 0);
+                }
+                uint r = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
+                if (r != 0) Program.Log(new Exception("Energy saver: applying the power plan failed (" + r + ")"));
+                if (!on)
+                {
+                    // put your own "turn on automatically at" back (not applied now, so it doesn't switch straight back on)
+                    int ac = 0, dc = 30;   // Windows' defaults
                     using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Saved))
                         if (k != null) { ac = Convert.ToInt32(k.GetValue("EnergySaverAC", 0)); dc = Convert.ToInt32(k.GetValue("EnergySaverDC", 30)); }
                     if (ac >= 100) ac = 0;
@@ -258,8 +278,6 @@ namespace DropDeck
                     PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref set, (uint)ac);
                     PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref set, (uint)dc);
                 }
-                uint r = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
-                if (r != 0) Program.Log(new Exception("Energy saver: applying the power plan failed (" + r + ")"));
             }
             catch (Exception ex) { Program.Log(new Exception("Energy saver: " + ex.Message, ex)); }
             finally { LocalFree(p); }

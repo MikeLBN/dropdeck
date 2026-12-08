@@ -709,7 +709,7 @@ namespace DropDeck
                 case "nightlight": return "Night light · " + (s == 1 ? "on" : "off");
                 case "airplane": return "Airplane mode · " + (s < 0 ? "not available" : s == 1 ? "on" : "off");
                 case "location": return "Location · " + (s < 0 ? "turned off for this PC" : s == 1 ? "on" : "off");
-                case "energysaver": return "Energy saver · " + (s < 0 ? "not available" : s == 1 ? "on" : "off");
+                case "energysaver": return "Energy saver · " + (s < 0 ? "not available" : s == 1 ? "on" : "off") + (QuickSettings.PluggedIn() ? " · click for Settings (can't switch while plugged in)" : "");
             }
             return key;
         }

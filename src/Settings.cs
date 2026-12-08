@@ -547,7 +547,7 @@ namespace DropDeck
                 };
                 quick.Children.Add(cb);
             }
-            WideRow(c, "Quick settings", "Round buttons; drag them anywhere in the island. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light); Location is Windows' “let apps access your location”; Energy saver switches by setting its automatic threshold to 100 % and back. The closed island shows the mic / camera only while something uses them: red if muted / blocked.", quick);
+            WideRow(c, "Quick settings", "Round buttons; drag them anywhere in the island. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light); Location is Windows' “let apps access your location”; Energy saver switches on battery (by its automatic threshold); plugged in, Windows doesn't let apps switch it, so it opens Windows' energy saver settings. The closed island shows the mic / camera only while something uses them: red if muted / blocked.", quick);
             foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
             {
                 string key = kv[0];
