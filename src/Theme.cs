@@ -94,19 +94,22 @@ namespace DropDeck
         /// free edge. Short shapes are one continuous S (the classic tab); taller ones get a straight run in between.
         /// Open = sides and free edge only (for the outline).
         /// </summary>
-        public static GraphicsPath Notch(RectangleF r, bool bottom, bool closed)
+        public static GraphicsPath Notch(RectangleF r, float rad, bool bottom, bool closed)
         {
             float x = r.X, t = r.Y, R = r.Right, B = r.Bottom;
-            float c = Math.Max(1f, Math.Min(r.Height / 2f, 20f));    // height of each half of the S
-            float f = Math.Min(c * 0.95f, r.Width / 4f);             // how far it flares/rounds sideways
+            // the flare where it meets the screen edge (Australis tab), and the free corners rounded like the island's,
+            // so they sit concentric with the tiles inside
+            float c = Math.Max(1f, Math.Min(r.Height / 3f, 12f));
+            float f = Math.Min(c * 0.95f, r.Width / 6f);
+            float rb = Math.Max(0.5f, Math.Min(rad, Math.Min(r.Width / 2f - 0.5f, r.Height - c)));
+            float d = rb * 2;
             var p = new GraphicsPath();
-            // left: concave flare from the edge down to the inflection, straight, then convex into the free edge
             p.AddBezier(x - f, t, x - f * 0.42f, t, x, t + c * 0.42f, x, t + c);
-            if (B - c > t + c) p.AddLine(x, t + c, x, B - c);
-            p.AddBezier(x, B - c, x, B - c * 0.42f, x + f * 0.42f, B, x + f, B);
-            p.AddLine(x + f, B, R - f, B);
-            p.AddBezier(R - f, B, R - f * 0.42f, B, R, B - c * 0.42f, R, B - c);
-            if (B - c > t + c) p.AddLine(R, B - c, R, t + c);
+            if (B - rb > t + c) p.AddLine(x, t + c, x, B - rb);
+            p.AddArc(x, B - d, d, d, 180, -90);
+            p.AddLine(x + rb, B, R - rb, B);
+            p.AddArc(R - d, B - d, d, d, 90, -90);
+            if (B - rb > t + c) p.AddLine(R, B - rb, R, t + c);
             p.AddBezier(R, t + c, R, t + c * 0.42f, R + f * 0.42f, t, R + f, t);
             if (closed) p.CloseFigure();
             if (bottom)

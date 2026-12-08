@@ -1437,7 +1437,7 @@ namespace DropDeck
         GraphicsPath IslandPath(RectangleF S, float rad, bool closed)
         {
             if (!Notch) return Theme.RR(S, rad);
-            return Theme.Notch(S, cfg.Bottom, closed);
+            return Theme.Notch(S, rad, cfg.Bottom, closed);
         }
 
         static RectangleF AtTg(RectangleF Tg, RectangleF r) { return new RectangleF(Tg.X + r.X, Tg.Y + r.Y, r.Width, r.Height); }
