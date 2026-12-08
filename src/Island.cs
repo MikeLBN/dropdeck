@@ -880,10 +880,11 @@ namespace DropDeck
             // a block of two columns beside the clock (two rows, three with quick settings), then full-width rows of four
             // under it. Each tile is 1–4 slots wide (drag its right edge); the block beside the clock takes up to 2.
             // Slots fill in your order, but a tile too wide for the slot lets the next one that fits go first (no holes).
-            float cw = 92, chh = 30, gap = 6;
-            float x0 = tw - 18 - (2 * cw + gap);
+            // one grid for everything: the block beside the clock is the grid's right two columns, so every slot is the same width
+            float chh = 30, gap = 6;
             const int fcols = 4;
             float fcw = (tw - 32 - (fcols - 1) * gap) / fcols, ftop = 16 + rightRows * (chh + gap);
+            float cw = fcw, x0 = 16 + 2 * (fcw + gap);
             int n = Math.Min(10, chips.Count);
             var at = new RectangleF[n];
             var done = new bool[n];
