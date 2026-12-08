@@ -18,14 +18,58 @@ namespace DropDeck
 
         static DateTime readAt;
         static string ssid;
-        static int quality = -1;
+        static int quality = -1, bars = -1;
+        static int lastError;
 
-        /// <summary>False when not connected to Wi-Fi. Name is "" when Windows withholds it.</summary>
-        public static bool Current(out string name, out int signal)
+        /// <summary>
+        /// False when not connected to Wi-Fi. Name is "" when Windows withholds it. Signal: percent, or when Windows
+        /// refuses the Wi-Fi API (24H2+ without location access) the 0–5 bars Windows shows — then <paramref name="isBars"/>.
+        /// </summary>
+        public static bool Current(out string name, out int signal, out bool isBars)
         {
-            if ((DateTime.Now - readAt).TotalSeconds > 2) { Read(); readAt = DateTime.Now; }
-            name = ssid ?? ""; signal = quality;
-            return quality >= 0;
+            if ((DateTime.Now - readAt).TotalSeconds > 2)
+            {
+                Read();
+                if (quality < 0) ReadProfile();   // the WLAN API said no: ask Windows' network status instead
+                readAt = DateTime.Now;
+            }
+            name = ssid ?? "";
+            isBars = quality < 0 && bars >= 0;
+            signal = quality >= 0 ? quality : bars;
+            return signal >= 0 || ssid != null;
+        }
+
+        /// <summary>Windows.Networking.Connectivity: the connected Wi-Fi profile's name and signal bars (no location access needed).</summary>
+        static void ReadProfile()
+        {
+            bars = -1;
+            try
+            {
+                var ni = Type.GetType("Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType=WindowsRuntime");
+                if (ni == null) return;
+                var list = ni.GetMethod("GetConnectionProfiles").Invoke(null, null) as System.Collections.IEnumerable;
+                if (list == null) return;
+                foreach (var p in list)
+                {
+                    var t = p.GetType();
+                    var isWlan = t.GetProperty("IsWlanConnectionProfile");
+                    if (isWlan == null || !(bool)isWlan.GetValue(p, null)) continue;
+                    int level = Convert.ToInt32(t.GetMethod("GetNetworkConnectivityLevel").Invoke(p, null));
+                    if (level == 0) continue;   // None: a saved profile, not connected
+                    ssid = (t.GetProperty("ProfileName").GetValue(p, null) as string) ?? "";
+                    object b = t.GetMethod("GetSignalBars").Invoke(p, null);
+                    bars = b == null ? -1 : Convert.ToInt32(b);
+                    return;
+                }
+            }
+            catch (Exception ex) { Program.Log(new Exception("Wi-Fi (network status): " + ex.Message, ex)); }
+        }
+
+        static void LogOnce(string what, int code)
+        {
+            if (code == lastError) return;
+            lastError = code;
+            Program.Log(new Exception("Wi-Fi: " + what + " failed with error " + code + (code == 5 ? " (access denied: Windows needs location access for this)" : "")));
         }
 
         static void Read()
@@ -34,16 +78,16 @@ namespace DropDeck
             IntPtr h = IntPtr.Zero, list = IntPtr.Zero;
             try
             {
-                int ver;
-                if (WlanOpenHandle(2, IntPtr.Zero, out ver, out h) != 0) return;
-                if (WlanEnumInterfaces(h, IntPtr.Zero, out list) != 0) return;
+                int ver, err;
+                if ((err = WlanOpenHandle(2, IntPtr.Zero, out ver, out h)) != 0) { LogOnce("WlanOpenHandle", err); return; }
+                if ((err = WlanEnumInterfaces(h, IntPtr.Zero, out list)) != 0) { LogOnce("WlanEnumInterfaces", err); return; }
                 int n = Marshal.ReadInt32(list, 0);
                 for (int i = 0; i < n; i++)
                 {
                     IntPtr item = new IntPtr(list.ToInt64() + 8 + i * 532);   // WLAN_INTERFACE_INFO: GUID, WCHAR[256], state
                     var g = (Guid)Marshal.PtrToStructure(item, typeof(Guid));
                     int size; IntPtr data;
-                    if (WlanQueryInterface(h, ref g, 7, IntPtr.Zero, out size, out data, IntPtr.Zero) != 0) continue;   // current connection
+                    if ((err = WlanQueryInterface(h, ref g, 7, IntPtr.Zero, out size, out data, IntPtr.Zero)) != 0) { LogOnce("WlanQueryInterface", err); continue; }   // current connection
                     try
                     {
                         if (Marshal.ReadInt32(data, 0) != 1) continue;   // wlan_interface_state_connected

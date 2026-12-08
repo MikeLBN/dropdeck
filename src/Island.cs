@@ -1985,8 +1985,9 @@ namespace DropDeck
                 if (key == "net" && overWifi && stats.NetKind == 2)
                 {
                     // over the Wi-Fi icon: the network's name and signal instead of the IP
-                    string wn; int sig;
-                    if (Wifi.Current(out wn, out sig)) sec = (wn.Length > 0 ? wn : "Name hidden (needs location access)") + " · " + sig + "%";
+                    string wn; int sig; bool isBars;
+                    if (Wifi.Current(out wn, out sig, out isBars))
+                        sec = (wn.Length > 0 ? wn : "Name hidden (needs location access)") + (sig < 0 ? "" : isBars ? " · " + sig + "/5 bars" : " · " + sig + "%");
                     else sec = "Wi-Fi · not connected";
                 }
                 if (i == dragIdx) hs = 1f;
