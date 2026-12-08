@@ -30,7 +30,7 @@ namespace DropDeck
             if ((DateTime.Now - readAt).TotalSeconds > 2)
             {
                 Read();
-                if (quality < 0) ReadProfile();   // the WLAN API said no: ask Windows' network status instead
+                if (string.IsNullOrEmpty(ssid) || quality < 0) ReadProfile();   // the WLAN API said no (or no name): ask Windows' network status too
                 readAt = DateTime.Now;
             }
             name = ssid ?? "";
@@ -56,7 +56,7 @@ namespace DropDeck
                     if (isWlan == null || !(bool)isWlan.GetValue(p, null)) continue;
                     int level = Convert.ToInt32(t.GetMethod("GetNetworkConnectivityLevel").Invoke(p, null));
                     if (level == 0) continue;   // None: a saved profile, not connected
-                    ssid = (t.GetProperty("ProfileName").GetValue(p, null) as string) ?? "";
+                    if (string.IsNullOrEmpty(ssid)) ssid = (t.GetProperty("ProfileName").GetValue(p, null) as string) ?? "";
                     object b = t.GetMethod("GetSignalBars").Invoke(p, null);
                     bars = b == null ? -1 : Convert.ToInt32(b);
                     return;
@@ -87,7 +87,18 @@ namespace DropDeck
                     IntPtr item = new IntPtr(list.ToInt64() + 8 + i * 532);   // WLAN_INTERFACE_INFO: GUID, WCHAR[256], state
                     var g = (Guid)Marshal.PtrToStructure(item, typeof(Guid));
                     int size; IntPtr data;
-                    if ((err = WlanQueryInterface(h, ref g, 7, IntPtr.Zero, out size, out data, IntPtr.Zero)) != 0) { LogOnce("WlanQueryInterface", err); continue; }   // current connection
+                    if ((err = WlanQueryInterface(h, ref g, 7, IntPtr.Zero, out size, out data, IntPtr.Zero)) != 0)   // current connection
+                    {
+                        LogOnce("WlanQueryInterface", err);
+                        // refused: the signal strength on its own (dBm), turned into a percentage the way Windows does (−100 dBm = 0 %, −50 dBm = 100 %)
+                        IntPtr rd; int rs;
+                        if (WlanQueryInterface(h, ref g, 0x10000102, IntPtr.Zero, out rs, out rd, IntPtr.Zero) == 0)   // wlan_intf_opcode_rssi
+                        {
+                            try { int dbm = Marshal.ReadInt32(rd); if (dbm < 0) { quality = Math.Max(0, Math.Min(100, 2 * (dbm + 100))); return; } }
+                            finally { WlanFreeMemory(rd); }
+                        }
+                        continue;
+                    }
                     try
                     {
                         if (Marshal.ReadInt32(data, 0) != 1) continue;   // wlan_interface_state_connected
