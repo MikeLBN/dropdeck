@@ -734,7 +734,7 @@ namespace DropDeck
             }
             // default: tiles beside the clock, quick settings under the date, the rest below
             // (only tiles this PC shows count: no battery tile on a desktop)
-            var shown = tiles.Where(k => chipKeys.Count == 0 || chipKeys.Contains(k)).ToList();
+            var shown = tiles.Where(k => chipKeys.Contains(k)).ToList();
             for (int row = 0; row < 2; row++)
                 for (int free = 2; free > 0; )
                 {
@@ -1909,7 +1909,7 @@ namespace DropDeck
         {
             var l = new List<Tuple<string, string, float, Color>>();
             chipKeys.Clear();
-            foreach (var k in Arrangement().Where(x => !x.StartsWith("q:")))
+            foreach (var k in cfg.island.info)
             {
                 string ck = (k ?? "").ToLowerInvariant();
                 if (ck == "network") ck = "net";
@@ -1950,6 +1950,12 @@ namespace DropDeck
                 }
                 if (l.Count > before) chipKeys.Add(ck);
             }
+            // then into the arranged order (which needs to know which tiles this PC actually shows)
+            var order = Arrangement().Where(x => !x.StartsWith("q:")).ToList();
+            var idx = Enumerable.Range(0, l.Count).OrderBy(i => { int o = order.IndexOf(chipKeys[i]); return o < 0 ? int.MaxValue : o; }).ThenBy(i => i).ToList();
+            var keys = idx.Select(i => chipKeys[i]).ToList();
+            l = idx.Select(i => l[i]).ToList();
+            chipKeys.Clear(); chipKeys.AddRange(keys);
             return l;
         }
 
