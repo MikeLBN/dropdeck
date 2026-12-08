@@ -49,7 +49,7 @@ namespace DropDeck
     }
 
     /// <summary>
-    /// Notes keep their formatting as light Markdown: **bold**, *italic*, ~~strike~~, and "# " / "## " headings.
+    /// Notes keep their formatting as light Markdown: **bold**, *italic*, ~~strike~~.
     /// (A marker only counts next to text — "5 * 3" stays as typed.)
     /// </summary>
     static class NoteFormat
@@ -57,7 +57,6 @@ namespace DropDeck
         public sealed class Run { public string Text = ""; public bool B, I, S; }
         public sealed class Line
         {
-            public int Heading;
             public List<Run> Runs = new List<Run>();
             public string Plain { get { var sb = new System.Text.StringBuilder(); foreach (var r in Runs) sb.Append(r.Text); return sb.ToString(); } }
         }
@@ -69,8 +68,6 @@ namespace DropDeck
             {
                 var ln = new Line();
                 string t = raw;
-                if (t.StartsWith("## ")) { ln.Heading = 2; t = t.Substring(3); }
-                else if (t.StartsWith("# ")) { ln.Heading = 1; t = t.Substring(2); }
                 bool b = false, it = false, st = false;
                 var cur = new System.Text.StringBuilder();
                 Action flush = () => { if (cur.Length > 0) { ln.Runs.Add(new Run { Text = cur.ToString(), B = b, I = it, S = st }); cur.Clear(); } };
@@ -108,12 +105,11 @@ namespace DropDeck
             {
                 var ln = lines[li];
                 if (li > 0) sb.Append('\n');
-                if (ln.Heading == 1) sb.Append("# "); else if (ln.Heading == 2) sb.Append("## ");
                 bool b = false, it = false, st = false;
                 foreach (var r in ln.Runs)
                 {
                     if (r.Text.Length == 0) continue;
-                    bool rb = r.B && ln.Heading == 0;   // headings are bold anyway
+                    bool rb = r.B;
                     // markers hug the text: spaces at the edges stay outside them
                     string core = r.Text.Trim(), lead = r.Text.Substring(0, r.Text.Length - r.Text.TrimStart().Length), trail = r.Text.Substring(r.Text.TrimEnd().Length);
                     if (core.Length == 0) { if (st) { sb.Append("~~"); st = false; } if (it) { sb.Append("*"); it = false; } if (b) { sb.Append("**"); b = false; } sb.Append(r.Text); continue; }
@@ -137,8 +133,8 @@ namespace DropDeck
 
     /// <summary>
     /// Editing a note: a borderless rich text box laid over the note's row in the island (the island itself is a layered
-    /// window and can't hold one). Select text for the format bar (bold, italic, strikethrough, H1, H2); Ctrl+B / I,
-    /// Ctrl+Shift+X, Ctrl+1 / 2 do the same. Enter = new line, Ctrl+Enter or clicking away = save, Esc = cancel.
+    /// window and can't hold one). Select text for the format bar (bold, italic, strikethrough); Ctrl+B / I and
+    /// Ctrl+Shift+X do the same. Enter = new line, Ctrl+Enter or clicking away = save, Esc = cancel.
     /// </summary>
     sealed class NoteEditor : Form
     {
@@ -148,7 +144,7 @@ namespace DropDeck
         readonly Font baseFont;
         readonly float scale;
         bool finished, loading;
-        static readonly string[] BarKeys = { "B", "I", "S", "H1", "H2" };
+        static readonly string[] BarKeys = { "B", "I", "S" };
         readonly List<Label> barButtons = new List<Label>();
 
         public NoteEditor(Rectangle screenRect, string text, string fontFamily, float scale, Action<string> onDone)
@@ -177,8 +173,8 @@ namespace DropDeck
                 var b = new Label
                 {
                     Text = k == "S" ? "S" : k, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.White, BackColor = bar.BackColor,
-                    Width = (int)((k.Length > 1 ? 34 : 28) * scale), Height = (int)(24 * scale), Location = new Point(bx, (int)(3 * scale)), Cursor = Cursors.Hand,
-                    Font = new Font(baseFont.FontFamily, 13f * scale, k == "B" ? FontStyle.Bold : k == "I" ? FontStyle.Italic : k == "S" ? FontStyle.Strikeout : FontStyle.Bold, GraphicsUnit.Pixel),
+                    Width = (int)(28 * scale), Height = (int)(24 * scale), Location = new Point(bx, (int)(3 * scale)), Cursor = Cursors.Hand,
+                    Font = new Font(baseFont.FontFamily, 13f * scale, k == "B" ? FontStyle.Bold : k == "I" ? FontStyle.Italic : FontStyle.Strikeout, GraphicsUnit.Pixel),
                     Tag = k
                 };
                 b.MouseDown += (s, e) => Apply((string)((Label)s).Tag);   // MouseDown: the selection is still there
@@ -206,8 +202,6 @@ namespace DropDeck
                 else if (e.Control && e.KeyCode == Keys.B) { e.SuppressKeyPress = true; Apply("B"); }
                 else if (e.Control && e.KeyCode == Keys.I) { e.SuppressKeyPress = true; Apply("I"); }
                 else if (e.Control && e.Shift && e.KeyCode == Keys.X) { e.SuppressKeyPress = true; Apply("S"); }
-                else if (e.Control && e.KeyCode == Keys.D1) { e.SuppressKeyPress = true; Apply("H1"); }
-                else if (e.Control && e.KeyCode == Keys.D2) { e.SuppressKeyPress = true; Apply("H2"); }
                 else if ((e.Control && e.KeyCode == Keys.V) || (e.Shift && e.KeyCode == Keys.Insert))
                 {
                     // paste as plain text (formatting from other apps doesn't fit notes)
@@ -221,20 +215,13 @@ namespace DropDeck
             Resize += delegate { Region = Rounded(ClientRectangle, (int)(14 * scale)); };
         }
 
-        Font FontFor(int heading, bool b, bool i, bool s)
+        Font FontFor(bool b, bool i, bool s)
         {
             var st = FontStyle.Regular;
-            if (b || heading > 0) st |= FontStyle.Bold;
+            if (b) st |= FontStyle.Bold;
             if (i) st |= FontStyle.Italic;
             if (s) st |= FontStyle.Strikeout;
-            float size = baseFont.Size * (heading == 1 ? 1.45f : heading == 2 ? 1.2f : 1f);
-            return new Font(baseFont.FontFamily, size, st, GraphicsUnit.Pixel);
-        }
-
-        int HeadingOf(Font f)
-        {
-            if (f == null) return 0;
-            return f.Size > baseFont.Size * 1.32f ? 1 : f.Size > baseFont.Size * 1.1f ? 2 : 0;
+            return new Font(baseFont.FontFamily, baseFont.Size, st, GraphicsUnit.Pixel);
         }
 
         void LoadNote(string md)
@@ -247,14 +234,12 @@ namespace DropDeck
             int pos = 0;
             foreach (var ln in lines)
             {
-                int start = pos;
                 foreach (var r in ln.Runs)
                 {
                     box.Select(pos, r.Text.Length);
-                    box.SelectionFont = FontFor(ln.Heading, r.B, r.I, r.S);
+                    box.SelectionFont = FontFor(r.B, r.I, r.S);
                     pos += r.Text.Length;
                 }
-                if (ln.Heading > 0 && ln.Runs.Count == 0) { box.Select(start, 0); box.SelectionFont = FontFor(ln.Heading, false, false, false); }
                 pos += 1;   // the line break
             }
             box.Select(box.TextLength, 0);
@@ -271,13 +256,12 @@ namespace DropDeck
             foreach (var raw in t.Split('\n'))
             {
                 var ln = new NoteFormat.Line();
-                if (raw.Length > 0) { box.Select(i, 1); ln.Heading = HeadingOf(box.SelectionFont); }
                 NoteFormat.Run cur = null;
                 for (int k = 0; k < raw.Length; k++)
                 {
                     box.Select(i + k, 1);
                     var f = box.SelectionFont ?? baseFont;
-                    bool b = f.Bold && ln.Heading == 0, it = f.Italic, st = f.Strikeout;
+                    bool b = f.Bold, it = f.Italic, st = f.Strikeout;
                     if (cur == null || cur.B != b || cur.I != it || cur.S != st) { cur = new NoteFormat.Run { B = b, I = it, S = st }; ln.Runs.Add(cur); }
                     cur.Text += raw[k];
                 }
@@ -288,30 +272,12 @@ namespace DropDeck
             return NoteFormat.Write(lines);
         }
 
-        /// <summary>Bold / italic / strikethrough toggle over the selection (on for all unless all have it); H1 / H2 toggle the lines.</summary>
+        /// <summary>Bold / italic / strikethrough toggle over the selection (on for all unless all have it).</summary>
         void Apply(string k)
         {
             int s0 = box.SelectionStart, n = box.SelectionLength;
             loading = true;
-            if (k == "H1" || k == "H2")
-            {
-                int want = k == "H1" ? 1 : 2;
-                int a = box.GetLineFromCharIndex(s0), z = box.GetLineFromCharIndex(s0 + Math.Max(0, n - 1));
-                box.Select(box.GetFirstCharIndexFromLine(a), 1);
-                bool off = HeadingOf(box.SelectionFont) == want;
-                for (int ln = a; ln <= z; ln++)
-                {
-                    int st = box.GetFirstCharIndexFromLine(ln);
-                    int en = ln + 1 < box.Lines.Length ? box.GetFirstCharIndexFromLine(ln + 1) - 1 : box.TextLength;
-                    for (int c = st; c < en; c++)
-                    {
-                        box.Select(c, 1);
-                        var f = box.SelectionFont ?? baseFont;
-                        box.SelectionFont = FontFor(off ? 0 : want, false, f.Italic, f.Strikeout);
-                    }
-                }
-            }
-            else if (n > 0)
+            if (n > 0)
             {
                 Func<Font, bool> has = f => k == "B" ? f.Bold : k == "I" ? f.Italic : f.Strikeout;
                 bool all = true;
@@ -320,9 +286,8 @@ namespace DropDeck
                 {
                     box.Select(c, 1);
                     var f = box.SelectionFont ?? baseFont;
-                    int h = HeadingOf(f);
-                    bool b = k == "B" ? !all : f.Bold && h == 0, i = k == "I" ? !all : f.Italic, s = k == "S" ? !all : f.Strikeout;
-                    box.SelectionFont = FontFor(h, b, i, s);
+                    bool b = k == "B" ? !all : f.Bold, i = k == "I" ? !all : f.Italic, s = k == "S" ? !all : f.Strikeout;
+                    box.SelectionFont = FontFor(b, i, s);
                 }
             }
             box.Select(s0, n);
@@ -348,7 +313,7 @@ namespace DropDeck
             foreach (var b in barButtons)
             {
                 string k = (string)b.Tag;
-                bool on = f != null && (k == "B" ? f.Bold && HeadingOf(f) == 0 : k == "I" ? f.Italic : k == "S" ? f.Strikeout : HeadingOf(f) == (k == "H1" ? 1 : 2));
+                bool on = f != null && (k == "B" ? f.Bold : k == "I" ? f.Italic : f.Strikeout);
                 b.BackColor = on ? Color.FromArgb(10, 132, 255) : bar.BackColor;
             }
             bar.Visible = true;

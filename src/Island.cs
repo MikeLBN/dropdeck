@@ -2791,13 +2791,13 @@ namespace DropDeck
                 Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(12 + 14 * hv), 255, 255, 255), ca));
                 Theme.Circle(g, r.X + 23, r.Y + 22, 15, Theme.A(Color.FromArgb(46, 255, 214, 10), ca));
                 Theme.GlyphAt(g, "sticky-note", T.Tiny10, Theme.A(Color.FromArgb(255, 214, 10), ca), r.X + 23, r.Y + 22);
-                // the first line as a preview (formatting markers left out; a heading shows a little bigger)
+                // the first line as a preview (formatting markers left out)
                 var lines = NoteFormat.Parse(n.text).Where(l => l.Plain.Trim().Length > 0).ToList();
                 var firstLn = lines.FirstOrDefault();
                 string first = firstLn != null ? firstLn.Plain.Trim() : "";
                 int more = lines.Count - 1;
                 float tx = r.X + 48, tW = r.Width - 48 - 76;
-                Theme.Text(g, first, firstLn != null && firstLn.Heading > 0 ? T.Title : T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(tx, r.Y + 4, tW, 19));
+                Theme.Text(g, first, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(tx, r.Y + 5, tW, 18));
                 string when = n.at.Date == DateTime.Today ? n.at.ToString("HH:mm", culture) : n.at.ToString("d MMM, HH:mm", culture);
                 Theme.Text(g, when + (more > 0 ? " · +" + more + (more == 1 ? " line" : " lines") : "") + (hv > 0.5f ? " · click to edit" : ""), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(tx, r.Y + 22, tW, 16));
                 foreach (var b in new[] { new[] { "notec", noteCopied == n && DateTime.Now < noteCopiedUntil ? "check" : "copy" }, new[] { "notex", "x" } })
