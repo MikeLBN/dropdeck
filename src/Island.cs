@@ -798,7 +798,7 @@ namespace DropDeck
         float LayoutChips(List<Tuple<string, string, float, Color>> chips, List<RectangleF> rects)
         {
             // two rows beside the clock; anything more flows full width under it (four across), so there's no empty
-            // space under the clock. Only network is wide.
+            // space under the clock. Network and volume are wide (two slots).
             float cw = 92, chh = 30, gap = 6;
             float x0 = tw - 18 - (2 * cw + gap);
             const int fcols = 4;
@@ -807,7 +807,7 @@ namespace DropDeck
             bool full = false;
             for (int i = 0; i < n; i++)
             {
-                bool wide = chips[i].Item3 <= -2;
+                bool wide = chips[i].Item3 <= -2 || (i < chipKeys.Count && chipKeys[i] == "volume");
                 if (!full)
                 {
                     if (wide && col == 1) { row++; col = 0; }
