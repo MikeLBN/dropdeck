@@ -1473,7 +1473,7 @@ namespace DropDeck
         readonly Dictionary<string, double> scrollSince = new Dictionary<string, double>();
 
         /// <summary>Text that fits sits right-aligned; text that doesn't pauses a moment, then scrolls through (clipped to the rect).</summary>
-        void Scroll(Graphics g, string key, bool on, string s, TFont f, Color c, RectangleF r, Color bg)
+        void ScrollText(Graphics g, string key, bool on, string s, TFont f, Color c, RectangleF r, Color bg)
         {
             double now = watch.Elapsed.TotalSeconds;
             if (!on) { scrollSince.Remove(key); }
@@ -2038,7 +2038,7 @@ namespace DropDeck
                         Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36 + half, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
                     }
                     if (hs > 0.01f && !inlineNet)
-                        Scroll(g, key, hs > 0.5f, sec, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44 - actW, 26), chipBg);
+                        ScrollText(g, key, hs > 0.5f, sec, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44 - actW, 26), chipBg);
                 }
                 else
                 {
@@ -2065,11 +2065,11 @@ namespace DropDeck
                     // tiles with a bar keep the text in the top line; tiles without one (uptime) centre it
                     float vy = c.Item3 >= 0 ? r.Y + 2 : r.Y, vh = c.Item3 >= 0 ? 17 : r.Height;
                     if (sec == null || hs < 0.99f)
-                        Scroll(g, "p-" + key, true, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (sec == null ? 1 : 1 - hs)), new RectangleF(r.X + 30, vy - (sec == null ? 0 : hs * 8), r.Width - 30 - right, vh), chipBg);
+                        ScrollText(g, "p-" + key, true, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca * (sec == null ? 1 : 1 - hs)), new RectangleF(r.X + 30, vy - (sec == null ? 0 : hs * 8), r.Width - 30 - right, vh), chipBg);
                     if (sec != null && hs > 0.01f)
                     {
                         float sx = wide ? r.X + 8 : r.X + 26;
-                        Scroll(g, key, hs > 0.5f, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, vy + (1 - hs) * 8, r.Right - right - sx, vh), chipBg);
+                        ScrollText(g, key, hs > 0.5f, sec, sf, Theme.A(Theme.Fg, ca * hs), new RectangleF(sx, vy + (1 - hs) * 8, r.Right - right - sx, vh), chipBg);
                     }
                     }
                     if (key == "disk" && cv > 0.01f) Theme.GlyphAt(g, active ? "chevron-up" : "chevron-down", T.Tiny10, Theme.A(Theme.Sub, ca * cv), r.Right - 12, r.Y + 10.5f);
@@ -2955,7 +2955,7 @@ namespace DropDeck
         // ---- arranging tiles: press on a tile, drag it over another tile's place, let go ----------------
         int downChip = -1;
         Point downAt;
-        bool chipDragging, chipDragged;
+        bool chipDragging;
         string dragKey;
         PointF dragPos, dragGrab;
 
@@ -2986,7 +2986,7 @@ namespace DropDeck
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            chipDragged = false;
+
             if (e.Button != MouseButtons.Left || Mode != Mode.Peek) return;
             var p = IslandPoint();
             int edge = EdgeAt(p);
@@ -3060,13 +3060,13 @@ namespace DropDeck
                 bool was = quickDragging;
                 if (quickDragging) SaveArrangement();
                 downQuick = null; quickDragging = false; arrangeOrder = null;
-                if (was) { chipDragged = true; Relayout(); return true; }
+                if (was) { Relayout(); return true; }
                 return false;
             }
-            if (resizeKey != null) { resizeKey = null; chipDragged = true; SaveArrangement(); Relayout(); return true; }
+            if (resizeKey != null) { resizeKey = null; SaveArrangement(); Relayout(); return true; }
             downChip = -1;
             if (!chipDragging) return false;
-            chipDragging = false; chipDragged = true;
+            chipDragging = false;
             SaveArrangement();
             dragKey = null;
             Relayout();

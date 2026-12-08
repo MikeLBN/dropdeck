@@ -921,7 +921,7 @@ namespace DropDeck
         // ---- alarms ----------------------------------------------------------------------------
 
         List<Alarm> alarmList;
-        public static List<Alarm> PreviewAlarms;   // CI preview: never saved
+        public static List<Alarm> PreviewAlarms = null;   // CI preview: never saved
         readonly DispatcherTimer alSaveT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         bool alSaveHooked;
 
@@ -1046,7 +1046,7 @@ namespace DropDeck
         bool focusTitle;
         readonly DispatcherTimer evSaveT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         readonly DispatcherTimer reqT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
-        public static List<CalEvent> PreviewEvents;   // CI preview: sample events, never saved
+        public static List<CalEvent> PreviewEvents = null;   // CI preview: sample events, never saved
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         CultureInfo DateCulture()
