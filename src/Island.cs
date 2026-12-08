@@ -767,9 +767,10 @@ namespace DropDeck
             if (cfg.island.tileSizes != null)
                 foreach (var s in cfg.island.tileSizes)
                 {
-                    var p = (s ?? "").Split(':');
-                    int n;
-                    if (p.Length == 2 && string.Equals(p[0], key, StringComparison.OrdinalIgnoreCase) && int.TryParse(p[1], out n)) return Math.Max(1, Math.Min(4, n));
+                    // "key:slots" — split at the last colon: drive keys ("drive:c") have one of their own
+                    string t = s ?? "";
+                    int c = t.LastIndexOf(':'), n;
+                    if (c > 0 && string.Equals(t.Substring(0, c), key, StringComparison.OrdinalIgnoreCase) && int.TryParse(t.Substring(c + 1), out n)) return Math.Max(1, Math.Min(4, n));
                 }
             return key == "volume" || key == "net" ? 2 : 1;
         }
