@@ -1864,12 +1864,12 @@ namespace DropDeck
                     string[] parts = c.Item2.Split('|');
                     float oa = ca * (1 - hs), oy = -hs * 9;
                     // wide enough: the IP (or Wi-Fi name and signal) sits muted before the speeds, which then stay put on hover
-                    float ipw = sec != null ? M(sec, T.Small) : 0;
+                    float ipw = sec != null ? M(sec, T.BodyBold) : 0;
                     float rateW = Math.Max(M(parts[0], T.BodyBold), M(parts.Length > 1 ? parts[1] : "", T.BodyBold)) + 12;
                     bool inlineNet = sec != null && r.Width >= 150 && 36 + ipw + 14 + 2 * Math.Max(rateW, 78) + 8 + actW <= r.Width;
                     if (inlineNet)
                     {
-                        Theme.Text(g, sec, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 36, r.Y + 3, ipw + 6, 26), StringAlignment.Near, false);
+                        Theme.Text(g, sec, T.BodyBold, Theme.A(Theme.Fg, ca * 0.5f), new RectangleF(r.X + 36, r.Y + 2, ipw + 6, 26), StringAlignment.Near, false);
                         float rx = r.X + 36 + ipw + 14, rhalf = (r.Right - 8 - actW * hs - rx) / 2;
                         Theme.Text(g, parts[0], T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(rx, r.Y + 2, rhalf, 26), StringAlignment.Far, false);
                         Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(rx + rhalf, r.Y + 2, rhalf, 26), StringAlignment.Far, false);
@@ -1896,14 +1896,14 @@ namespace DropDeck
                     float right = 8 + (key == "disk" ? 13 * cv : actW * hs);
                     // wide enough for both: the detail sits beside the value, muted, and hovering only brings the action icon
                     float vw = M(c.Item2, T.BodyBold);
-                    if (sec != null && key != "disk" && M(c.Item1, T.Tiny) + 16 + M(sec, T.Small) + 10 + vw + 8 + actW <= r.Width)
+                    if (sec != null && key != "disk" && M(c.Item1, T.Tiny) + 16 + M(sec, T.BodyBold) + 10 + vw + 8 + actW <= r.Width)
                     {
                         Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 8, r.Y + 3, 40, 15));
                         float ivy = c.Item3 >= 0 ? r.Y + 2 : r.Y, ivh = c.Item3 >= 0 ? 17 : r.Height;
                         float vx = r.Right - right - vw;
                         Theme.Text(g, c.Item2, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(vx - 4, ivy, vw + 6, ivh), StringAlignment.Far, false);
-                        float sw3 = M(sec, T.Small);
-                        Theme.Text(g, sec, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(vx - 10 - sw3 - 4, ivy + 1, sw3 + 6, ivh), StringAlignment.Far, false);
+                        float sw3 = M(sec, T.BodyBold);   // same font and line as the value, half as strong
+                        Theme.Text(g, sec, T.BodyBold, Theme.A(Theme.Fg, ca * 0.5f), new RectangleF(vx - 10 - sw3 - 4, ivy, sw3 + 6, ivh), StringAlignment.Far, false);
                     }
                     else
                     {
