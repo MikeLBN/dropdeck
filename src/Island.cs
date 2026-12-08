@@ -733,10 +733,17 @@ namespace DropDeck
                 return l;
             }
             // default: tiles beside the clock, quick settings under the date, the rest below
-            int slots = 0, t = 0;
-            for (; t < tiles.Count && slots + Math.Min(2, TileSpan(tiles[t])) <= 4; t++) { l.Add(tiles[t]); slots += Math.Min(2, TileSpan(tiles[t])); }
+            // (only tiles this PC shows count: no battery tile on a desktop)
+            var shown = tiles.Where(k => chipKeys.Count == 0 || chipKeys.Contains(k)).ToList();
+            for (int row = 0; row < 2; row++)
+                for (int free = 2; free > 0; )
+                {
+                    var k = shown.FirstOrDefault(x => !l.Contains(x) && TileSpan(x) <= free);
+                    if (k == null) break;
+                    l.Add(k); free -= TileSpan(k);
+                }
             l.AddRange(quick);
-            l.AddRange(tiles.Skip(t));
+            l.AddRange(tiles.Where(k => !l.Contains(k)));
             return l;
         }
 
