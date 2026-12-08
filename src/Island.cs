@@ -669,8 +669,7 @@ namespace DropDeck
         static readonly string[] QuickKeys = { "mic", "cam", "bluetooth", "hotspot", "nightlight", "airplane" };
         List<string> QuickList()
         {
-            var src = quickOrder ?? cfg.island.quick;
-            return src == null ? new List<string>() : src.Where(k => QuickKeys.Contains(k)).Take(6).ToList();
+            return Arrangement().Where(k => k.StartsWith("q:")).Select(k => k.Substring(2)).ToList();
         }
 
         /// <summary>0 off, 1 on, -1 unknown / not available on this PC. Mic and camera: 1 = muted / blocked.</summary>
@@ -715,6 +714,30 @@ namespace DropDeck
                 case "airplane": return "plane";
             }
             return "circle-alert";
+        }
+
+        // ---- one order for tiles and quick settings: either can go anywhere in the grid ----
+        static string NormTile(string k) { string t = (k ?? "").ToLowerInvariant(); return t == "network" ? "net" : t; }
+
+        List<string> Arrangement()
+        {
+            if (arrangeOrder != null) return arrangeOrder;
+            var tiles = cfg.island.info.Select(NormTile).Where(k => k.Length > 0).Distinct().ToList();
+            var quick = (cfg.island.quick ?? new List<string>()).Where(k => QuickKeys.Contains(k)).Distinct().Take(6).Select(k => "q:" + k).ToList();
+            var all = new HashSet<string>(tiles.Concat(quick));
+            var l = new List<string>();
+            if (cfg.island.order != null && cfg.island.order.Count > 0)
+            {
+                foreach (var k in cfg.island.order) if (all.Contains(k) && !l.Contains(k)) l.Add(k);
+                foreach (var k in tiles.Concat(quick)) if (!l.Contains(k)) l.Add(k);   // newly switched on: at the end
+                return l;
+            }
+            // default: tiles beside the clock, quick settings under the date, the rest below
+            int slots = 0, t = 0;
+            for (; t < tiles.Count && slots + Math.Min(2, TileSpan(tiles[t])) <= 4; t++) { l.Add(tiles[t]); slots += Math.Min(2, TileSpan(tiles[t])); }
+            l.AddRange(quick);
+            l.AddRange(tiles.Skip(t));
+            return l;
         }
 
         // ---- tile widths: "key:slots" ----
@@ -877,55 +900,61 @@ namespace DropDeck
             return rows * tileH + (rows - 1) * gap;
         }
 
-        /// <summary>Chip rectangles (relative to the island) in two columns; network spans both. Returns the bottom edge.</summary>
-        float LayoutChips(List<Tuple<string, string, float, Color>> chips, List<RectangleF> rects, int rightRows)
+        /// <summary>
+        /// Lays out tiles and quick settings in one 4-column grid, in the user's order. The clock and date take the two
+        /// left columns of the first two rows. Tiles are 1–4 slots wide; quick settings are round buttons that sit
+        /// side by side (36 px apart) and claim slots as they need them. A tile too wide for what is left of a row lets
+        /// the next item that fits go first (no holes). Returns the bottom edge.
+        /// </summary>
+        float LayoutChips(int nChips, List<RectangleF> rects, List<KeyValuePair<string, RectangleF>> quickAt)
         {
-            // a block of two columns beside the clock (two rows, three with quick settings), then full-width rows of four
-            // under it. Each tile is 1–4 slots wide (drag its right edge); the block beside the clock takes up to 2.
-            // Slots fill in your order, but a tile too wide for the slot lets the next one that fits go first (no holes).
-            // one grid for everything: the block beside the clock is the grid's right two columns, so every slot is the same width
             float chh = 30, gap = 6;
-            const int fcols = 4;
-            float fcw = (tw - 32 - (fcols - 1) * gap) / fcols, ftop = 16 + rightRows * (chh + gap);
-            float cw = fcw, x0 = 16 + 2 * (fcw + gap);
-            int n = Math.Min(10, chips.Count);
-            var at = new RectangleF[n];
-            var done = new bool[n];
-            Func<int, int> span = j => j < chipKeys.Count ? TileSpan(chipKeys[j]) : 1;
-            Func<int, int> next = free =>
+            const int cols = 4;
+            float cw = (tw - 32 - (cols - 1) * gap) / cols;
+            Func<int, float> slotX = c => 16 + c * (cw + gap);
+            var items = Arrangement().Where(k => k.StartsWith("q:") || (chipKeys.IndexOf(k) >= 0 && chipKeys.IndexOf(k) < nChips)).ToList();
+            var at = new RectangleF[nChips];
+            var done = new bool[items.Count];
+            int left = items.Count, usedRows = 0;
+            for (int row = 0; left > 0 && row < 12; row++)
             {
-                for (int j = 0; j < n; j++) if (!done[j] && span(j) <= free) return j;
-                return -1;
-            };
-            int left = n, rightUsed = 0, fullRows = 0;
-            for (int row = 0; row < rightRows && left > 0; row++)
-            {
-                int col = 0;
-                while (col < 2)
+                float y = 16 + row * (chh + gap);
+                int col = row < 2 ? 2 : 0;
+                float qx = -1, qEnd = -1;   // a run of quick buttons in progress
+                while (true)
                 {
-                    int j = next(2 - col);
-                    if (j < 0) break;
-                    int sp = span(j);
-                    at[j] = new RectangleF(x0 + col * (cw + gap), 16 + row * (chh + gap), sp * cw + (sp - 1) * gap, chh);
-                    done[j] = true; left--; col += sp;
+                    bool roomInRun = qx >= 0 && qx + 30 <= qEnd + 0.5f;
+                    if (col >= cols && !roomInRun) break;
+                    int pick = -1;
+                    for (int j = 0; j < items.Count && pick < 0; j++)
+                    {
+                        if (done[j]) continue;
+                        if (items[j].StartsWith("q:")) { if (roomInRun || col < cols) pick = j; }
+                        else if (col < cols && TileSpan(items[j]) <= cols - col) pick = j;
+                    }
+                    if (pick < 0) break;
+                    done[pick] = true; left--; usedRows = row + 1;
+                    string k = items[pick];
+                    if (k.StartsWith("q:"))
+                    {
+                        if (!roomInRun)
+                        {
+                            if (qx < 0) qx = slotX(col);
+                            qEnd = slotX(col) + cw; col++;
+                        }
+                        quickAt.Add(new KeyValuePair<string, RectangleF>(k.Substring(2), new RectangleF(qx, y, 30, 30)));
+                        qx += 36;
+                    }
+                    else
+                    {
+                        int sp = TileSpan(k);
+                        at[chipKeys.IndexOf(k)] = new RectangleF(slotX(col), y, sp * cw + (sp - 1) * gap, chh);
+                        col += sp; qx = -1;
+                    }
                 }
-                if (col > 0) rightUsed = row + 1;
-            }
-            for (int row = 0; left > 0 && row < 10; row++)
-            {
-                int col = 0;
-                while (col < fcols)
-                {
-                    int j = next(fcols - col);
-                    if (j < 0) break;
-                    int sp = span(j);
-                    at[j] = new RectangleF(16 + col * (fcw + gap), ftop + row * (chh + gap), sp * fcw + (sp - 1) * gap, chh);
-                    done[j] = true; left--; col += sp;
-                }
-                if (col > 0) fullRows = row + 1;
             }
             rects.AddRange(at);
-            return fullRows > 0 ? ftop + fullRows * (chh + gap) : 16 + rightUsed * (chh + gap);
+            return 16 + usedRows * (chh + gap);
         }
 
         void LayoutPeek()
@@ -935,10 +964,10 @@ namespace DropDeck
             hits.Add(new Hit { Id = "clock", R = new RectangleF(12, 10, ClockWidth() + 20, 50) });
             hits.Add(new Hit { Id = "date", R = new RectangleF(14, 57, M(DateText(), T.Body) + 20, 22) });
             var chipRects = new List<RectangleF>();
-            var quick = QuickList();
-            float chipsBottom = LayoutChips(Chips(), chipRects, quick.Count > 0 ? 3 : 2);
-            for (int k = 0; k < quick.Count; k++)   // quick settings: round buttons under the date
-                hits.Add(new Hit { Id = "q-" + quick[k], R = new RectangleF(16 + k * 36, 88, 30, 30) });
+            var quickAt = new List<KeyValuePair<string, RectangleF>>();
+            float chipsBottom = LayoutChips(Math.Min(10, Chips().Count), chipRects, quickAt);
+            foreach (var q in quickAt)   // quick settings: round buttons, wherever they were put
+                hits.Add(new Hit { Id = "q-" + q.Key, R = q.Value });
             float pinX = Math.Max(150, (chipRects.Count > 0 ? chipRects[0].X : tw - 18) - 40);
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
             for (int i = 0; i < chipRects.Count && i < chipKeys.Count; i++)
@@ -947,7 +976,7 @@ namespace DropDeck
                     var cr = chipRects[i];
                     hits.Add(new Hit { Id = "act-" + chipKeys[i], R = chipKeys[i] == "net" ? new RectangleF(cr.Right - 26, cr.Y + 3, 24, 24) : new RectangleF(cr.Right - 25, cr.Y, 24, 21) });
                 }
-            float y = Math.Max(quick.Count > 0 ? 124 : 88, chipsBottom + 8);
+            float y = Math.Max(88, chipsBottom + 8);
             disksY = -1;
             if (disksOpen)
             {
@@ -1873,7 +1902,7 @@ namespace DropDeck
         {
             var l = new List<Tuple<string, string, float, Color>>();
             chipKeys.Clear();
-            foreach (var k in (dragOrder ?? cfg.island.info))
+            foreach (var k in Arrangement().Where(x => !x.StartsWith("q:")))
             {
                 string ck = (k ?? "").ToLowerInvariant();
                 if (ck == "network") ck = "net";
@@ -2536,13 +2565,20 @@ namespace DropDeck
         Point downAt;
         bool chipDragging, chipDragged;
         string dragKey;
-        List<string> dragOrder;
         PointF dragPos, dragGrab;
 
         string resizeKey;
         float resizeLeft, resizeUnit;
 
         /// <summary>The tile whose right edge is under the point (for resizing), or -1.</summary>
+        /// <summary>The cursor relative to the island (what hit rectangles use), not to the window.</summary>
+        PointF IslandPoint()
+        {
+            var lp = ToLogical(Cursor.Position);
+            var tg = Shape(tw, th);
+            return new PointF(lp.X - tg.X, lp.Y - tg.Y);
+        }
+
         int EdgeAt(PointF p)
         {
             foreach (var h in hits)
@@ -2559,7 +2595,7 @@ namespace DropDeck
             base.OnMouseDown(e);
             chipDragged = false;
             if (e.Button != MouseButtons.Left || Mode != Mode.Peek) return;
-            var p = ToLogical(Cursor.Position);
+            var p = IslandPoint();
             int edge = EdgeAt(p);
             if (edge >= 0)
             {
@@ -2570,7 +2606,7 @@ namespace DropDeck
                 resizeUnit = (eh.R.Width + 6) / TileSpan(resizeKey);
                 return;
             }
-            var h = HitAt(p);
+            var h = HitAt(ToLogical(Cursor.Position));
             if (h != null && h.Id.StartsWith("q-"))
             {
                 downQuick = h.Id.Substring(2); downAt = Cursor.Position;
@@ -2585,27 +2621,18 @@ namespace DropDeck
 
         void DragMove()
         {
-            var p = ToLogical(Cursor.Position);
+            var p = IslandPoint();
             if (downQuick != null)
             {
-                // moving a quick setting along its row
+                // a quick setting goes anywhere: among the tiles, beside the clock, under the date
                 if (!quickDragging)
                 {
                     if (Math.Abs(Cursor.Position.X - downAt.X) + Math.Abs(Cursor.Position.Y - downAt.Y) < 6) return;
                     quickDragging = true;
-                    quickOrder = new List<string>(cfg.island.quick);
+                    arrangeOrder = new List<string>(Arrangement());
                 }
                 dragPos = p;
-                foreach (var qh in hits)
-                {
-                    if (!qh.Id.StartsWith("q-") || qh.Id == "q-" + downQuick || !qh.R.Contains(p)) continue;
-                    int from = quickOrder.IndexOf(downQuick), to = quickOrder.IndexOf(qh.Id.Substring(2));
-                    if (from < 0 || to < 0) break;
-                    quickOrder.RemoveAt(from);
-                    quickOrder.Insert(to, downQuick);
-                    Relayout();
-                    break;
-                }
+                MoveTo("q:" + downQuick, p);
                 Kick();
                 return;
             }
@@ -2620,37 +2647,68 @@ namespace DropDeck
                 if (downChip < 0 || Math.Abs(Cursor.Position.X - downAt.X) + Math.Abs(Cursor.Position.Y - downAt.Y) < 6) return;
                 chipDragging = true;
                 dragKey = chipKeys[downChip];
-                dragOrder = cfg.island.info.Select(x => (x ?? "").ToLowerInvariant() == "network" ? "net" : (x ?? "").ToLowerInvariant()).ToList();
+                arrangeOrder = new List<string>(Arrangement());
             }
             dragPos = p;
-            // over another tile's place: take it (the rest shift along)
-            int me = chipKeys.IndexOf(dragKey);
+            MoveTo(dragKey, p);
+            Kick();
+        }
+
+        /// <summary>Over another tile or quick setting: take its place (the rest shift along). Past the last one: go to the end.</summary>
+        void MoveTo(string key, PointF p)
+        {
+            string target = null;
+            RectangleF last = RectangleF.Empty;
             foreach (var h in hits)
             {
+                string k = null;
                 int j;
-                if (!h.Id.StartsWith("stat") || !int.TryParse(h.Id.Substring(4), out j) || j == me || j >= chipKeys.Count || !h.R.Contains(p)) continue;
-                string target = chipKeys[j];
-                int from = dragOrder.IndexOf(dragKey), to = dragOrder.IndexOf(target);
-                if (from < 0 || to < 0) break;
-                dragOrder.RemoveAt(from);
-                dragOrder.Insert(to, dragKey);
-                Relayout();
-                break;
+                if (h.Id.StartsWith("q-")) k = "q:" + h.Id.Substring(2);
+                else if (h.Id.StartsWith("stat") && int.TryParse(h.Id.Substring(4), out j) && j < chipKeys.Count) k = chipKeys[j];
+                if (k == null) continue;
+                if (last.IsEmpty || h.R.Y > last.Y + 1 || (Math.Abs(h.R.Y - last.Y) <= 1 && h.R.X > last.X)) last = h.R;
+                if (k != key && h.R.Contains(p)) target = k;
             }
-            Kick();
+            int from = arrangeOrder.IndexOf(key);
+            if (from < 0) return;
+            if (target != null)
+            {
+                int to = arrangeOrder.IndexOf(target);
+                if (to < 0) return;
+                arrangeOrder.RemoveAt(from);
+                arrangeOrder.Insert(to, key);
+                Relayout();
+            }
+            else if (!last.IsEmpty && from != arrangeOrder.Count - 1 && p.Y < last.Bottom + 36
+                     && (p.Y > last.Bottom || (p.Y >= last.Y && p.X > last.Right)))
+            {
+                arrangeOrder.RemoveAt(from);
+                arrangeOrder.Add(key);
+                Relayout();
+            }
+        }
+
+        /// <summary>Saves the order being dragged: the combined order, and the tile and quick lists in that order.</summary>
+        void SaveArrangement()
+        {
+            cfg.island.order = new List<string>(arrangeOrder);
+            cfg.island.info = arrangeOrder.Where(k => !k.StartsWith("q:")).ToList();
+            cfg.island.quick = arrangeOrder.Where(k => k.StartsWith("q:")).Select(k => k.Substring(2)).ToList();
+            arrangeOrder = null;
+            app.SaveConfig();
         }
 
         string downQuick;
         bool quickDragging;
-        List<string> quickOrder;
+        List<string> arrangeOrder;   // while dragging
 
         bool DragEnd()
         {
             if (downQuick != null)
             {
                 bool was = quickDragging;
-                if (quickDragging) { cfg.island.quick = quickOrder; app.SaveConfig(); }
-                downQuick = null; quickDragging = false; quickOrder = null;
+                if (quickDragging) SaveArrangement();
+                downQuick = null; quickDragging = false; arrangeOrder = null;
                 if (was) { chipDragged = true; Relayout(); return true; }
                 return false;
             }
@@ -2658,9 +2716,8 @@ namespace DropDeck
             downChip = -1;
             if (!chipDragging) return false;
             chipDragging = false; chipDragged = true;
-            cfg.island.info = dragOrder;
-            dragOrder = null; dragKey = null;
-            app.SaveConfig();
+            SaveArrangement();
+            dragKey = null;
             Relayout();
             return true;
         }
@@ -2669,7 +2726,7 @@ namespace DropDeck
         {
             base.OnMouseMove(e);
             if (e.Button == MouseButtons.Left && Mode == Mode.Peek) DragMove();
-            else if (Mode == Mode.Peek) Cursor = EdgeAt(ToLogical(Cursor.Position)) >= 0 ? Cursors.SizeWE : Cursors.Default;   // a tile's right edge can be dragged
+            else if (Mode == Mode.Peek) Cursor = EdgeAt(IslandPoint()) >= 0 ? Cursors.SizeWE : Cursors.Default;   // a tile's right edge can be dragged
             if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done) UpdateHover(Cursor.Position);
         }
 
