@@ -265,7 +265,7 @@ namespace DropDeck
             notices.Apply(cfg.island);
             clocks.Sounds = cfg.sounds;
             RefreshPrivacy();
-            if (blurOn && IsHandleCreated) { Glass.SetBlur(Handle, false); blurOn = false; glassKey = null; }   // re-applied with the new darkness on the next frame
+            if (backdrop != null && !cfg.glass) backdrop.HideGlass();
             stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
             stats.WantFreq = true;
             stats.DisksChanged = delegate
@@ -1152,6 +1152,7 @@ namespace DropDeck
             if (alpha <= 0.004f && alphaT <= 0f)
             {
                 if (shown) { Hide(); shown = false; }
+                if (backdrop != null) backdrop.HideGlass();
                 return;
             }
             RectangleF S = Shape(sw.V, sh.V);
@@ -1188,7 +1189,7 @@ namespace DropDeck
         }
 
         bool blurOn;
-        string glassKey;
+        GlassBackdrop backdrop;
 
         /// <summary>
         /// Windows' blur sits behind the whole window and can't fade, so: clip the window to the island's shape,
@@ -1196,32 +1197,29 @@ namespace DropDeck
         /// </summary>
         void UpdateGlass(RectangleF S, Rectangle R)
         {
-            bool want = cfg.glass && alpha >= 0.97f && !ghost;
+            // the glass is a separate window right behind the island, shaped exactly like it (blur only there).
+            // Hidden while the island fades or turns see-through under the mouse (so clicks reach what's underneath).
+            bool want = cfg.glass && alpha >= 0.97f && !ghost && shown;
             if (!want)
             {
-                if (blurOn) { Glass.SetBlur(Handle, false); Glass.SetWindowRgn(Handle, IntPtr.Zero, false); blurOn = false; glassKey = null; }
+                if (backdrop != null) backdrop.HideGlass();
+                if (blurOn) { blurOn = false; Kick(); }   // back to the solid fill
                 return;
             }
-            string key = R.ToString() + S.ToString() + sr.V.ToString("0.0") + Notch;
-            if (key != glassKey)
+            try
             {
-                glassKey = key;
-                try
+                if (backdrop == null) backdrop = new GlassBackdrop();
+                using (var p = IslandPath(S, sr.V, true))
                 {
-                    using (var p = IslandPath(S, sr.V, true))
-                    using (var m = new Matrix())
-                    {
-                        m.Scale(scale, scale, MatrixOrder.Append);
-                        m.Translate(-R.X, -R.Y, MatrixOrder.Append);
-                        p.Transform(m);
-                        using (var rg = new Region(p))
-                        using (var gg = Graphics.FromHwnd(IntPtr.Zero))
-                            Glass.SetWindowRgn(Handle, rg.GetHrgn(gg), false);   // Windows owns the region now
-                    }
+                    using (var m = new Matrix()) { m.Scale(scale, scale); p.Transform(m); }
+                    var bf = p.GetBounds();
+                    var rect = Rectangle.FromLTRB((int)Math.Floor(bf.Left), (int)Math.Floor(bf.Top), (int)Math.Ceiling(bf.Right), (int)Math.Ceiling(bf.Bottom));
+                    using (var m2 = new Matrix()) { m2.Translate(-rect.X, -rect.Y); p.Transform(m2); }
+                    backdrop.Place(Handle, new Rectangle(winX + rect.X, winY + rect.Y, rect.Width, rect.Height), p, (float)cfg.glassTint, Theme.Bg);
                 }
-                catch { }
+                if (!blurOn) { blurOn = true; Kick(); }   // redraw with the light fill
             }
-            if (!blurOn) { blurOn = Glass.SetBlur(Handle, true, (float)cfg.glassTint, Theme.Bg); if (blurOn) Kick(); }   // redraw with the light fill
+            catch (Exception ex) { Program.Log(ex); }
         }
 
         /// <summary>
@@ -3043,6 +3041,7 @@ namespace DropDeck
         {
             if (!shown || !IsHandleCreated || fullscreen) return;
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            if (backdrop != null) backdrop.Restack(Handle);   // the glass stays right under the island
         }
 
         protected override void Dispose(bool disposing)
@@ -3051,6 +3050,7 @@ namespace DropDeck
             {
                 if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
                 if (menu != null) menu.Dispose();
+                if (backdrop != null) backdrop.Dispose();
                 anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
