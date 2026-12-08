@@ -803,32 +803,45 @@ namespace DropDeck
             float x0 = tw - 18 - (2 * cw + gap);
             const int fcols = 4;
             float fcw = (tw - 32 - (fcols - 1) * gap) / fcols, ftop = 16 + 2 * (chh + gap);
-            int col = 0, row = 0, n = Math.Min(8, chips.Count);
-            bool full = false;
-            for (int i = 0; i < n; i++)
+            int n = Math.Min(8, chips.Count);
+            var at = new RectangleF[n];
+            var done = new bool[n];
+            Func<int, bool> isWide = j => chips[j].Item3 <= -2 || (j < chipKeys.Count && chipKeys[j] == "volume");
+            // fill slot by slot, in your order, but a wide tile that doesn't fit the slot lets the next narrow one go first (no holes)
+            Func<int, bool, int> next = (free, any) =>
             {
-                bool wide = chips[i].Item3 <= -2 || (i < chipKeys.Count && chipKeys[i] == "volume");
-                if (!full)
+                for (int j = 0; j < n; j++) if (!done[j] && (!isWide(j) || free >= 2)) return j;
+                return -1;
+            };
+            int left = n, rightRows = 0, fullRows = 0;
+            for (int row = 0; row < 2 && left > 0; row++)
+            {
+                int col = 0;
+                while (col < 2)
                 {
-                    if (wide && col == 1) { row++; col = 0; }
-                    if (row >= 2) { full = true; row = 0; col = 0; }
+                    int j = next(2 - col, false);
+                    if (j < 0) break;
+                    int span = isWide(j) ? 2 : 1;
+                    at[j] = new RectangleF(x0 + col * (cw + gap), 16 + row * (chh + gap), span * cw + (span - 1) * gap, chh);
+                    done[j] = true; left--; col += span;
                 }
-                if (full)
-                {
-                    int span = wide ? 2 : 1;
-                    if (col + span > fcols) { row++; col = 0; }
-                    rects.Add(new RectangleF(16 + col * (fcw + gap), ftop + row * (chh + gap), span * fcw + (span - 1) * gap, chh));
-                    col += span;
-                    if (col >= fcols) { col = 0; row++; }
-                    continue;
-                }
-                rects.Add(new RectangleF(x0 + col * (cw + gap), 16 + row * (chh + gap), wide ? 2 * cw + gap : cw, chh));
-                if (wide) { row++; col = 0; }
-                else if (++col == 2) { col = 0; row++; }
-                if (row >= 2 && i < n - 1) { full = true; row = 0; col = 0; }
+                if (col > 0) rightRows = row + 1;
             }
-            int rows = row + (col > 0 ? 1 : 0);
-            return (full ? ftop : 16) + rows * (chh + gap);
+            for (int row = 0; left > 0 && row < 8; row++)
+            {
+                int col = 0;
+                while (col < fcols)
+                {
+                    int j = next(fcols - col, false);
+                    if (j < 0) break;
+                    int span = isWide(j) ? 2 : 1;
+                    at[j] = new RectangleF(16 + col * (fcw + gap), ftop + row * (chh + gap), span * fcw + (span - 1) * gap, chh);
+                    done[j] = true; left--; col += span;
+                }
+                if (col > 0) fullRows = row + 1;
+            }
+            rects.AddRange(at);
+            return fullRows > 0 ? ftop + fullRows * (chh + gap) : 16 + rightRows * (chh + gap);
         }
 
         void LayoutPeek()
