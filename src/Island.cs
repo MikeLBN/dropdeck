@@ -269,6 +269,7 @@ namespace DropDeck
             if (backdrop != null && !cfg.glass) backdrop.HideGlass();
             stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
             stats.WantFreq = true;
+            QuickSettings.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { Kick(); }); } catch { } };
             stats.DisksChanged = delegate
             {
                 if (!IsHandleCreated) return;
@@ -372,6 +373,7 @@ namespace DropDeck
         public void BeginDrag(Point cur)
         {
             if (Mode == Mode.DragOver) return;
+            if (chipDragging || downChip >= 0 || resizeKey != null || ccOpen) return;   // arranging tiles, or Control Center open: no drop shelf
             endDragT.Stop();
             EnsureScreen(Screen.FromPoint(cur), false);
             content = null;
@@ -663,6 +665,75 @@ namespace DropDeck
             else alphaT = 1f;
         }
 
+        bool HasQuick(string key) { return cfg.island.quick != null && cfg.island.quick.Contains(key); }
+
+        static readonly string[] QuickKeys = { "mic", "cam", "bluetooth", "hotspot", "nightlight", "airplane" };
+        List<string> QuickList() { return cfg.island.quick == null ? new List<string>() : cfg.island.quick.Where(k => QuickKeys.Contains(k)).Take(6).ToList(); }
+
+        /// <summary>0 off, 1 on, -1 unknown / not available on this PC. Mic and camera: 1 = muted / blocked.</summary>
+        int QuickState(string key)
+        {
+            switch (key)
+            {
+                case "mic": return micOk ? (micMuted ? 1 : 0) : -1;
+                case "cam": return camOff ? 1 : 0;
+                case "bluetooth": return QuickSettings.Bluetooth;
+                case "hotspot": return QuickSettings.Hotspot;
+                case "airplane": return QuickSettings.Airplane;
+                case "nightlight": return QuickSettings.NightLight ? 1 : 0;
+            }
+            return -1;
+        }
+
+        string QuickLabel(string key)
+        {
+            int s = QuickState(key);
+            switch (key)
+            {
+                case "mic": return s < 0 ? "No microphone" : "Microphone · " + (s == 1 ? "muted" : micUse ? "in use" : "on");
+                case "cam": return "Camera · " + (s == 1 ? "blocked" : camUse ? "in use" : "allowed");
+                case "bluetooth": return "Bluetooth · " + (s < 0 ? "not available" : s == 1 ? "on" : "off");
+                case "hotspot": return "Mobile hotspot · " + (s < 0 ? "no internet to share" : s == 1 ? "on" : "off");
+                case "nightlight": return "Night light · " + (s == 1 ? "on" : "off");
+                case "airplane": return "Airplane mode · " + (s < 0 ? "not available" : s == 1 ? "on" : "off");
+            }
+            return key;
+        }
+
+        static string QuickIcon(string key, int s)
+        {
+            switch (key)
+            {
+                case "mic": return s == 1 ? "mic-off" : "mic";
+                case "cam": return s == 1 ? "video-off" : "video";
+                case "bluetooth": return s == 1 ? "bluetooth" : "bluetooth-off";
+                case "hotspot": return "radio-tower";
+                case "nightlight": return "moon";
+                case "airplane": return "plane";
+            }
+            return "circle-alert";
+        }
+
+        // ---- tile widths: "key:slots" ----
+        int TileSpan(string key)
+        {
+            if (cfg.island.tileSizes != null)
+                foreach (var s in cfg.island.tileSizes)
+                {
+                    var p = (s ?? "").Split(':');
+                    int n;
+                    if (p.Length == 2 && string.Equals(p[0], key, StringComparison.OrdinalIgnoreCase) && int.TryParse(p[1], out n)) return Math.Max(1, Math.Min(4, n));
+                }
+            return key == "volume" || key == "net" ? 2 : 1;
+        }
+
+        void SetTileSpan(string key, int span)
+        {
+            if (cfg.island.tileSizes == null) cfg.island.tileSizes = new List<string>();
+            cfg.island.tileSizes.RemoveAll(s => (s ?? "").StartsWith(key + ":", StringComparison.OrdinalIgnoreCase));
+            cfg.island.tileSizes.Add(key + ":" + span);
+        }
+
         bool HasTile(string key)
         {
             foreach (var k in cfg.island.info) if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) return true;
@@ -804,53 +875,53 @@ namespace DropDeck
         }
 
         /// <summary>Chip rectangles (relative to the island) in two columns; network spans both. Returns the bottom edge.</summary>
-        float LayoutChips(List<Tuple<string, string, float, Color>> chips, List<RectangleF> rects)
+        float LayoutChips(List<Tuple<string, string, float, Color>> chips, List<RectangleF> rects, int rightRows)
         {
-            // two rows beside the clock; anything more flows full width under it (four across), so there's no empty
-            // space under the clock. Network and volume are wide (two slots).
+            // a block of two columns beside the clock (two rows, three with quick settings), then full-width rows of four
+            // under it. Each tile is 1–4 slots wide (drag its right edge); the block beside the clock takes up to 2.
+            // Slots fill in your order, but a tile too wide for the slot lets the next one that fits go first (no holes).
             float cw = 92, chh = 30, gap = 6;
             float x0 = tw - 18 - (2 * cw + gap);
             const int fcols = 4;
-            float fcw = (tw - 32 - (fcols - 1) * gap) / fcols, ftop = 16 + 2 * (chh + gap);
-            int n = Math.Min(8, chips.Count);
+            float fcw = (tw - 32 - (fcols - 1) * gap) / fcols, ftop = 16 + rightRows * (chh + gap);
+            int n = Math.Min(10, chips.Count);
             var at = new RectangleF[n];
             var done = new bool[n];
-            Func<int, bool> isWide = j => chips[j].Item3 <= -2 || (j < chipKeys.Count && chipKeys[j] == "volume");
-            // fill slot by slot, in your order, but a wide tile that doesn't fit the slot lets the next narrow one go first (no holes)
-            Func<int, bool, int> next = (free, any) =>
+            Func<int, int> span = j => j < chipKeys.Count ? TileSpan(chipKeys[j]) : 1;
+            Func<int, int> next = free =>
             {
-                for (int j = 0; j < n; j++) if (!done[j] && (!isWide(j) || free >= 2)) return j;
+                for (int j = 0; j < n; j++) if (!done[j] && span(j) <= free) return j;
                 return -1;
             };
-            int left = n, rightRows = 0, fullRows = 0;
-            for (int row = 0; row < 2 && left > 0; row++)
+            int left = n, rightUsed = 0, fullRows = 0;
+            for (int row = 0; row < rightRows && left > 0; row++)
             {
                 int col = 0;
                 while (col < 2)
                 {
-                    int j = next(2 - col, false);
+                    int j = next(2 - col);
                     if (j < 0) break;
-                    int span = isWide(j) ? 2 : 1;
-                    at[j] = new RectangleF(x0 + col * (cw + gap), 16 + row * (chh + gap), span * cw + (span - 1) * gap, chh);
-                    done[j] = true; left--; col += span;
+                    int sp = span(j);
+                    at[j] = new RectangleF(x0 + col * (cw + gap), 16 + row * (chh + gap), sp * cw + (sp - 1) * gap, chh);
+                    done[j] = true; left--; col += sp;
                 }
-                if (col > 0) rightRows = row + 1;
+                if (col > 0) rightUsed = row + 1;
             }
-            for (int row = 0; left > 0 && row < 8; row++)
+            for (int row = 0; left > 0 && row < 10; row++)
             {
                 int col = 0;
                 while (col < fcols)
                 {
-                    int j = next(fcols - col, false);
+                    int j = next(fcols - col);
                     if (j < 0) break;
-                    int span = isWide(j) ? 2 : 1;
-                    at[j] = new RectangleF(16 + col * (fcw + gap), ftop + row * (chh + gap), span * fcw + (span - 1) * gap, chh);
-                    done[j] = true; left--; col += span;
+                    int sp = span(j);
+                    at[j] = new RectangleF(16 + col * (fcw + gap), ftop + row * (chh + gap), sp * fcw + (sp - 1) * gap, chh);
+                    done[j] = true; left--; col += sp;
                 }
                 if (col > 0) fullRows = row + 1;
             }
             rects.AddRange(at);
-            return fullRows > 0 ? ftop + fullRows * (chh + gap) : 16 + rightRows * (chh + gap);
+            return fullRows > 0 ? ftop + fullRows * (chh + gap) : 16 + rightUsed * (chh + gap);
         }
 
         void LayoutPeek()
@@ -860,7 +931,10 @@ namespace DropDeck
             hits.Add(new Hit { Id = "clock", R = new RectangleF(12, 10, ClockWidth() + 20, 50) });
             hits.Add(new Hit { Id = "date", R = new RectangleF(14, 57, M(DateText(), T.Body) + 20, 22) });
             var chipRects = new List<RectangleF>();
-            float chipsBottom = LayoutChips(Chips(), chipRects);
+            var quick = QuickList();
+            float chipsBottom = LayoutChips(Chips(), chipRects, quick.Count > 0 ? 3 : 2);
+            for (int k = 0; k < quick.Count; k++)   // quick settings: round buttons under the date
+                hits.Add(new Hit { Id = "q-" + quick[k], R = new RectangleF(16 + k * 36, 88, 30, 30) });
             float pinX = Math.Max(150, (chipRects.Count > 0 ? chipRects[0].X : tw - 18) - 40);
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
             for (int i = 0; i < chipRects.Count && i < chipKeys.Count; i++)
@@ -869,7 +943,7 @@ namespace DropDeck
                     var cr = chipRects[i];
                     hits.Add(new Hit { Id = "act-" + chipKeys[i], R = chipKeys[i] == "net" ? new RectangleF(cr.Right - 26, cr.Y + 3, 24, 24) : new RectangleF(cr.Right - 25, cr.Y, 24, 21) });
                 }
-            float y = Math.Max(88, chipsBottom + 8);
+            float y = Math.Max(quick.Count > 0 ? 124 : 88, chipsBottom + 8);
             disksY = -1;
             if (disksOpen)
             {
@@ -1136,7 +1210,7 @@ namespace DropDeck
 
         void RefreshPrivacy()
         {
-            if (!HasTile("mic") && !HasTile("cam")) return;
+            if (!HasQuick("mic") && !HasQuick("cam")) return;
             micOk = Privacy.MicState(out micMuted);
             camOff = Privacy.CameraBlocked();
             micUse = Privacy.InUse("microphone");
@@ -1486,8 +1560,8 @@ namespace DropDeck
             {
                 // microphone muted / camera blocked: small red icons before the clock
                 float px = Tg.X + 16;
-                if (HasTile("mic") && micMuted && micOk) { Theme.GlyphAt(g, "mic-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy); px += 18; }
-                if (HasTile("cam") && camOff) Theme.GlyphAt(g, "video-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy);
+                if (HasQuick("mic") && micMuted && micOk) { Theme.GlyphAt(g, "mic-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy); px += 18; }
+                if (HasQuick("cam") && camOff) Theme.GlyphAt(g, "video-off", T.Tiny10, Theme.A(Theme.Bad, ca), px + 6, cy);
                 Tg = new RectangleF(Tg.X + piw, Tg.Y, Tg.Width - piw, Tg.Height);
             }
             if (cfg.island.showDate)
@@ -1503,7 +1577,7 @@ namespace DropDeck
 
         float PrivacyIconsW()
         {
-            int n = (HasTile("mic") && micMuted && micOk ? 1 : 0) + (HasTile("cam") && camOff ? 1 : 0);
+            int n = (HasQuick("mic") && micMuted && micOk ? 1 : 0) + (HasQuick("cam") && camOff ? 1 : 0);
             return n == 0 ? 0 : n * 18 + 6;
         }
 
@@ -1661,7 +1735,23 @@ namespace DropDeck
             clx += wPre + 1;
             if (secs.Length > 0) clx = DrawTime(g, secs, T.Secs, Theme.A(Theme.Sub, ca), clx, Tg.Y + 26, 30) + 3;
             if (post.Length > 0) Theme.Text(g, post, T.Title, Theme.A(Theme.Sub, ca), new RectangleF(clx, Tg.Y + 34, M(post, T.Title) + 6, 20));
-            Theme.Text(g, DateText(), T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 24, Tg.Y + 58, 200, 18));
+            bool qh = hoverId != null && hoverId.StartsWith("q-");   // hovering a quick setting: its name and state replace the date
+            Theme.Text(g, qh ? QuickLabel(hoverId.Substring(2)) : DateText(), T.Body, Theme.A(qh ? Theme.Fg : Theme.Sub, ca), new RectangleF(Tg.X + 24, Tg.Y + 58, 220, 18));
+            foreach (var qk in QuickList())
+            {
+                var qhit = hits.FirstOrDefault(x => x.Id == "q-" + qk);
+                if (qhit == null) continue;
+                int st = QuickState(qk);
+                bool privacy = qk == "mic" || qk == "cam";
+                float qx = Tg.X + qhit.R.X + 15, qy = Tg.Y + qhit.R.Y + 15, qhi = HL_(qhit.Id), qa = st < 0 && qk != "nightlight" ? 0.4f : 1f;
+                Color qbg = privacy && st == 1 ? Theme.Mix(Theme.Bad, Color.White, 0.12f * qhi)       // muted / blocked: red
+                          : !privacy && st == 1 ? Theme.Mix(accent, Color.White, 0.12f * qhi)          // switched on: accent
+                          : Color.FromArgb((int)(18 + 30 * qhi), 255, 255, 255);
+                Theme.Circle(g, qx, qy, 14, Theme.A(qbg, ca * qa));
+                Theme.GlyphAt(g, QuickIcon(qk, st), T.Tiny10, Theme.A(st == 1 ? Color.White : Theme.Mix(Theme.Sub, Color.White, qhi), ca * qa), qx, qy);
+                bool use = (qk == "mic" && micUse) || (qk == "cam" && camUse);
+                if (use && st != 1) Theme.Circle(g, qx + 10, qy - 10, 3.5f, Theme.A(qk == "mic" ? Color.FromArgb(255, 159, 10) : Color.FromArgb(48, 209, 88), ca));
+            }
 
             // info chips: click opens Task Manager
             var chips = Chips();
@@ -1833,12 +1923,6 @@ namespace DropDeck
                     case "net":
                     case "network":
                         l.Add(Tuple.Create("NET", "\u2193 " + Rate(stats.NetDown) + "|\u2191 " + Rate(stats.NetUp), -2f, Color.Empty));
-                        break;
-                    case "mic":
-                        if (micOk) l.Add(Tuple.Create("MIC", micMuted ? "Muted" : "On", -1f, Color.Empty));
-                        break;
-                    case "cam":
-                        l.Add(Tuple.Create("CAM", camOff ? "Blocked" : "On", -1f, Color.Empty));
                         break;
                     case "uptime":
                     {
@@ -2457,7 +2541,7 @@ namespace DropDeck
                     break;
                 case Mode.ClipOpen:
                 case Mode.Peek:
-                    if (Mode == Mode.Peek && (Pinned || chipDragging)) break;   // pinned open, or arranging tiles
+                    if (Mode == Mode.Peek && (Pinned || chipDragging || resizeKey != null)) break;   // pinned open, or arranging tiles
                     if (inside) { outsideSince = DateTime.MinValue; graceUntil = DateTime.MinValue; }
                     else if (DateTime.Now < graceUntil) { }
                     else if (outsideSince == DateTime.MinValue) outsideSince = DateTime.Now;
@@ -2474,12 +2558,37 @@ namespace DropDeck
         List<string> dragOrder;
         PointF dragPos, dragGrab;
 
+        string resizeKey;
+        float resizeLeft, resizeUnit;
+
+        /// <summary>The tile whose right edge is under the point (for resizing), or -1.</summary>
+        int EdgeAt(PointF p)
+        {
+            foreach (var h in hits)
+            {
+                int i;
+                if (!h.Id.StartsWith("stat") || !int.TryParse(h.Id.Substring(4), out i) || i >= chipKeys.Count) continue;
+                if (p.Y >= h.R.Y && p.Y <= h.R.Bottom && p.X >= h.R.Right - 6 && p.X <= h.R.Right + 3) return i;
+            }
+            return -1;
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             chipDragged = false;
             if (e.Button != MouseButtons.Left || Mode != Mode.Peek) return;
             var p = ToLogical(Cursor.Position);
+            int edge = EdgeAt(p);
+            if (edge >= 0)
+            {
+                // resizing: the tile's width snaps to whole slots as you drag its right edge
+                var eh = hits.First(x => x.Id == "stat" + edge);
+                resizeKey = chipKeys[edge];
+                resizeLeft = eh.R.X;
+                resizeUnit = (eh.R.Width + 6) / TileSpan(resizeKey);
+                return;
+            }
             var h = HitAt(p);
             int i;
             if (h == null || !h.Id.StartsWith("stat") || !int.TryParse(h.Id.Substring(4), out i) || i >= chipKeys.Count) return;
@@ -2490,6 +2599,12 @@ namespace DropDeck
         void DragMove()
         {
             var p = ToLogical(Cursor.Position);
+            if (resizeKey != null)
+            {
+                int sp = Math.Max(1, Math.Min(4, (int)Math.Round((p.X - resizeLeft + 6) / resizeUnit)));
+                if (sp != TileSpan(resizeKey)) { SetTileSpan(resizeKey, sp); Relayout(); }
+                return;
+            }
             if (!chipDragging)
             {
                 if (downChip < 0 || Math.Abs(Cursor.Position.X - downAt.X) + Math.Abs(Cursor.Position.Y - downAt.Y) < 6) return;
@@ -2517,6 +2632,7 @@ namespace DropDeck
 
         bool DragEnd()
         {
+            if (resizeKey != null) { resizeKey = null; chipDragged = true; app.SaveConfig(); Relayout(); return true; }
             downChip = -1;
             if (!chipDragging) return false;
             chipDragging = false; chipDragged = true;
@@ -2531,6 +2647,7 @@ namespace DropDeck
         {
             base.OnMouseMove(e);
             if (e.Button == MouseButtons.Left && Mode == Mode.Peek) DragMove();
+            else if (Mode == Mode.Peek) Cursor = EdgeAt(ToLogical(Cursor.Position)) >= 0 ? Cursors.SizeWE : Cursors.Default;   // a tile's right edge can be dragged
             if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done) UpdateHover(Cursor.Position);
         }
 
@@ -2616,6 +2733,16 @@ namespace DropDeck
                     if (h == null) return;
                     if (h.Id == "dismiss") { DismissClipboard(); SetMode(Mode.Idle); return; }
                     if (ToolClick(h.Id)) return;
+                    if (h.Id.StartsWith("q-"))
+                    {
+                        string qk = h.Id.Substring(2);
+                        if (qk == "mic") Privacy.SetMicMuted(!micMuted);
+                        else if (qk == "cam") Privacy.SetCameraBlocked(!camOff);
+                        else QuickSettings.Toggle(qk);
+                        RefreshPrivacy();
+                        Kick();
+                        return;
+                    }
                     if (h.Id == "mic" || h.Id == "cam")
                     {
                         if (h.Id == "mic") Privacy.SetMicMuted(!micMuted);
@@ -2975,7 +3102,10 @@ namespace DropDeck
                 stats.Sample(tickCount % 15 == 0, WantsNet());
                 if (disksOpen && tickCount % 15 == 0) stats.SampleDisksAsync();
                 RefreshPrivacy();
+                if (tickCount % 2 == 0 && (HasQuick("bluetooth") || HasQuick("hotspot") || HasQuick("airplane")))
+                    QuickSettings.RefreshAsync(HasQuick("bluetooth"), HasQuick("hotspot"), HasQuick("airplane"));
             }
+            if (QuickSettings.NightLight && tickCount % 20 == 0) QuickSettings.ApplyNightLight();   // display changes reset the ramp
             if (cfg.hideInFullscreen)
             {
                 bool fs = false;
@@ -3051,6 +3181,7 @@ namespace DropDeck
             {
                 if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
                 if (menu != null) menu.Dispose();
+                if (QuickSettings.NightLight) { QuickSettings.NightLight = false; QuickSettings.ApplyNightLight(); }   // leave the screen as we found it
                 if (backdrop != null) backdrop.Dispose();
                 anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);

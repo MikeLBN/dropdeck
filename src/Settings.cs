@@ -517,7 +517,21 @@ namespace DropDeck
             Row(c, "Keep the island open", "Same as Keep open in the island's right-click menu", Toggle(i.keepOpen, v => i.keepOpen = v));
             Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
             var chips = new WrapPanel();
-            foreach (var kv in new[] { new[] { "mic", "Microphone switch" }, new[] { "cam", "Camera switch" }, new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
+            var quick = new WrapPanel();
+            foreach (var kv in new[] { new[] { "mic", "Microphone" }, new[] { "cam", "Camera" }, new[] { "bluetooth", "Bluetooth" }, new[] { "hotspot", "Mobile hotspot" }, new[] { "nightlight", "Night light" }, new[] { "airplane", "Airplane mode" } })
+            {
+                string key = kv[0];
+                var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.quick.Contains(key) };
+                cb.Click += delegate
+                {
+                    i.quick.Remove(key);
+                    if (cb.IsChecked == true) i.quick.Add(key);
+                    Changed();
+                };
+                quick.Children.Add(cb);
+            }
+            WideRow(c, "Quick settings", "Round buttons under the date. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light).", quick);
+            foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "disk", "Disk" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
             {
                 string key = kv[0];
                 var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.info.Any(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase)) };
@@ -530,7 +544,7 @@ namespace DropDeck
                 };
                 chips.Children.Add(cb);
             }
-            WideRow(c, "Tiles", "Drag them in the island to arrange them. Hover for details. Click: Task Manager (Disk lists all drives, Network opens Resource Monitor, Microphone mutes every mic, Camera blocks apps from it). Volume: scroll to change, click to mute.", chips);
+            WideRow(c, "Tiles", "In the island: drag a tile to move it, drag its right edge to make it wider or narrower. Hover for details. Click: Task Manager (Disk lists all drives, Network opens Resource Monitor). Volume: scroll to change, click to mute.", chips);
         }
 
         void PageClipboard()

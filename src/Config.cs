@@ -39,7 +39,9 @@ namespace DropDeck
         public bool media = true;
         public bool keepOpen;          // pinned: the opened island stays open
         public bool tools = true;      // stopwatch, timer, alarms (click the time in the opened island)
-        public bool privacy = true;    // camera / microphone switches next to the clock
+        public bool privacy = true;    // (old) camera / microphone switches; now the quick list
+        public List<string> quick;     // quick settings under the date: mic, cam, bluetooth, hotspot, nightlight, airplane
+        public List<string> tileSizes; // "key:slots" (1–4 wide), e.g. "volume:2"
         public string style = "pill";  // pill | notch (flush with the screen edge)
         public bool notifyPower = true, notifyBattery = true, notifyAudio = true, notifyLocks = true, notifyBluetooth = true;
         public List<string> info;
@@ -73,7 +75,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 6;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 7;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -131,7 +133,9 @@ namespace DropDeck
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(tools, StringComparer.OrdinalIgnoreCase);
             if (island == null) island = new IslandCfg();
-            if (island.info == null) island.info = new List<string> { "mic", "cam", "cpu", "ram", "disk", "battery", "volume", "net" };
+            if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "volume", "net" };
+            if (island.quick == null) island.quick = new List<string> { "mic", "cam" };
+            if (island.tileSizes == null) island.tileSizes = new List<string> { "volume:2", "net:2" };
             if (clipboard == null) clipboard = new ClipCfg();
             if (sounds == null) sounds = new SoundsCfg();
             glassTint = Math.Max(0.2, Math.Min(0.95, glassTint));
@@ -197,6 +201,15 @@ namespace DropDeck
                 if (!island.info.Any(x => string.Equals(x, "cam", StringComparison.OrdinalIgnoreCase))) island.info.Insert(0, "cam");
                 if (!island.info.Any(x => string.Equals(x, "mic", StringComparison.OrdinalIgnoreCase))) island.info.Insert(0, "mic");
             }
+            if (version < 7)
+            {
+                // camera / microphone went back to being quick-setting buttons (not tiles)
+                if (island.quick == null) island.quick = new List<string>();
+                bool hadMic = island.info.RemoveAll(x => string.Equals(x, "mic", StringComparison.OrdinalIgnoreCase)) > 0;
+                bool hadCam = island.info.RemoveAll(x => string.Equals(x, "cam", StringComparison.OrdinalIgnoreCase)) > 0;
+                if ((hadMic || island.privacy) && !island.quick.Contains("mic")) island.quick.Add("mic");
+                if ((hadCam || island.privacy) && !island.quick.Contains("cam")) island.quick.Add("cam");
+            }
             version = CurrentVersion;
             return true;
         }
@@ -258,7 +271,7 @@ namespace DropDeck
             var isl = new List<KeyValuePair<string, object>>();
             var i = c.island;
             Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);
-            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "style", i.style);
+            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); Add(isl, "tileSizes", i.tileSizes); Add(isl, "style", i.style);
             Add(isl, "notifyPower", i.notifyPower); Add(isl, "notifyBattery", i.notifyBattery); Add(isl, "notifyAudio", i.notifyAudio); Add(isl, "notifyLocks", i.notifyLocks); Add(isl, "notifyBluetooth", i.notifyBluetooth); Add(isl, "info", i.info);
             Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "monitor", i.monitor);
             Add(root, "island", isl);
