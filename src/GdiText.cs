@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -13,7 +14,8 @@ namespace DropDeck
         public readonly string Family;
         public readonly float Px;
         public readonly int Weight;
-        public TFont(string family, float px, int weight) { Family = family; Px = px; Weight = weight; }
+        public readonly string Width;   // "" = normal; "Condensed", "Expanded"… when the family has them
+        public TFont(string family, float px, int weight, string width = "") { Family = family; Px = px; Weight = weight; Width = width ?? ""; }
     }
 
     /// <summary>
@@ -102,28 +104,94 @@ namespace DropDeck
         }
 
         /// <summary>Picks the installed face for a family/size/weight. "SF Pro" means Apple's system font (aka BlinkMacSystemFont).</summary>
-        static KeyValuePair<string, int> Resolve(string family, float px, int weight)
+        /// <summary>Names a weight goes by in family names ("SF Pro Display Semibold", "Segoe UI Variable Display Light").</summary>
+        static readonly Dictionary<int, string[]> WeightNames = new Dictionary<int, string[]>
         {
-            string fam = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family.Trim();
-            bool display = px >= 20;
-            string key = fam + "|" + display + "|" + weight;
-            KeyValuePair<string, int> r;
-            if (faces.TryGetValue(key, out r)) return r;
+            { 100, new[] { "Thin", "Hairline" } }, { 200, new[] { "Ultralight", "ExtraLight", "UltraLight", "Extralight" } }, { 300, new[] { "Light" } },
+            { 350, new[] { "Semilight", "SemiLight" } }, { 500, new[] { "Medium" } }, { 600, new[] { "Semibold", "SemiBold", "Demibold", "DemiBold" } },
+            { 700, new[] { "Bold" } }, { 800, new[] { "Heavy", "ExtraBold", "Extrabold", "UltraBold" } }, { 900, new[] { "Black" } },
+        };
+        public static readonly string[] WidthNames = { "Compressed", "Condensed", "SemiCondensed", "Narrow", "SemiExpanded", "Expanded", "Extended", "Wide" };
 
+        static List<string> Bases(string fam, bool display)
+        {
             var fams = new List<string>();
             if (fam.Equals("SF Pro", StringComparison.OrdinalIgnoreCase) || fam.Equals("Blink", StringComparison.OrdinalIgnoreCase)
                 || fam.Equals("BlinkMacSystemFont", StringComparison.OrdinalIgnoreCase) || fam.Equals("San Francisco", StringComparison.OrdinalIgnoreCase))
                 fams.AddRange(display ? new[] { "SF Pro Display", "SF Pro", "SF Pro Text" } : new[] { "SF Pro Text", "SF Pro", "SF Pro Display" });
             else fams.Add(fam);
+            return fams;
+        }
+
+        /// <summary>The weights this family really has (as separate faces, or regular/bold), for Control Center.</summary>
+        public static List<int> WeightsOf(string family)
+        {
+            string fam = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family.Trim();
+            var l = new List<int>();
+            foreach (var b in Bases(fam, true))
+            {
+                if (!Exists(b)) continue;
+                l.Add(400); l.Add(700);
+                foreach (var kv in WeightNames) if (kv.Value.Any(n => Exists(b + " " + n))) l.Add(kv.Key);
+                break;
+            }
+            return l.Distinct().OrderBy(x => x).ToList();
+        }
+
+        /// <summary>The widths this family comes in besides normal ("Condensed", "Expanded"…).</summary>
+        public static List<string> WidthsOf(string family)
+        {
+            string fam = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family.Trim();
+            var l = new List<string>();
+            foreach (var b in Bases(fam, true).Concat(Bases(fam, false)).Distinct())
+                foreach (var w in WidthNames)
+                    if (!l.Contains(w) && (Exists(b + " " + w) || WeightNames.Values.Any(ns => ns.Any(n => Exists(b + " " + w + " " + n))))) l.Add(w);
+            return l;
+        }
+
+        public static string WeightName(int w)
+        {
+            if (w == 400) return "Regular";
+            string[] n;
+            return WeightNames.TryGetValue(w, out n) ? n[0] : w.ToString();
+        }
+
+        static KeyValuePair<string, int> Resolve(string family, float px, int weight, string width = "")
+        {
+            string fam = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family.Trim();
+            bool display = px >= 20;
+            string key = fam + "|" + display + "|" + weight + "|" + width;
+            KeyValuePair<string, int> r;
+            if (faces.TryGetValue(key, out r)) return r;
+
+            var fams = Bases(fam, display);
             fams.Add(display ? "Segoe UI Variable Display" : "Segoe UI Variable Text");
             fams.Add("Segoe UI");
 
-            string weightName = weight >= 700 ? "Bold" : weight >= 600 ? "Semibold" : weight >= 500 ? "Medium" : null;
+            // the weight asked for, else the nearest one the family has
+            var tryWeights = WeightNames.Keys.Concat(new[] { 400 }).Distinct().OrderBy(w => Math.Abs(w - weight)).ThenBy(w => w).Where(w => Math.Abs(w - weight) <= 150).ToList();
             foreach (var f in fams)
             {
-                // Static OTF families often register each weight as its own family ("SF Pro Display Semibold")
-                if (weightName != null && Exists(f + " " + weightName)) { r = new KeyValuePair<string, int>(f + " " + weightName, 400); break; }
-                if (Exists(f)) { r = new KeyValuePair<string, int>(f, weight); break; }
+                bool found = false;
+                // width variants are their own families too ("SF Pro Display Condensed", "Bahnschrift SemiCondensed")
+                var withWidth = string.IsNullOrEmpty(width) ? new[] { f } : new[] { f + " " + width, f };
+                foreach (var b in withWidth)
+                {
+                    foreach (var w in tryWeights)
+                    {
+                        // static OTF families register each weight as its own family ("SF Pro Display Semibold")
+                        string[] names;
+                        if (w != 400 && WeightNames.TryGetValue(w, out names))
+                        {
+                            var n = names.FirstOrDefault(x => Exists(b + " " + x));
+                            if (n != null) { r = new KeyValuePair<string, int>(b + " " + n, w >= 700 && n == "Bold" ? 700 : 400); found = true; break; }
+                        }
+                        else if (w == 400 && Math.Abs(weight - 400) <= 50 && Exists(b)) { r = new KeyValuePair<string, int>(b, 400); found = true; break; }
+                    }
+                    if (!found && Exists(b)) { r = new KeyValuePair<string, int>(b, weight); found = true; }   // GDI picks regular / bold itself
+                    if (found) break;
+                }
+                if (found) break;
             }
             if (r.Key == null) r = new KeyValuePair<string, int>("Segoe UI", weight);
             faces[key] = r;
@@ -133,7 +201,7 @@ namespace DropDeck
 
         static IntPtr Font(TFont f, float devPx)
         {
-            var face = Resolve(f.Family, f.Px, f.Weight);
+            var face = Resolve(f.Family, f.Px, f.Weight, f.Width);
             int h = (int)Math.Round(devPx);
             string key = face.Key + "|" + face.Value + "|" + h;
             IntPtr hf;
@@ -141,7 +209,7 @@ namespace DropDeck
             return hf;
         }
 
-        public static string FaceFor(TFont f) { return Resolve(f.Family, f.Px, f.Weight).Key; }
+        public static string FaceFor(TFont f) { return Resolve(f.Family, f.Px, f.Weight, f.Width).Key; }
 
         /// <summary>Width in logical px.</summary>
         public static float Measure(string s, TFont f)

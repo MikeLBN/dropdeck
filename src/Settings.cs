@@ -335,6 +335,8 @@ namespace DropDeck
                 if (!popup.IsOpen || list.SelectedItem == null) return;
                 box.Text = (string)list.SelectedItem;
                 popup.IsOpen = false;
+                cfg.fontWeight = 400; cfg.fontWidth = "";   // a new font: start from its regular face
+                Dispatcher.BeginInvoke((Action)delegate { ShowPage("General"); });   // show the new font's weights and widths
             };
             dp.Children.Add(btn);
             dp.Children.Add(popup);   // zero-size; the text box must stay last so it fills the row
@@ -448,6 +450,22 @@ namespace DropDeck
             Row(c, "Size", "Scales the whole island", SliderBox(50, 200, cfg.scale * 100, 5, v => v.ToString("0") + "%", v => cfg.scale = v / 100));
             Row(c, "Max width", "How wide the opened island and drop panel get", SliderBox(320, 640, cfg.maxWidth, 10, v => v.ToString("0") + " px", v => cfg.maxWidth = (int)v));
             Row(c, "Font", null, FontPicker());
+            // what this font actually comes in: only its own weights, and widths only if it has them
+            var weights = GdiText.WeightsOf(cfg.font);
+            if (weights.Count > 1)
+            {
+                int cur = weights.OrderBy(w => Math.Abs(w - cfg.fontWeight)).First();
+                Row(c, "Weight", "All text shifts together; bold stays bolder", SliderBox(0, weights.Count - 1, weights.IndexOf(cur), 1,
+                    v => GdiText.WeightName(weights[Math.Max(0, Math.Min(weights.Count - 1, (int)Math.Round(v)))]),
+                    v => cfg.fontWeight = weights[Math.Max(0, Math.Min(weights.Count - 1, (int)Math.Round(v)))]));
+            }
+            var widths = GdiText.WidthsOf(cfg.font);
+            if (widths.Count > 0)
+            {
+                var labels = new[] { "Normal" }.Concat(widths).ToArray();
+                var vals = new[] { "" }.Concat(widths).ToArray();
+                Row(c, "Width", null, Seg(labels, vals, vals.Contains(cfg.fontWidth ?? "") ? cfg.fontWidth ?? "" : "", v => cfg.fontWidth = v));
+            }
             Row(c, "Frosted glass", "Windows' acrylic material behind the island (blur, tint, grain)", Toggle(cfg.glass, v => cfg.glass = v));
             Row(c, "Glass darkness", "Lower = more see-through", SliderBox(20, 95, cfg.glassTint * 100, 5, v => v.ToString("0") + "%", v => cfg.glassTint = v / 100));
             Row(c, "Control Center", "Light or dark look for this window", Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>

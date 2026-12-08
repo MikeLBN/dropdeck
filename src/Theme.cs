@@ -49,18 +49,22 @@ namespace DropDeck
         public static readonly Color Bad = Color.FromArgb(255, 255, 69, 58);
         public static readonly Color Warn = Color.FromArgb(255, 255, 159, 10);
 
-        public Theme(string family)
+        /// <param name="weight">the body-text weight (400 = regular); every style shifts by the same amount</param>
+        /// <param name="width">"" or a width the family has ("Condensed", "Expanded"…)</param>
+        public Theme(string family, int weight = 400, string width = "")
         {
             string f = string.IsNullOrWhiteSpace(family) ? "SF Pro" : family;
-            Clock = new TFont(f, 15f, 600);
-            Big = new TFont(f, 40f, 600);
-            Secs = new TFont(f, 24f, 600);
-            Title = new TFont(f, 14f, 600);
-            Body = new TFont(f, 13f, 400);
-            BodyBold = new TFont(f, 12.5f, 600);
-            Medium = new TFont(f, 12.5f, 500);
-            Small = new TFont(f, 11.5f, 400);
-            Tiny = new TFont(f, 10f, 600);
+            int d = weight - 400;
+            Func<float, int, TFont> F = (px, w) => new TFont(f, px, Math.Max(100, Math.Min(900, w + d)), width);
+            Clock = F(15f, 600);
+            Big = F(40f, 600);
+            Secs = F(24f, 600);
+            Title = F(14f, 600);
+            Body = F(13f, 400);
+            BodyBold = F(12.5f, 600);
+            Medium = F(12.5f, 500);
+            Small = F(11.5f, 400);
+            Tiny = F(10f, 600);
             string icons = First("Segoe Fluent Icons", "Segoe MDL2 Assets", "Segoe UI Symbol");
             Icon = new Font(icons, 16f, FontStyle.Regular, GraphicsUnit.Pixel);
             IconSmall = new Font(icons, 13f, FontStyle.Regular, GraphicsUnit.Pixel);

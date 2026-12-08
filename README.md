@@ -20,6 +20,7 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 | A Bluetooth device connects | The island shows its name and battery level, when the device reports one. |
 | Several jobs run at once | The island takes turns showing each one (1/3, 2/3 …) with a short crossfade. |
 | Charger, battery, sound output, Caps/Num Lock change | The island briefly shows it (each can be turned off in Control Center → Settings → Notifications). |
+| You want a different font look | Control Center → General → Font, then **Weight** (only the weights that font has, e.g. Thin…Black for SF Pro) and **Width** (shown when the font has Condensed/Expanded… variants). |
 | You want frosted glass | Control Center → General → **Frosted glass**: Windows blurs what's behind the island (darkness adjustable). |
 | You prefer a notch | Control Center → General → Position → Shape: **Notch** hangs from the screen edge in the shape of a Firefox (Australis) tab. |
 | A download, conversion or archive finishes | A card names the file it produced, with **Open** and **Folder** buttons. |
