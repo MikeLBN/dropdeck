@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -34,7 +34,7 @@
     "media": true,
     "info": ["cpu", "ram", "drive:c", "battery", "volume", "net"],
     "quick": ["mic", "cam"],
-    "tileSizes": ["volume:2", "net:2"],
+    "tileSizes": ["volume:6", "net:6"],
     "peekDwellMs": 400,
     "ghostOpacity": 0.2,
     "monitor": "primary"

@@ -750,7 +750,7 @@ namespace DropDeck
             // (only tiles this PC shows count: no battery tile on a desktop)
             var shown = tiles.Where(k => chipKeys.Contains(k)).ToList();
             for (int row = 0; row < 2; row++)
-                for (int free = 2; free > 0; )
+                for (int free = 6; free > 0; )
                 {
                     var k = shown.FirstOrDefault(x => !l.Contains(x) && TileSpan(x) <= free);
                     if (k == null) break;
@@ -770,10 +770,14 @@ namespace DropDeck
                     // "key:slots" — split at the last colon: drive keys ("drive:c") have one of their own
                     string t = s ?? "";
                     int c = t.LastIndexOf(':'), n;
-                    if (c > 0 && string.Equals(t.Substring(0, c), key, StringComparison.OrdinalIgnoreCase) && int.TryParse(t.Substring(c + 1), out n)) return Math.Max(1, Math.Min(4, n));
+                    if (c > 0 && string.Equals(t.Substring(0, c), key, StringComparison.OrdinalIgnoreCase) && int.TryParse(t.Substring(c + 1), out n)) return SnapSpan(n);
                 }
-            return key == "volume" || key == "net" ? 2 : 1;
+            return key == "volume" || key == "net" ? 6 : 3;
         }
+
+        // widths in twelfths of the row: quarter, third, half, two thirds, three quarters, full
+        static readonly int[] Spans = { 3, 4, 6, 8, 9, 12 };
+        static int SnapSpan(float units) { return Spans.OrderBy(s => Math.Abs(s - units)).First(); }
 
         void SetTileSpan(string key, int span)
         {
@@ -932,7 +936,7 @@ namespace DropDeck
         float LayoutChips(int nChips, List<RectangleF> rects, List<KeyValuePair<string, RectangleF>> quickAt)
         {
             float chh = 30, gap = 6;
-            const int cols = 4;
+            const int cols = 12;   // twelfths: quarters and thirds both line up
             float cw = (tw - 32 - (cols - 1) * gap) / cols;
             Func<int, float> slotX = c => 16 + c * (cw + gap);
             var items = Arrangement().Where(k => k.StartsWith("q:") || (chipKeys.IndexOf(k) >= 0 && chipKeys.IndexOf(k) < nChips)).ToList();
@@ -942,7 +946,7 @@ namespace DropDeck
             for (int row = 0; left > 0 && row < 12; row++)
             {
                 float y = 16 + row * (chh + gap);
-                int col = row < 2 ? 2 : 0;
+                int col = row < 2 ? 6 : 0;   // the clock and date take the left half of the first two rows
                 float qx = -1, qEnd = -1;   // a run of quick buttons in progress
                 while (true)
                 {
@@ -962,8 +966,10 @@ namespace DropDeck
                     {
                         if (!roomInRun)
                         {
+                            // quick buttons take room a quarter at a time (or what's left of the row)
                             if (qx < 0) qx = slotX(col);
-                            qEnd = slotX(col) + cw; col++;
+                            int take = Math.Min(3, cols - col);
+                            qEnd = slotX(col + take - 1) + cw; col += take;
                         }
                         quickAt.Add(new KeyValuePair<string, RectangleF>(k.Substring(2), new RectangleF(qx, y, 30, 30)));
                         qx += 36;
@@ -1248,7 +1254,7 @@ namespace DropDeck
                 {
                     float lv; bool mu;
                     if (string.IsNullOrEmpty(notices.OutputShort) || !Volume.TryGet(out lv, out mu)) return null;
-                    if (TileSpan("volume") < 2) return notices.OutputShort;   // narrow: the level is up front, the device on hover
+                    if (TileSpan("volume") < 6) return notices.OutputShort;   // narrow: the level is up front, the device on hover
                     return mu ? "Muted" : (lv * 100).ToString("0") + "%";
                 }
                 case "net": return stats.NetIp.Length > 0 ? stats.NetIp : "Offline";
@@ -2001,7 +2007,7 @@ namespace DropDeck
                     {
                         float lv; bool mu;
                         string dev = notices.OutputShort;   // the device up front, the level on hover (narrower than half: the other way round)
-                        if (TileSpan("volume") < 2) dev = null;
+                        if (TileSpan("volume") < 6) dev = null;
                         if (Volume.TryGet(out lv, out mu))
                             l.Add(Tuple.Create("VOL", !string.IsNullOrEmpty(dev) ? dev : mu ? "Muted" : (lv * 100).ToString("0") + "%", mu ? 0f : lv, mu ? Theme.Faint : Color.FromArgb(255, 214, 10)));
                         else l.Add(Tuple.Create("VOL", "–", 0f, Theme.Faint));   // enabled: always there (the reason it can't read goes to errors.log)
@@ -2734,7 +2740,7 @@ namespace DropDeck
             }
             if (resizeKey != null)
             {
-                int sp = Math.Max(1, Math.Min(4, (int)Math.Round((p.X - resizeLeft + 6) / resizeUnit)));
+                int sp = SnapSpan((p.X - resizeLeft + 6) / resizeUnit);
                 if (sp != TileSpan(resizeKey)) { SetTileSpan(resizeKey, sp); Relayout(); }
                 return;
             }

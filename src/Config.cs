@@ -41,7 +41,7 @@ namespace DropDeck
         public bool tools = true;      // stopwatch, timer, alarms (click the time in the opened island)
         public bool privacy = true;    // (old) camera / microphone switches; now the quick list
         public List<string> quick;     // quick settings under the date: mic, cam, bluetooth, hotspot, nightlight, airplane
-        public List<string> tileSizes; // "key:slots" (1–4 wide), e.g. "volume:2"
+        public List<string> tileSizes; // "key:twelfths" (3 quarter, 4 third, 6 half … 12 full), e.g. "volume:6"
         public List<string> order;     // where everything sits in the opened island: tile keys and quick settings ("q:mic"), in one order
         public string style = "pill";  // pill | notch (flush with the screen edge)
         public bool notifyPower = true, notifyBattery = true, notifyAudio = true, notifyLocks = true, notifyBluetooth = true;
@@ -76,7 +76,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 8;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 9;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -135,7 +135,7 @@ namespace DropDeck
             if (island == null) island = new IslandCfg();
             if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "volume", "net" };
             if (island.quick == null) island.quick = new List<string> { "mic", "cam" };
-            if (island.tileSizes == null) island.tileSizes = new List<string> { "volume:2", "net:2" };
+            if (island.tileSizes == null) island.tileSizes = new List<string> { "volume:6", "net:6" };
             if (island.order == null) island.order = new List<string>();
             if (clipboard == null) clipboard = new ClipCfg();
             if (sounds == null) sounds = new SoundsCfg();
@@ -228,6 +228,16 @@ namespace DropDeck
                 if (island.tileSizes != null)
                     for (int i = 0; i < island.tileSizes.Count; i++)
                         if ((island.tileSizes[i] ?? "").StartsWith("disk:", StringComparison.OrdinalIgnoreCase)) island.tileSizes[i] = sys + island.tileSizes[i].Substring(4);
+            }
+            if (version < 9 && island.tileSizes != null)
+            {
+                // tile widths went from quarters (1–4) to twelfths (so thirds fit too)
+                for (int i = 0; i < island.tileSizes.Count; i++)
+                {
+                    string t = island.tileSizes[i] ?? "";
+                    int c = t.LastIndexOf(':'), n;
+                    if (c > 0 && int.TryParse(t.Substring(c + 1), out n) && n >= 1 && n <= 4) island.tileSizes[i] = t.Substring(0, c + 1) + (n * 3);
+                }
             }
             version = CurrentVersion;
             return true;
