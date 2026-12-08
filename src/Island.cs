@@ -746,7 +746,7 @@ namespace DropDeck
         {
             if (arrangeOrder != null) return arrangeOrder;
             var tiles = cfg.island.info.Select(NormTile).Where(k => k.Length > 0).Distinct().ToList();
-            var quick = (cfg.island.quick ?? new List<string>()).Where(k => QuickKeys.Contains(k)).Distinct().Take(6).Select(k => "q:" + k).ToList();
+            var quick = (cfg.island.quick ?? new List<string>()).Where(k => QuickKeys.Contains(k)).Distinct().Select(k => "q:" + k).ToList();
             var all = new HashSet<string>(tiles.Concat(quick));
             var l = new List<string>();
             if (cfg.island.order != null && cfg.island.order.Count > 0)
@@ -1106,7 +1106,7 @@ namespace DropDeck
             hits.Add(new Hit { Id = "date", R = new RectangleF(14, 57, M(DateText(), T.Body) + 20, 22) });
             var chipRects = new List<RectangleF>();
             var quickAt = new List<KeyValuePair<string, RectangleF>>();
-            float chipsBottom = LayoutChips(Math.Min(10, Chips().Count), chipRects, quickAt);
+            float chipsBottom = LayoutChips(Chips().Count, chipRects, quickAt);
             foreach (var q in quickAt)   // quick settings: round buttons, wherever they were put
                 hits.Add(new Hit { Id = "q-" + q.Key, R = q.Value });
             float pinX = Math.Max(150, (chipRects.Count > 0 ? chipRects[0].X : tw - 18) - 40);
