@@ -14,10 +14,16 @@ namespace DropDeck
         [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref CompositionData data);
         [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr hwnd, IntPtr rgn, bool redraw);
 
-        /// <summary>Blur behind on/off. False if Windows refused.</summary>
-        public static bool SetBlur(IntPtr hwnd, bool on)
+        /// <summary>Windows' acrylic (blur, saturation, grain, tint) on/off. False if Windows refused.</summary>
+        public static bool SetBlur(IntPtr hwnd, bool on, float tint = 0.6f, System.Drawing.Color tintColor = default(System.Drawing.Color))
         {
-            var accent = new AccentPolicy { AccentState = on ? 3 : 0 };   // ACCENT_ENABLE_BLURBEHIND / ACCENT_DISABLED
+            int a = Math.Max(0, Math.Min(255, (int)(tint * 255)));
+            var accent = new AccentPolicy
+            {
+                AccentState = on ? 4 : 0,                                                       // ACCENT_ENABLE_ACRYLICBLURBEHIND / ACCENT_DISABLED
+                AccentFlags = 2,                                                                // use GradientColor as the tint
+                GradientColor = (a << 24) | (tintColor.B << 16) | (tintColor.G << 8) | tintColor.R   // AABBGGRR
+            };
             int size = Marshal.SizeOf(accent);
             IntPtr p = Marshal.AllocHGlobal(size);
             try

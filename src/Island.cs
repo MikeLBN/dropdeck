@@ -1216,7 +1216,7 @@ namespace DropDeck
                 }
                 catch { }
             }
-            if (!blurOn) blurOn = Glass.SetBlur(Handle, true);
+            if (!blurOn) { blurOn = Glass.SetBlur(Handle, true, (float)cfg.glassTint, Theme.Bg); if (blurOn) Kick(); }   // redraw with the light fill
         }
 
         /// <summary>
@@ -1240,18 +1240,60 @@ namespace DropDeck
             double cycle = pause + span / speed, tt = t % cycle;
             float off = tt < pause ? 0f : (float)((tt - pause) * speed);
             if (on) marqueeActive = true;
-            var st = g.Save();
-            g.IntersectClip(r);
-            Theme.Text(g, s, f, c, new RectangleF(r.X - off, r.Y, w + 4, r.Height));
-            if (off > 0) Theme.Text(g, s, f, c, new RectangleF(r.X - off + span, r.Y, w + 4, r.Height));
-            // soft edges, as on the island's song title
-            float fe = Math.Min(12f, r.Width / 5);
-            if (off > 0)
-                using (var lb = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, fe + 2, r.Height), bg, Color.FromArgb(0, bg), 0f))
-                    g.FillRectangle(lb, r.X, r.Y, fe, r.Height);
-            using (var rb = new LinearGradientBrush(new RectangleF(r.Right - fe - 1, r.Y, fe + 2, r.Height), Color.FromArgb(0, bg), bg, 0f))
-                g.FillRectangle(rb, r.Right - fe, r.Y, fe, r.Height);
-            g.Restore(st);
+            FadeEdges(g, r, off > 0, gb =>
+            {
+                Theme.Text(gb, s, f, c, new RectangleF(r.X - off, r.Y, w + 4, r.Height));
+                if (off > 0) Theme.Text(gb, s, f, c, new RectangleF(r.X - off + span, r.Y, w + 4, r.Height));
+            });
+        }
+
+        /// <summary>
+        /// Draws into a small off-screen layer and fades the text itself out at the edges (true transparency),
+        /// so it looks right on any background: solid, tiles, or frosted glass.
+        /// </summary>
+        void FadeEdges(Graphics g, RectangleF r, bool left, Action<Graphics> draw)
+        {
+            int W = Math.Max(1, (int)Math.Ceiling(r.Width * scale)), H = Math.Max(1, (int)Math.Ceiling(r.Height * scale));
+            using (var bmp = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+            {
+                using (var gb = Graphics.FromImage(bmp))
+                {
+                    gb.SmoothingMode = SmoothingMode.AntiAlias;
+                    gb.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    gb.TextRenderingHint = TextRenderingHint.AntiAlias;
+                    gb.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    gb.ScaleTransform(scale, scale);
+                    gb.TranslateTransform(-r.X, -r.Y);
+                    draw(gb);
+                }
+                int fe = Math.Max(1, (int)(Math.Min(12f, r.Width / 5) * scale));
+                var d = bmp.LockBits(new Rectangle(0, 0, W, H), System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                try
+                {
+                    var row = new byte[W * 4];
+                    for (int y = 0; y < H; y++)
+                    {
+                        IntPtr p = d.Scan0 + y * d.Stride;
+                        System.Runtime.InteropServices.Marshal.Copy(p, row, 0, row.Length);
+                        for (int x = 0; x < W; x++)
+                        {
+                            float k = 1f;
+                            if (left && x < fe) k = (x + 0.5f) / fe;
+                            if (x >= W - fe) k = Math.Min(k, (W - x - 0.5f) / fe);
+                            if (k >= 1f) continue;
+                            int o = x * 4;   // premultiplied: scale all four channels
+                            row[o] = (byte)(row[o] * k); row[o + 1] = (byte)(row[o + 1] * k); row[o + 2] = (byte)(row[o + 2] * k); row[o + 3] = (byte)(row[o + 3] * k);
+                        }
+                        System.Runtime.InteropServices.Marshal.Copy(row, 0, p, row.Length);
+                    }
+                }
+                finally { bmp.UnlockBits(d); }
+                var st = g.Save();
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.DrawImage(bmp, new RectangleF(r.X, r.Y, W / scale, H / scale));
+                g.Restore(st);
+            }
         }
 
         void Marquee(Graphics g, string s, TFont f, Color c, RectangleF r, Color bg)
@@ -1264,17 +1306,11 @@ namespace DropDeck
             double t = Math.Max(0, watch.Elapsed.TotalSeconds - marqueeStart);
             double cycle = pause + span / speed, tt = t % cycle;
             float off = tt < pause ? 0f : (float)((tt - pause) * speed);
-            var st = g.Save();
-            g.IntersectClip(r);
-            Theme.Text(g, s, f, c, new RectangleF(r.X - off, r.Y, w + 4, r.Height));
-            if (off > 0) Theme.Text(g, s, f, c, new RectangleF(r.X - off + span, r.Y, w + 4, r.Height));
-            float fe = Math.Min(14f, r.Width / 6);
-            if (off > 0)
-                using (var lb = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, fe + 2, r.Height), bg, Color.FromArgb(0, bg), 0f))
-                    g.FillRectangle(lb, r.X, r.Y, fe, r.Height);
-            using (var rb = new LinearGradientBrush(new RectangleF(r.Right - fe - 1, r.Y, fe + 2, r.Height), Color.FromArgb(0, bg), bg, 0f))
-                g.FillRectangle(rb, r.Right - fe, r.Y, fe, r.Height);
-            g.Restore(st);
+            FadeEdges(g, r, off > 0, gb =>
+            {
+                Theme.Text(gb, s, f, c, new RectangleF(r.X - off, r.Y, w + 4, r.Height));
+                if (off > 0) Theme.Text(gb, s, f, c, new RectangleF(r.X - off + span, r.Y, w + 4, r.Height));
+            });
         }
 
         void DrawScene(Graphics g, RectangleF S)
@@ -1284,7 +1320,8 @@ namespace DropDeck
             bool dragging = Mode == Mode.Drag || Mode == Mode.DragOver;
             using (var path = IslandPath(S, sr.V, true))
             {
-                using (var b = new SolidBrush(cfg.glass ? Color.FromArgb((int)(255 * cfg.glassTint), Theme.Bg) : Theme.Bg)) g.FillPath(b, path);
+                // glass: Windows' acrylic supplies the blur and tint; a faint fill keeps the shape clickable
+                using (var b = new SolidBrush(cfg.glass && blurOn ? Color.FromArgb(10, Theme.Bg) : cfg.glass ? Color.FromArgb((int)(255 * cfg.glassTint), Theme.Bg) : Theme.Bg)) g.FillPath(b, path);
                 g.SetClip(path, CombineMode.Replace);
                 RectangleF Tg = Shape(tw, th);
                 switch (Mode)
