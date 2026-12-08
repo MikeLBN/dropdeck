@@ -76,7 +76,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 7;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 8;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -210,6 +210,24 @@ namespace DropDeck
                 bool hadCam = island.info.RemoveAll(x => string.Equals(x, "cam", StringComparison.OrdinalIgnoreCase)) > 0;
                 if ((hadMic || island.privacy) && !island.quick.Contains("mic")) island.quick.Add("mic");
                 if ((hadCam || island.privacy) && !island.quick.Contains("cam")) island.quick.Add("cam");
+            }
+            if (version < 8)
+            {
+                // the single "Disk" tile is gone: drives have tiles of their own. It becomes the system drive's tile, in the same place.
+                string sys = "drive:" + char.ToLowerInvariant((Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "c")[0]);
+                Func<List<string>, bool> swap = l =>
+                {
+                    if (l == null) return false;
+                    int k = l.FindIndex(x => string.Equals(x, "disk", StringComparison.OrdinalIgnoreCase));
+                    if (k < 0) return false;
+                    if (l.Any(x => string.Equals(x, sys, StringComparison.OrdinalIgnoreCase))) l.RemoveAt(k); else l[k] = sys;
+                    return true;
+                };
+                swap(island.info);
+                swap(island.order);
+                if (island.tileSizes != null)
+                    for (int i = 0; i < island.tileSizes.Count; i++)
+                        if ((island.tileSizes[i] ?? "").StartsWith("disk:", StringComparison.OrdinalIgnoreCase)) island.tileSizes[i] = sys + island.tileSizes[i].Substring(4);
             }
             version = CurrentVersion;
             return true;

@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -32,7 +32,7 @@
     "culture": "en-GB",
     "showDate": false,
     "media": true,
-    "info": ["cpu", "ram", "disk", "battery", "volume", "net"],
+    "info": ["cpu", "ram", "drive:c", "battery", "volume", "net"],
     "quick": ["mic", "cam"],
     "tileSizes": ["volume:2", "net:2"],
     "peekDwellMs": 400,

@@ -1240,7 +1240,6 @@ namespace DropDeck
             {
                 case "cpu": return stats.CpuGHz > 0 ? stats.CpuGHz.ToString("0.00", inv) + " GHz" : "…";
                 case "ram": return stats.RamTotalGB > 0 ? stats.RamUsedGB.ToString("0.0", inv) + " / " + stats.RamTotalGB.ToString("0", inv) + " GB" : null;
-                case "disk": return stats.DiskUsed >= 0 ? stats.DiskUsed.ToString("0", inv) + "% full" : null;
                 case "battery":
                     if (stats.Charging) return stats.Battery >= 99 ? "Full" : "Charging";
                     return stats.BatteryLeftMin > 0 ? (stats.BatteryLeftMin >= 60 ? stats.BatteryLeftMin / 60 + "h " : "") + stats.BatteryLeftMin % 60 + "m left" : "On battery";
@@ -1966,9 +1965,6 @@ namespace DropDeck
                         l.Add(Tuple.Create("CPU", stats.Cpu < 0 ? "–" : stats.Cpu.ToString("0") + "%", stats.Cpu < 0 ? 0 : stats.Cpu / 100f, cfg.AccentColor)); break;
                     case "ram":
                         l.Add(Tuple.Create("RAM", stats.Ram < 0 ? "–" : stats.Ram.ToString("0") + "%", Math.Max(0, stats.Ram) / 100f, Color.FromArgb(191, 90, 242))); break;
-                    case "disk":
-                        l.Add(Tuple.Create(stats.DiskName, stats.DiskFreeGB < 0 ? "–" : stats.DiskFreeGB.ToString("0") + " GB", Math.Max(0, stats.DiskUsed) / 100f,
-                            stats.DiskUsed > 90 ? Theme.Bad : Color.FromArgb(100, 210, 255))); break;
                     case "battery":
                         if (stats.Battery >= 0)
                             l.Add(Tuple.Create(stats.Charging ? "CHG" : "BAT", stats.Battery + "%", stats.Battery / 100f,

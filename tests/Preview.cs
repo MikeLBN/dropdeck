@@ -76,11 +76,11 @@ namespace DropDeck
             island.Mode = Mode.Idle;
             island.PreviewOsd(0);
             var oldInfo = cfg.island.info;
-            cfg.island.info = new System.Collections.Generic.List<string> { "cpu", "ram", "disk", "battery", "volume", "uptime", "net" };
+            cfg.island.info = new System.Collections.Generic.List<string> { "cpu", "ram", "drive:c", "battery", "volume", "uptime", "net" };
             Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3d-peek-all-tiles");
             var oldQuick = cfg.island.quick;
             cfg.island.quick = new System.Collections.Generic.List<string> { "mic", "cam", "bluetooth", "nightlight" };
-            cfg.island.order = new System.Collections.Generic.List<string> { "q:mic", "cpu", "ram", "disk", "q:cam", "q:bluetooth", "battery", "volume", "q:nightlight", "uptime", "net" };
+            cfg.island.order = new System.Collections.Generic.List<string> { "q:mic", "cpu", "ram", "drive:c", "q:cam", "q:bluetooth", "battery", "volume", "q:nightlight", "uptime", "net" };
             Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3e-peek-quick-anywhere");
             cfg.island.order = new System.Collections.Generic.List<string>();
             cfg.island.quick = oldQuick;
