@@ -83,6 +83,7 @@ namespace DropDeck
         {
             this.path = path;
             Title = App.SettingsTitle;
+            Topmost = true;   // stays on top while it's open (the island sits just under it)
             Width = 920; Height = 680; MinWidth = 760; MinHeight = 520;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             LoadConfig();
@@ -250,6 +251,31 @@ namespace DropDeck
         SolidColorBrush P(string key) { return pal[key]; }
 
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+        /// <summary>Tells the island what to show while a setting is being changed: 1 = the closed island (clock), 0 = back to the opened one.</summary>
+        static void PreviewIsland(int what)
+        {
+            var h = FindWindow(null, "DropDeck");
+            if (h != IntPtr.Zero) PostMessage(h, RegisterWindowMessage("DropDeck.CCPreview"), (IntPtr)what, IntPtr.Zero);
+        }
+
+        readonly DispatcherTimer previewOffT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+
+        /// <summary>While the mouse is over this card, the island shows its closed (clock) view, so changes there show live.</summary>
+        void PreviewsClosed(StackPanel card)
+        {
+            var b = card.Parent as Border;
+            if (b == null) return;
+            previewOffT.Tick -= PreviewOff; previewOffT.Tick += PreviewOff;
+            b.MouseEnter += delegate { previewOffT.Stop(); PreviewIsland(1); };
+            b.MouseLeave += delegate { previewOffT.Stop(); previewOffT.Start(); };
+            b.Unloaded += delegate { previewOffT.Stop(); PreviewIsland(0); };
+        }
+
+        void PreviewOff(object s, EventArgs e) { previewOffT.Stop(); PreviewIsland(0); }
 
         void DarkTitleBar()
         {
@@ -521,6 +547,7 @@ namespace DropDeck
             var i = cfg.island;
             Caption("Closed island");
             var c = Card();
+            PreviewsClosed(c);
             Row(c, "Show the clock", "Off: the island only appears for drops, copies, jobs and pop-ups", Toggle(i.enabled, v => i.enabled = v));
             Row(c, "Show the date next to the time", null, Toggle(i.showDate, v => i.showDate = v));
             Row(c, "Time format", "HH:mm, HH:mm:ss, h:mm tt …", Field(i.timeFormat, 160, v => i.timeFormat = v));

@@ -316,6 +316,18 @@ namespace DropDeck
         {
             if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
             if (m.Msg == QuickSettings.WM_POWERBROADCAST && (int)m.WParam == QuickSettings.PBT_POWERSETTINGCHANGE) QuickSettings.OnPowerSetting(m.LParam);
+            if (m.Msg == CCPreviewMsg && CCPreviewMsg != 0)
+            {
+                // Control Center: show the closed island while its settings are being changed, then the opened one again
+                bool want = m.WParam != IntPtr.Zero;
+                if (want != ccPreviewClosed)
+                {
+                    ccPreviewClosed = want;
+                    if (want && Mode == Mode.Peek) SetMode(Mode.Idle);
+                    else if (!want && ccOpen && Mode == Mode.Idle) SetMode(Mode.Idle);   // becomes the opened island again
+                }
+                return;
+            }
             base.WndProc(ref m);
         }
 
@@ -541,7 +553,9 @@ namespace DropDeck
         }
 
         bool ccOpen;   // Control Center is open: keep the island open so changes show live
-        bool Pinned { get { return ((cfg.island.keepOpen || ccOpen) && cfg.island.enabled) || noteEditor != null; } }   // editing a note keeps it open
+        bool ccPreviewClosed;   // …unless a closed-island setting is being changed: then the closed island, live
+        static readonly int CCPreviewMsg = (int)Native.RegisterWindowMessage("DropDeck.CCPreview");
+        bool Pinned { get { return ((cfg.island.keepOpen || (ccOpen && !ccPreviewClosed)) && cfg.island.enabled) || noteEditor != null; } }   // editing a note keeps it open
 
         public void Peek(bool fromTray)
         {
@@ -3537,6 +3551,7 @@ namespace DropDeck
             if (cc != ccOpen)
             {
                 ccOpen = cc;
+                if (!cc) ccPreviewClosed = false;
                 if (cc && Mode == Mode.Idle) SetMode(Mode.Idle);                                           // becomes the opened island
                 else if (!cc && Mode == Mode.Peek && !Pinned && !Bounds.Contains(Cursor.Position)) SetMode(Mode.Idle);
             }
@@ -3668,7 +3683,9 @@ namespace DropDeck
         void KeepOnTop()
         {
             if (!shown || !IsHandleCreated || fullscreen) return;
-            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            // Control Center open: right under it (it stays on top), above everything else
+            var cc = ccOpen ? FindWindow(null, App.SettingsTitle) : IntPtr.Zero;
+            Native.SetWindowPos(Handle, cc != IntPtr.Zero ? cc : Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
 
         protected override void Dispose(bool disposing)
