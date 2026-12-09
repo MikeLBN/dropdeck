@@ -38,7 +38,7 @@ namespace DropDeck
     /// </summary>
     sealed class Island : Form
     {
-        const float HL = 700f;   // logical drawing canvas height
+        float HL = 700f;   // logical drawing canvas height: the screen's usable height (set per screen)
         float WL { get { return Math.Max(640f, MaxW + 40); } }   // canvas width
         float MaxW { get { return Math.Max(320, Math.Min(900, cfg.maxWidth)); } }
 
@@ -357,6 +357,10 @@ namespace DropDeck
             if (!force && scr != null && s.DeviceName == scr.DeviceName) return;
             scr = s;
             float sc = Native.DpiScale(s) * (float)cfg.scale;
+            // as tall as the screen allows (from the island's edge to the other end of the work area), so lots of content still fits
+            Rectangle wa0 = s.WorkingArea;
+            int top0 = cfg.Bottom ? wa0.Y : (Notch ? s.Bounds.Y : wa0.Y);
+            HL = Math.Max(400f, (wa0.Bottom - top0) / sc);
             int w = (int)Math.Ceiling(WL * sc), h = (int)Math.Ceiling(HL * sc);
             if (surf == null || surf.W != w || surf.H != h)
             {
