@@ -275,6 +275,8 @@ namespace DropDeck
             stats.Want = new HashSet<string>(cfg.island.info.Where(x => x != null).Select(x => { var s = x.ToLowerInvariant(); return s == "network" ? "net" : s; }));
             stats.WantFreq = true;
             if (WantsDrives()) stats.SampleDisksAsync();
+            Brightness.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { if (Mode == Mode.Peek) Relayout(); }); } catch { } };
+            if (HasBrightnessTile() && IsHandleCreated) Brightness.RefreshAsync(Brightness.MonitorFromWindow(Handle, 2));
             QuickSettings.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { Kick(); }); } catch { } };
             stats.DisksChanged = delegate
             {
@@ -505,7 +507,14 @@ namespace DropDeck
             if (h == null || !h.Id.StartsWith("stat") || ccOpen) return false;
             int si;
             var cl = Chips();
-            if (!int.TryParse(h.Id.Substring(4), out si) || si >= cl.Count || cl[si].Item1 != "VOL") return false;
+            if (!int.TryParse(h.Id.Substring(4), out si) || si >= cl.Count) return false;
+            if (cl[si].Item1 == "BRT")
+            {
+                Brightness.Change(delta > 0 ? 5 : -5, Brightness.MonitorFromWindow(Handle, 2));   // 5% per notch, on the island's display
+                Kick();
+                return true;
+            }
+            if (cl[si].Item1 != "VOL") return false;
             Volume.Change(delta / 120f * 0.02f);   // 2% per notch
             Kick();
             return true;
@@ -1381,6 +1390,8 @@ namespace DropDeck
             return stats.Disks.FirstOrDefault(x => x.Root.Length > 0 && char.ToUpperInvariant(x.Root[0]) == letter);
         }
 
+        bool HasBrightnessTile() { return cfg.island.info.Any(x => string.Equals(x, "brightness", StringComparison.OrdinalIgnoreCase)); }
+
         bool WantsDrives() { return cfg.island.info.Any(x => x != null && x.StartsWith("drive:", StringComparison.OrdinalIgnoreCase)); }
 
         /// <summary>What a system tile shows while hovered.</summary>
@@ -1404,6 +1415,7 @@ namespace DropDeck
                     return mu ? "Muted" : (lv * 100).ToString("0") + "%";
                 }
                 case "net": return stats.NetIp.Length > 0 ? stats.NetIp : "Offline";
+                case "brightness": return Brightness.Unsupported ? "This display can't be set (no DDC/CI)" : Brightness.Name.Length > 0 ? Brightness.Name : null;
                 case "mic": return micUse ? "In use" : micMuted ? "Click to unmute" : "Click to mute";
                 case "cam": return camUse ? "In use" : camOff ? "Click to allow" : "Click to block";
                 case "uptime":
@@ -1423,6 +1435,7 @@ namespace DropDeck
                 case "net": return "copy";                     // copy the local IP
                 case "battery": return "settings-2";           // power & battery settings
                 case "volume": return "sliders-horizontal";    // volume mixer
+                case "brightness": return "monitor";           // display settings
             }
             return null;
         }
@@ -2174,6 +2187,10 @@ namespace DropDeck
                         else l.Add(Tuple.Create("VOL", "–", 0f, Theme.Faint));   // enabled: always there (the reason it can't read goes to errors.log)
                         break;
                     }
+                    case "brightness":
+                        if (Brightness.Level >= 0) l.Add(Tuple.Create("BRT", Brightness.Level + "%", Brightness.Level / 100f, Color.FromArgb(255, 159, 10)));
+                        else l.Add(Tuple.Create("BRT", "–", 0f, Theme.Faint));   // reading, or the display can't be set from software
+                        break;
                     case "net":
                     case "network":
                         l.Add(Tuple.Create("NET", "\u2193 " + Rate(stats.NetDown) + "|\u2191 " + Rate(stats.NetUp), -2f, Color.Empty));
@@ -3227,7 +3244,7 @@ namespace DropDeck
                             return;
                         }
                         if (!Pinned) SetMode(Mode.Idle);
-                        try { Process.Start(new ProcessStartInfo(k2 == "battery" ? "ms-settings:batterysaver" : "ms-settings:apps-volume") { UseShellExecute = true }); } catch { }
+                        try { Process.Start(new ProcessStartInfo(k2 == "battery" ? "ms-settings:batterysaver" : k2 == "brightness" ? "ms-settings:display" : "ms-settings:apps-volume") { UseShellExecute = true }); } catch { }
                         return;
                     }
                     if (h.Id == "clipdismiss")
@@ -3570,6 +3587,7 @@ namespace DropDeck
             else if (soon && (Mode == Mode.Idle || (Mode == Mode.Peek && Pinned && hoverId == null))) SetMode(Mode.Soon);
             if (Mode == Mode.Peek)   // the tiles only show in the opened island
             {
+                if (tickCount % 4 == 0 && HasBrightnessTile()) Brightness.RefreshAsync(Brightness.MonitorFromWindow(Handle, 2));
                 if (purgeArmUntil != DateTime.MinValue && DateTime.Now > purgeArmUntil) { purgeArmUntil = DateTime.MinValue; Relayout(); }   // "Clear all?" timed out
                 stats.Sample(tickCount % 15 == 0, WantsNet());
                 if ((disksOpen || WantsDrives()) && tickCount % 15 == 0) stats.SampleDisksAsync();

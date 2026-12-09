@@ -577,7 +577,7 @@ namespace DropDeck
                 quick.Children.Add(cb);
             }
             WideRow(c, "Quick settings", "Round buttons; drag them anywhere in the island. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light); Location is Windows' “let apps access your location”; Energy saver switches on battery (by its automatic threshold); plugged in, Windows doesn't let apps switch it, so it opens Windows' energy saver settings. The closed island shows the mic / camera only while something uses them: red if muted / blocked.", quick);
-            foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" } })
+            foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "ram", "Memory" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" }, new[] { "brightness", "Brightness" } })
             {
                 string key = kv[0];
                 var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.info.Any(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase)) };
@@ -590,7 +590,7 @@ namespace DropDeck
                 };
                 chips.Children.Add(cb);
             }
-            WideRow(c, "Tiles", "In the island: drag a tile to move it, drag its right edge to make it wider or narrower. Hover for details. Click: Task Manager (Network opens Resource Monitor). Volume: scroll to change, click to mute.", chips);
+            WideRow(c, "Tiles", "In the island: drag a tile to move it, drag its right edge to make it wider or narrower. Hover for details. Click: Task Manager (Network opens Resource Monitor). Volume: scroll to change, click to mute. Brightness: scroll to change (built-in screens, and monitors with DDC/CI).", chips);
             // a tile per drive: every drive this PC has now, plus any switched on that isn't connected right now
             var drives = new WrapPanel();
             var letters = new List<KeyValuePair<string, string>>();

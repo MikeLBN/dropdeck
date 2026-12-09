@@ -7,7 +7,7 @@ cd /d "%~dp0"
 set FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319
 if not exist "%FW%\csc.exe" set FW=%WINDIR%\Microsoft.NET\Framework\v4.0.30319
 set CSC=%FW%\csc.exe
-set REFS=/lib:"%FW%\WPF" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.Xaml.dll /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll
+set REFS=/lib:"%FW%\WPF" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.Xaml.dll /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll
 rem Version info: CI sets DD_VERSION (1.0.N), DD_COMMIT and DD_REPO; a local build is 0.0.0
 if "%DD_VERSION%"=="" set DD_VERSION=0.0.0
 if "%DD_COMMIT%"=="" set DD_COMMIT=local
