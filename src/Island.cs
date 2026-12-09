@@ -1602,6 +1602,7 @@ namespace DropDeck
                 // Background opacity: see-through, no blur
                 using (var b = new SolidBrush(Color.FromArgb((int)(255 * cfg.bgOpacity), Theme.Bg))) g.FillPath(b, path);
                 g.SetClip(path, CombineMode.Replace);
+                PM("background");
                 RectangleF Tg = Shape(tw, th);
                 switch (Mode)
                 {
@@ -2123,13 +2124,17 @@ namespace DropDeck
                 }
             }
 
+            PM("header, quick, tiles");
             DrawDisks(g, Tg, ca, accent);
             DrawCalendar(g, Tg, ca, accent);
             DrawTools(g, Tg, ca, accent);
+            PM("cards");
             if (cfg.island.keepOpen)   // kept open (right-click menu): a small pin after the date
                 Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(accent, ca), Tg.X + 24 + M(DateText(), T.Body) + 26, Tg.Y + 67);
             if (mediaY >= 0 && media != null) { DrawMediaCard(g, Tg, ca, accent); DrawSources(g, Tg, ca, accent); }
+            PM("media");
             if (notesY >= 0) DrawNotes(g, Tg, ca, accent);
+            PM("notes");
 
             // jobs
             var run = app.Jobs.Running();
@@ -2159,7 +2164,9 @@ namespace DropDeck
             Theme.Text(g, content.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 62, cyy + 20, Tg.Width - 124, 18));
             Theme.Text(g, content.Subtitle, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 62, cyy + 38, Tg.Width - 124, 16));
             DrawDismiss(g, Tg, ca, "clipdismiss");
+            PM("clipboard head");
             if (acts.Count > 0) DrawTiles(g, Tg, ca, accent);
+            PM("clipboard tiles");
         }
 
         List<Tuple<string, string, float, Color>> Chips()
@@ -3523,6 +3530,20 @@ namespace DropDeck
 
         public void PreviewDone(string title, List<string> files) { doneTitle = title; doneFiles = files; }
 
+        // measuring (previews only): draw a frame this many times; where the time went
+        internal int BenchFrames = 1;
+        internal double LastFrameMs;
+        internal Dictionary<string, double> Prof;
+        double profT;
+        void PM(string k)
+        {
+            if (Prof == null) return;
+            double n = watch.Elapsed.TotalMilliseconds, v;
+            Prof.TryGetValue(k, out v);
+            Prof[k] = v + (n - profT);
+            profT = n;
+        }
+
         public Bitmap Snapshot(Mode m, Content c, MediaInfo mi, float renderScale)
         {
             Mode = m;
@@ -3552,14 +3573,20 @@ namespace DropDeck
             var bmp = new Bitmap((int)Math.Ceiling(tw * renderScale) + pad * 2, (int)Math.Ceiling(th * renderScale) + pad * 2, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(bmp))
             {
-                g.Clear(Color.FromArgb(255, 196, 200, 210));   // a light desktop-ish backdrop
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.TranslateTransform(pad, pad);
                 g.ScaleTransform(renderScale, renderScale);
                 g.TranslateTransform(-S.X, -S.Y);
-                DrawScene(g, S);
+                var t0 = watch.Elapsed.TotalMilliseconds;
+                for (int i = 0; i < Math.Max(1, BenchFrames); i++)
+                {
+                    g.Clear(Color.FromArgb(255, 196, 200, 210));   // a light desktop-ish backdrop
+                    if (Prof != null) profT = watch.Elapsed.TotalMilliseconds;
+                    DrawScene(g, S);
+                }
+                LastFrameMs = (watch.Elapsed.TotalMilliseconds - t0) / Math.Max(1, BenchFrames);
             }
             scale = oldScale;
             GdiText.Scale = oldScale;
