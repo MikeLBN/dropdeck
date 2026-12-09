@@ -263,6 +263,65 @@ namespace DropDeck
         float baseMhz = -1;
         int freqInit;
         public float CpuGHz = -1;
+
+        // ---- GPU: what Task Manager shows — the busiest engine's load (each engine summed over all processes) ----
+        public volatile float Gpu = -1, GpuMemGB = -1;
+        volatile bool gpuBusy;
+        Dictionary<string, System.Diagnostics.CounterSample> gpuLast = new Dictionary<string, System.Diagnostics.CounterSample>();
+
+        void SampleGpuAsync()
+        {
+            if (gpuBusy) return;
+            gpuBusy = true;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    var cat = new System.Diagnostics.PerformanceCounterCategory("GPU Engine");
+                    var all = cat.ReadCategory();
+                    var util = all["Utilization Percentage"];
+                    var now = new Dictionary<string, System.Diagnostics.CounterSample>();
+                    var perEngine = new Dictionary<string, float>();
+                    foreach (System.Diagnostics.InstanceData d in util.Values)
+                    {
+                        now[d.InstanceName] = d.Sample;
+                        System.Diagnostics.CounterSample prev;
+                        if (!gpuLast.TryGetValue(d.InstanceName, out prev)) continue;
+                        float v = System.Diagnostics.CounterSample.Calculate(prev, d.Sample);
+                        // "pid_123_luid_0x…_0x…_phys_0_eng_3_engtype_3D": the engine is everything after the process
+                        int at = d.InstanceName.IndexOf("_luid_", StringComparison.Ordinal);
+                        string eng = at >= 0 ? d.InstanceName.Substring(at + 1) : d.InstanceName;
+                        float s; perEngine.TryGetValue(eng, out s);
+                        perEngine[eng] = s + v;
+                    }
+                    bool first = gpuLast.Count == 0;
+                    gpuLast = now;
+                    if (!first)
+                    {
+                        string busiest = null; float max = 0;
+                        foreach (var kv in perEngine) if (busiest == null || kv.Value > max) { busiest = kv.Key; max = kv.Value; }
+                        Gpu = Math.Max(0, Math.Min(100, max));
+                        // dedicated memory in use on that adapter
+                        if (busiest != null)
+                        {
+                            int ph = busiest.IndexOf("_phys_", StringComparison.Ordinal);
+                            string luid = ph > 0 ? busiest.Substring(0, ph) : busiest;
+                            try
+                            {
+                                var mem = new System.Diagnostics.PerformanceCounterCategory("GPU Adapter Memory").ReadCategory()["Dedicated Usage"];
+                                long used = 0;
+                                foreach (System.Diagnostics.InstanceData d in mem.Values)
+                                    if (d.InstanceName.StartsWith(luid, StringComparison.OrdinalIgnoreCase)) used += d.RawValue;
+                                GpuMemGB = used / 1073741824f;
+                            }
+                            catch { GpuMemGB = -1; }
+                        }
+                    }
+                }
+                catch (Exception ex) { Gpu = -1; Program.Log(new Exception("GPU: " + ex.Message, ex)); }
+                finally { gpuBusy = false; }
+            });
+        }
         public bool WantFreq;
 
         void InitFreqAsync()
@@ -348,6 +407,7 @@ namespace DropDeck
             bool cpu = Want.Contains("cpu");
             if (net && Want.Contains("net")) { try { SampleNet(); } catch { } }
             if (WantFreq && cpu) { try { SampleFreq(); } catch { } }
+            if (Want.Contains("gpu")) SampleGpuAsync();
             try
             {
                 Native.FILETIME i, k, u;

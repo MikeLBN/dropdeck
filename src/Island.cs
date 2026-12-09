@@ -1403,6 +1403,7 @@ namespace DropDeck
             switch (key)
             {
                 case "cpu": return stats.CpuGHz > 0 ? stats.CpuGHz.ToString("0.00", inv) + " GHz" : "…";
+                case "gpu": return stats.GpuMemGB >= 0 ? stats.GpuMemGB.ToString("0.0", inv) + " GB VRAM" : null;
                 case "ram": return stats.RamTotalGB > 0 ? stats.RamUsedGB.ToString("0.0", inv) + " / " + stats.RamTotalGB.ToString("0", inv) + " GB" : null;
                 case "battery":
                     if (stats.Charging) return stats.Battery >= 99 ? "Full" : "Charging";
@@ -2170,6 +2171,8 @@ namespace DropDeck
                 {
                     case "cpu":
                         l.Add(Tuple.Create("CPU", stats.Cpu < 0 ? "–" : stats.Cpu.ToString("0") + "%", stats.Cpu < 0 ? 0 : stats.Cpu / 100f, cfg.AccentColor)); break;
+                    case "gpu":
+                        l.Add(Tuple.Create("GPU", stats.Gpu < 0 ? "–" : stats.Gpu.ToString("0") + "%", Math.Max(0, stats.Gpu) / 100f, Color.FromArgb(48, 209, 88))); break;
                     case "ram":
                         l.Add(Tuple.Create("RAM", stats.Ram < 0 ? "–" : stats.Ram.ToString("0") + "%", Math.Max(0, stats.Ram) / 100f, Color.FromArgb(191, 90, 242))); break;
                     case "battery":
