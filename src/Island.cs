@@ -55,7 +55,7 @@ namespace DropDeck
         float alpha, alphaT = 1f;
         float tw = 96, th = 32, tr = 16;
 
-        readonly Timer anim = new Timer { Interval = 1 };
+
         readonly Clocks clocks = new Clocks();
         int toolOpen, lastTab = 1;  // clock panel: 0 closed, 1 stopwatch, 2 timer, 3 alarms (opened by clicking the time)
         float swY = -1, tmY = -1, tabsY = -1, alY = -1, calY = -1;
@@ -133,7 +133,7 @@ namespace DropDeck
             Text = "DropDeck";
             Size = new Size(1, 1);
             T = new Theme(app.Cfg.font, app.Cfg.fontWeight, app.Cfg.fontWidth);
-            anim.Tick += delegate { Frame(); };
+
             tick.Tick += delegate
             {
                 KeepOnTop();   // first, so nothing below can stop it
@@ -142,7 +142,7 @@ namespace DropDeck
             marqueeT.Tick += delegate
             {
                 if (!marqueeActive || !shown) { marqueeT.Stop(); return; }
-                if (!anim.Enabled && (Mode == Mode.Idle || Mode == Mode.Peek)) Render();
+                if (!AnimRunning && (Mode == Mode.Idle || Mode == Mode.Peek)) Render();
             };
             poll.Tick += delegate { OnPoll(); };
             dwellT.Tick += delegate { dwellT.Stop(); OnDwell(); };
@@ -1327,20 +1327,54 @@ namespace DropDeck
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmFlush();
         bool hiRes;
 
+        // Frames are paced by the display itself: a background thread waits for the next screen refresh (DwmFlush),
+        // then has the UI thread draw one frame, and waits again. Evenly spaced at the screen's own rate (60, 120, 144 Hz…),
+        // and the UI thread stays free between frames (a WinForms timer fires unevenly, every 10–16 ms at best).
+        volatile bool animOn;
+        readonly System.Threading.AutoResetEvent animWake = new System.Threading.AutoResetEvent(false);
+        System.Threading.Thread pacer;
+        bool AnimRunning { get { return animOn; } }
+
         void StopAnim()
         {
-            anim.Stop();
+            animOn = false;
             if (hiRes) { timeEndPeriod(1); hiRes = false; }
         }
 
         void Kick()
         {
             // never draw inline: Kick can be called from the low-level mouse hook, which must return fast
-            if (!anim.Enabled)
+            if (animOn) return;
+            lastT = watch.Elapsed.TotalSeconds;
+            if (!hiRes) { try { timeBeginPeriod(1); hiRes = true; } catch { } }
+            animOn = true;
+            if (pacer == null)
             {
-                lastT = watch.Elapsed.TotalSeconds;
-                if (!hiRes) { try { timeBeginPeriod(1); hiRes = true; } catch { } }
-                anim.Start();
+                pacer = new System.Threading.Thread(PaceFrames) { IsBackground = true, Name = "DropDeck frames", Priority = System.Threading.ThreadPriority.AboveNormal };
+                pacer.Start();
+            }
+            animWake.Set();
+        }
+
+        void PaceFrames()
+        {
+            MethodInvoker frame = Frame;
+            while (true)
+            {
+                animWake.WaitOne();
+                while (animOn)
+                {
+                    double t0 = watch.Elapsed.TotalMilliseconds;
+                    try { DwmFlush(); } catch { }
+                    if (watch.Elapsed.TotalMilliseconds - t0 < 1) System.Threading.Thread.Sleep(4);   // no composition to wait for: don't spin
+                    if (!animOn) break;
+                    try
+                    {
+                        if (IsDisposed || !IsHandleCreated) { animOn = false; break; }
+                        Invoke(frame);   // waits for the frame to be drawn, so frames never pile up
+                    }
+                    catch { animOn = false; }
+                }
             }
         }
 
@@ -1375,7 +1409,6 @@ namespace DropDeck
             Render();
             bool fading = watch.Elapsed.TotalSeconds - contentStart < 0.25 || watch.Elapsed.TotalSeconds < animUntil;
             if (settled && alpha == alphaT && !hlBusy && !fading) StopAnim();
-            else if (shown) { try { DwmFlush(); } catch { } }   // wait for the next composition: one frame per refresh, evenly spaced
         }
 
         float HL_(string id) { float v; return hl.TryGetValue(id, out v) ? v : 0f; }
@@ -3533,7 +3566,7 @@ namespace DropDeck
         // measuring (previews only): draw a frame this many times; where the time went
         internal int BenchFrames = 1;
         internal double LastFrameMs;
-        internal Dictionary<string, double> Prof;
+        internal Dictionary<string, double> Prof = null;
         double profT;
         void PM(string k)
         {
@@ -3746,7 +3779,7 @@ namespace DropDeck
             {
                 if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
                 if (QuickSettings.NightLight) { QuickSettings.NightLight = false; QuickSettings.ApplyNightLight(); }   // leave the screen as we found it
-                anim.Dispose(); marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
+                animOn = false; marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
                 if (surf != null) surf.Dispose();

@@ -311,6 +311,8 @@ namespace DropDeck
         [STAThread]
         static void Main(string[] args)
         {
+            // fewer, shorter garbage-collection pauses while animating (no hitches mid-motion)
+            try { System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; } catch { }
             if (args.Length > 0 && args[0] == "--settings")
             {
                 int after;

@@ -52,11 +52,13 @@ namespace DropDeck
             island.BenchFrames = 20;
             island.Prof = new System.Collections.Generic.Dictionary<string, double>();
             island.Snapshot(Mode.Peek, Content.FromText("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), media, 2f).Dispose();
-            Console.WriteLine("PERF peek frame at 2x: " + island.LastFrameMs.ToString("0.0") + " ms");
+            double peekMs = island.LastFrameMs;
+            Console.WriteLine("PERF peek frame at 2x: " + peekMs.ToString("0.0") + " ms");
             foreach (var kv in island.Prof) Console.WriteLine("PERF   " + kv.Key + ": " + (kv.Value / 20).ToString("0.0") + " ms");
             island.Prof = null;
             island.Snapshot(Mode.Idle, null, null, 2f).Dispose();
-            Console.WriteLine("PERF idle frame at 2x: " + island.LastFrameMs.ToString("0.0") + " ms");
+            double idleMs = island.LastFrameMs;
+            Console.WriteLine("PERF idle frame at 2x: " + idleMs.ToString("0.0") + " ms");
             island.BenchFrames = 1;
             island.PreviewSoon();
             Save(island.Snapshot(Mode.Soon, null, null, 2f), outDir, "13a-alarm-soon");
