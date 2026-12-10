@@ -1420,6 +1420,14 @@ namespace DropDeck
             Kick();
         }
 
+        /// <summary>A network speed, right-aligned, with a vector chevron (down / up) just before it.</summary>
+        void RateText(Graphics g, string chevron, string text, RectangleF r, float a)
+        {
+            Theme.Text(g, text, T.BodyBold, Theme.A(Theme.Fg, a), r, StringAlignment.Far, false);
+            float x = r.Right - M(text, T.BodyBold) - 9;
+            Theme.GlyphAt(g, chevron, T.Tiny10, Theme.A(Theme.Sub, a), x, r.Y + r.Height / 2);
+        }
+
         Stats.DiskInfo DriveOf(string key)
         {
             if (key == null || !key.StartsWith("drive:") || key.Length < 7) return null;
@@ -2083,14 +2091,14 @@ namespace DropDeck
                     float oa = ca * (1 - hs), oy = -hs * 9;
                     // wide enough: the IP (or Wi-Fi name and signal) sits muted before the speeds, which then stay put on hover
                     float ipw = sec != null ? M(sec, T.BodyBold) : 0;
-                    float rateW = Math.Max(M(parts[0], T.BodyBold), M(parts.Length > 1 ? parts[1] : "", T.BodyBold)) + 12;
+                    float rateW = Math.Max(M(parts[0], T.BodyBold), M(parts.Length > 1 ? parts[1] : "", T.BodyBold)) + 12 + 14;
                     bool inlineNet = sec != null && r.Width >= 150 && 36 + ipw + 14 + 2 * Math.Max(rateW, 78) + 8 + actW <= r.Width;
                     if (inlineNet)
                     {
                         Theme.Text(g, sec, T.BodyBold, Theme.A(Theme.Fg, ca * 0.5f), new RectangleF(r.X + 36, r.Y + 2, ipw + 6, 26), StringAlignment.Near, false);
                         float rx = r.X + 36 + ipw + 14, rhalf = (r.Right - 8 - actW * hs - rx) / 2;
-                        Theme.Text(g, parts[0], T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(rx, r.Y + 2, rhalf, 26), StringAlignment.Far, false);
-                        Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(rx + rhalf, r.Y + 2, rhalf, 26), StringAlignment.Far, false);
+                        RateText(g, "chevron-down", parts[0], new RectangleF(rx, r.Y + 2, rhalf, 26), ca);
+                        RateText(g, "chevron-up", parts.Length > 1 ? parts[1] : "", new RectangleF(rx + rhalf, r.Y + 2, rhalf, 26), ca);
                         oa = 0;   // nothing to slide
                     }
                     if (oa > 0.01f && r.Width < 150)
@@ -2101,8 +2109,8 @@ namespace DropDeck
                     }
                     else if (oa > 0.01f)
                     {
-                        Theme.Text(g, parts[0], T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
-                        Theme.Text(g, parts.Length > 1 ? parts[1] : "", T.BodyBold, Theme.A(Theme.Fg, oa), new RectangleF(r.X + 36 + half, r.Y + 2 + oy, half, 26), StringAlignment.Far, false);
+                        RateText(g, "chevron-down", parts[0], new RectangleF(r.X + 36, r.Y + 2 + oy, half, 26), oa);
+                        RateText(g, "chevron-up", parts.Length > 1 ? parts[1] : "", new RectangleF(r.X + 36 + half, r.Y + 2 + oy, half, 26), oa);
                     }
                     if (hs > 0.01f && !inlineNet)
                         ScrollText(g, key, hs > 0.5f, sec, T.BodyBold, Theme.A(Theme.Fg, ca * hs), new RectangleF(r.X + 36, r.Y + 2 + (1 - hs) * 9, r.Width - 44 - actW, 26), chipBg);
@@ -2240,7 +2248,7 @@ namespace DropDeck
                         break;
                     case "net":
                     case "network":
-                        l.Add(Tuple.Create("NET", "\u2193 " + Rate(stats.NetDown) + "|\u2191 " + Rate(stats.NetUp), -2f, Color.Empty));
+                        l.Add(Tuple.Create("NET", Rate(stats.NetDown) + "|" + Rate(stats.NetUp), -2f, Color.Empty));   // down | up (drawn with chevrons)
                         break;
                     case "uptime":
                     {
