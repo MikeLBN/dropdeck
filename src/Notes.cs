@@ -134,7 +134,7 @@ namespace DropDeck
     /// <summary>
     /// Editing a note: a borderless rich text box laid over the note's row in the island (the island itself is a layered
     /// window and can't hold one). Select text for the format bar (bold, italic, strikethrough); Ctrl+B / I and
-    /// Ctrl+Shift+X do the same. Enter = new line, Ctrl+Enter or clicking away = save, Esc = cancel.
+    /// Ctrl+Shift+X do the same. Enter = new line; Esc, Ctrl+Enter, the ✓ button or clicking away = save and close.
     /// </summary>
     sealed class NoteEditor : Form
     {
@@ -187,6 +187,28 @@ namespace DropDeck
             Controls.Add(bar);
             Controls.Add(box);
             bar.BringToFront();
+
+            // a subtle "done" button in the corner: saves and closes
+            var doneBtn = new Panel { Size = new Size((int)(24 * scale), (int)(24 * scale)), BackColor = BackColor, Cursor = Cursors.Hand, Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            bool doneHover = false;
+            doneBtn.Paint += (s, e) =>
+            {
+                var gg = e.Graphics;
+                gg.SmoothingMode = SmoothingMode.AntiAlias;
+                float w = doneBtn.Width;
+                if (doneHover) using (var hb = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) gg.FillEllipse(hb, 0, 0, w - 1, w - 1);
+                using (var pen = new Pen(doneHover ? Color.White : Color.FromArgb(142, 142, 147), 1.8f * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    gg.DrawLines(pen, new[] { new PointF(w * 0.28f, w * 0.52f), new PointF(w * 0.44f, w * 0.68f), new PointF(w * 0.73f, w * 0.34f) });
+            };
+            doneBtn.MouseEnter += delegate { doneHover = true; doneBtn.Invalidate(); };
+            doneBtn.MouseLeave += delegate { doneHover = false; doneBtn.Invalidate(); };
+            doneBtn.Click += delegate { Finish(true); };
+            new ToolTip().SetToolTip(doneBtn, "Save and close (Esc)");
+            Controls.Add(doneBtn);
+            doneBtn.Location = new Point(ClientSize.Width - doneBtn.Width - (int)(6 * scale), ClientSize.Height - doneBtn.Height - (int)(6 * scale));
+            doneBtn.BringToFront();
+            Padding = new Padding(pad, pad, pad + (int)(22 * scale), pad);   // text keeps clear of the button
+
             LoadNote(text);
             box.SelectionChanged += delegate { if (!loading) ShowBar(); };
             box.ContentsResized += (s, e) =>
@@ -197,7 +219,7 @@ namespace DropDeck
             };
             box.KeyDown += (s, e) =>
             {
-                if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; Finish(false); }
+                if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; Finish(true); }   // Esc: done (keeps what you wrote)
                 else if (e.KeyCode == Keys.Enter && e.Control) { e.SuppressKeyPress = true; Finish(true); }
                 else if (e.Control && e.KeyCode == Keys.B) { e.SuppressKeyPress = true; Apply("B"); }
                 else if (e.Control && e.KeyCode == Keys.I) { e.SuppressKeyPress = true; Apply("I"); }

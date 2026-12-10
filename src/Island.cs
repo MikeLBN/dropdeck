@@ -404,7 +404,7 @@ namespace DropDeck
         public void BeginDrag(Point cur)
         {
             if (Mode == Mode.DragOver) return;
-            if (chipDragging || downChip >= 0 || resizeKey != null || downQuick != null || ccOpen) return;   // arranging tiles, or Control Center open: no drop shelf
+            if (chipDragging || downChip >= 0 || resizeKey != null || downQuick != null || ccOpen || noteEditor != null) return;   // arranging tiles, Control Center open, or editing a note: no drop shelf
             endDragT.Stop();
             EnsureScreen(Screen.FromPoint(cur), false);
             content = null;

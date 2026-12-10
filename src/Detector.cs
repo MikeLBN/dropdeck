@@ -83,6 +83,11 @@ namespace DropDeck
             Point cur = Cursor.Position;
             bool ok = false;
 
+            // a drag that starts in DropDeck's own windows (the note editor over the island, the island itself) is never a drop
+            uint ownPid;
+            Native.GetWindowThreadProcessId(Native.WindowFromPoint(downPt), out ownPid);
+            if (ownPid == myPid) { poll.Stop(); return; }
+
             if (app.Island.HotZoneContains(cur)) ok = true;           // dragged onto the island area: always works
             else if (app.Cfg.dragDetection != "edge")
             {
