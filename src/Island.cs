@@ -1703,6 +1703,51 @@ namespace DropDeck
             }
         }
 
+        // ---- changes that animate (a new song): the old slides up and fades out, the new comes up from below ----
+        sealed class Roll { public object cur, prev; public double at = -10; }
+        readonly Dictionary<string, Roll> rolls = new Dictionary<string, Roll>();
+        const double RollSecs = 0.45;
+
+        /// <summary>Eased progress (0 → 1) of the change to <paramref name="value"/> under <paramref name="key"/>; 1 once settled.</summary>
+        float RollP(string key, object value, double delay, out object prev)
+        {
+            double now = watch.Elapsed.TotalSeconds;
+            Roll r;
+            if (!rolls.TryGetValue(key, out r)) { rolls[key] = r = new Roll { cur = value }; }   // first sight: no animation
+            else if (!Equals(r.cur, value)) { r.prev = r.cur; r.cur = value; r.at = now; Animate(RollSecs + delay + 0.05); }
+            prev = r.prev;
+            double p = (now - r.at - delay) / RollSecs;
+            if (p >= 1) { r.prev = null; return 1f; }
+            if (p <= 0) return 0f;
+            float x = (float)p;
+            return 1 - (1 - x) * (1 - x) * (1 - x);   // ease out
+        }
+
+        /// <summary>Text that rolls when it changes. draw(text, rect, alpha factor).</summary>
+        void RollText(Graphics g, string key, string value, RectangleF r, Action<string, RectangleF, float> draw, double delay = 0)
+        {
+            object prev;
+            float e = RollP(key, value, delay, out prev);
+            if (e >= 1 || prev == null) { draw(value, r, 1f); return; }
+            var st = g.Save();
+            g.SetClip(new RectangleF(r.X - 6, r.Y, r.Width + 12, r.Height), CombineMode.Intersect);
+            float d = Math.Min(r.Height, 22) * 0.9f;
+            if (e < 1) draw((string)prev, new RectangleF(r.X, r.Y - d * e, r.Width, r.Height), 1 - e);
+            if (e > 0) draw(value, new RectangleF(r.X, r.Y + d * (1 - e), r.Width, r.Height), e);
+            g.Restore(st);
+        }
+
+        /// <summary>Artwork that cross-fades (the new one growing in slightly) when the song changes.</summary>
+        void RollArt(Graphics g, string key, MediaInfo m, RectangleF r, float rad, float ca, Color accent)
+        {
+            object prev;
+            float e = RollP(key, (object)m.Art ?? (object)"no art", 0, out prev);
+            if (e >= 1 || prev == null) { Art(g, m.Art, r, rad, ca, accent); return; }
+            Func<float, RectangleF> sized = s => new RectangleF(r.X + r.Width * (1 - s) / 2, r.Y + r.Height * (1 - s) / 2, r.Width * s, r.Height * s);
+            try { Art(g, prev as Image, sized(1 - 0.08f * e), rad, ca * (1 - e), accent); } catch { }
+            Art(g, m.Art, sized(0.86f + 0.14f * e), rad, ca * e, accent);
+        }
+
         void Art(Graphics g, Image img, RectangleF r, float rad, float ca, Color accent)
         {
             using (var p = Theme.RR(r, rad))
@@ -1800,12 +1845,13 @@ namespace DropDeck
             }
             if (ShowMediaCompact())
             {
-                Art(g, media.Art, new RectangleF(Tg.X + 6, Tg.Y + 5, 24, 24), 7, ca, accent);
+                RollArt(g, "pill-art", media, new RectangleF(Tg.X + 6, Tg.Y + 5, 24, 24), 7, ca, accent);
                 Color tc = media.Playing ? Theme.Fg : Theme.Sub;
                 string remain = media.End > TimeSpan.Zero ? "-" + Fmt(media.End - media.LivePos) : "";
                 float rw = remain.Length > 0 ? M(remain, T.Medium) + 22 : 0;
                 float cw = M(ClockText(), T.Clock) + 14;
-                Marquee(g, media.Line, T.BodyBold, Theme.A(tc, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - cw - rw - 6, Tg.Height), Theme.Bg);
+                RollText(g, "pill-line", media.Line ?? "", new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 38 - cw - rw - 6, Tg.Height),
+                    (s, r, a) => Marquee(g, s, T.BodyBold, Theme.A(tc, ca * a), r, Theme.Bg));
                 if (remain.Length > 0)
                     Theme.Text(g, remain, T.Medium, Theme.A(media.Playing ? accent : Theme.Faint, ca), new RectangleF(Tg.Right - cw - rw - 8, Tg.Y, rw, Tg.Height), StringAlignment.Far, false);
                 Theme.Text(g, ClockText(), T.Clock, Theme.A(Theme.Fg, ca), new RectangleF(Tg.Right - cw, Tg.Y, cw - 12, Tg.Height), StringAlignment.Far, false);
@@ -2281,10 +2327,13 @@ namespace DropDeck
             var m = media;
             var card = new RectangleF(Tg.X + 16, Tg.Y + mediaY, Tg.Width - 32, 150);
             Theme.Fill(g, card, 20, Theme.A(Color.FromArgb(16, 255, 255, 255), ca));
-            Art(g, m.Art, new RectangleF(card.X + 12, card.Y + 12, 68, 68), 12, ca, accent);
+            RollArt(g, "card-art", m, new RectangleF(card.X + 12, card.Y + 12, 68, 68), 12, ca, accent);
             float tx = card.X + 94, tW = card.Width - 106;
-            Marquee(g, m.Title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(tx, card.Y + 14, tW, 20), Theme.Mix(Theme.Bg, Color.White, 16 / 255f));
-            Theme.Text(g, string.IsNullOrEmpty(m.Album) || m.Album == m.Title ? m.Artist : m.Artist + " — " + m.Album, T.Body, Theme.A(Theme.Sub, ca), new RectangleF(tx, card.Y + 36, tW, 18));
+            // a new song: the old title and artist slide up and out, the new ones come up from below
+            RollText(g, "card-title", m.Title ?? "", new RectangleF(tx, card.Y + 13, tW, 22),
+                (s, r, a) => Marquee(g, s, T.Title, Theme.A(Theme.Fg, ca * a), new RectangleF(r.X, r.Y + 1, r.Width, 20), Theme.Mix(Theme.Bg, Color.White, 16 / 255f)));
+            RollText(g, "card-artist", string.IsNullOrEmpty(m.Album) || m.Album == m.Title ? m.Artist ?? "" : m.Artist + " — " + m.Album, new RectangleF(tx, card.Y + 35, tW, 20),
+                (s, r, a) => Theme.Text(g, s, T.Body, Theme.A(Theme.Sub, ca * a), new RectangleF(r.X, r.Y + 1, r.Width, 18)), 0.06);
             float ha = HL_("app");
             var appHit = hits.FirstOrDefault(x => x.Id == "app");
             if (appHit != null && ha > 0.01f)
