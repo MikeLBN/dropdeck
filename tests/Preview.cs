@@ -77,6 +77,8 @@ namespace DropDeck
             island.AddNote("Buy 0.30 mm fluorocarbon leader\nand size 8 hooks");
             island.AddNote("Order #48213 — call supplier about the carp rods");
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "14-peek-notes");
+            island.AddToCollection(new[] { Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\notepad.exe", Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\win.ini", Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\Fonts" });
+            Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "15-peek-collection");
             island.ClearNotes();
             Save(island.Snapshot(Mode.Peek, null, null, 2f), outDir, "9b-peek-clocks-running");
             island.PreviewClocks(false, false);

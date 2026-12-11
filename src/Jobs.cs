@@ -55,7 +55,15 @@ namespace DropDeck
         public void Run(ActionDef a, Content c)
         {
             try { RunCore(a, c); }
+            catch (OperationCanceledException) { }   // "where to?" cancelled: nothing happens
             catch (Exception ex) { app.Island.Flash((a.name ?? "Action") + ": " + ex.Message, false, null); }
+        }
+
+        string AskFolder(ActionDef a, string start)
+        {
+            string f = Ask.Folder(app.Island, (a.name ?? "Action") + " — choose a folder", start);
+            if (f == null) throw new OperationCanceledException();
+            return f;
         }
 
         void RunCore(ActionDef a, Content c)
@@ -66,8 +74,15 @@ namespace DropDeck
             string dest = string.IsNullOrEmpty(a.dest) ? "" : Template.Expand(a.dest, vars, null);
             vars["dest"] = dest;
 
+            string firstDir = c != null && c.Kind == Kind.Files && c.Paths.Count > 0 ? Path.GetDirectoryName(c.Paths[0]) : null;
+            if (a.ask && (type == "copy" || type == "move")) { dest = AskFolder(a, dest.Length > 0 ? dest : firstDir); vars["dest"] = dest; }
+
             switch (type)
             {
+                case "collect":
+                    if (c.Kind != Kind.Files) throw new Exception("not files");
+                    app.Island.AddToCollection(c.Paths);
+                    return;
                 case "note":
                     app.Island.AddNote(c.Text ?? "");
                     app.Island.Flash("Saved to notes", true, null);
@@ -186,6 +201,7 @@ namespace DropDeck
                 }
                 else if (a.perFile)
                 {
+                    if (a.ask) { dest = AskFolder(a, dest.Length > 0 ? dest : firstDir); vars["dest"] = dest; }
                     foreach (var p in paths)
                     {
                         var v = new Dictionary<string, string>(vars, StringComparer.OrdinalIgnoreCase);
@@ -200,9 +216,24 @@ namespace DropDeck
                 {
                     var v = new Dictionary<string, string>(vars, StringComparer.OrdinalIgnoreCase);
                     Template.BatchVars(v, paths);
+                    bool hasOut = args.IndexOf("{out:", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (a.ask && !hasOut) { dest = AskFolder(a, dest.Length > 0 ? dest : v["firstdir"]); vars["dest"] = dest; v["dest"] = dest; }
                     string baseDir = dest.Length > 0 ? dest : v["firstdir"];
                     string baseName = Template.Expand(a.outName ?? "{first}", v, null);
-                    Func<string, string> outFn = suffix => { string o = Template.Unique(Path.Combine(baseDir, baseName), suffix, reserved); outputs.Add(o); return o; };
+                    Func<string, string> outFn = suffix =>
+                    {
+                        string o;
+                        if (a.ask)
+                        {
+                            // "save as": where the result goes and what it's called
+                            o = Ask.SaveAs(app.Island, a.name ?? "Save as", baseDir, baseName + suffix, Path.GetExtension(suffix));
+                            if (o == null) throw new OperationCanceledException();
+                            if (File.Exists(o)) { try { File.Delete(o); } catch { } }   // replacing it was confirmed
+                        }
+                        else o = Template.Unique(Path.Combine(baseDir, baseName), suffix, reserved);
+                        outputs.Add(o);
+                        return o;
+                    };
                     steps.Add(new Step { Exe = exe, Args = Template.Expand(args, v, outFn), Dir = v["firstdir"], Visible = a.showWindow });
                     if (outputs.Count == 0 && dest.Length > 0) outputs.Add(dest);   // e.g. extract into a folder
                 }

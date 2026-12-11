@@ -791,7 +791,7 @@ namespace DropDeck
                 if (selAction < 0) return;
                 var s = cfg.actions[selAction];
                 var d = new ActionDef { name = s.name + " copy", icon = s.icon, type = s.type, match = s.match == null ? null : new List<string>(s.match), on = s.on, dest = s.dest,
-                                        exe = s.exe, args = s.args, perFile = s.perFile, outName = s.outName, showWindow = s.showWindow, color = s.color, hint = s.hint };
+                                        exe = s.exe, args = s.args, perFile = s.perFile, ask = s.ask, outName = s.outName, showWindow = s.showWindow, color = s.color, hint = s.hint };
                 cfg.actions.Insert(selAction + 1, d);
                 selAction++; fill(); select(selAction); Changed();
             }));
@@ -901,6 +901,7 @@ namespace DropDeck
             args.TextChanged += delegate { if (loading) return; a.args = args.Text; Changed(); };
             WideRow(c, "Arguments", "{file} {files} {out:.jpg} {url} {dest} {date} {computer} … ({file}, {files}, {out:…}, {url} come quoted)", args);
             Row(c, "Run once per file", null, Toggle(a.perFile, v => { a.perFile = v; refresh(); }));
+            Row(c, "Ask where to put it", "Each time: choose a folder (or the file name, for an {out:…} result)", Toggle(a.ask, v => { a.ask = v; refresh(); }));
             Row(c, "Output name", "Used by {out:…}. Default {stem} per file, {first} for a batch", Field(a.outName, 230, v => a.outName = string.IsNullOrWhiteSpace(v) ? null : v));
             Row(c, "Show a console window", "Instead of the progress ring", Toggle(a.showWindow, v => a.showWindow = v));
 

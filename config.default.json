@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -88,13 +88,24 @@
       "color": "#30D158"
     },
     {
-      "name": "Zip here",
+      "name": "Zip to",
       "icon": "zip",
       "type": "run",
       "exe": "7z",
       "match": ["any"],
+      "ask": true,
       "args": "a -tzip -mx=5 -bsp1 -bso0 {out:.zip} {files}",
-      "hint": "next to the files"
+      "hint": "choose where"
+    },
+    {
+      "name": "Collect",
+      "icon": "layers",
+      "type": "collect",
+      "match": ["any"],
+      "on": "drag",
+      "hint": "add to the drop collection",
+      "since": 11,
+      "color": "#BF5AF2"
     },
     {
       "name": "Extract here",

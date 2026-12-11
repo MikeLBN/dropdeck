@@ -22,6 +22,7 @@ namespace DropDeck
         public string exe;           // for run: 7z, ffmpeg, or any path
         public string args;
         public bool perFile;
+        public bool ask;             // ask where the result goes (a folder, or "save as" for an {out:…} file)
         public string outName;       // base name for {out:suffix}; default {stem} (perFile) or {first}
         public bool showWindow;
         public string color;
@@ -79,7 +80,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 10;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 11;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -234,6 +235,16 @@ namespace DropDeck
                     for (int i = 0; i < island.tileSizes.Count; i++)
                         if ((island.tileSizes[i] ?? "").StartsWith("disk:", StringComparison.OrdinalIgnoreCase)) island.tileSizes[i] = sys + island.tileSizes[i].Substring(4);
             }
+            if (version < 11)
+            {
+                // "Zip here" became "Zip to": it asks where the zip goes
+                foreach (var a in actions)
+                    if (string.Equals(a.name, "Zip here", StringComparison.OrdinalIgnoreCase) && (a.args ?? "").IndexOf("-tzip", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        a.name = "Zip to"; a.ask = true;
+                        if (a.hint == "next to the files") a.hint = "choose where";
+                    }
+            }
             if (version < 9 && island.tileSizes != null)
             {
                 // tile widths went from quarters (1–4) to twelfths (so thirds fit too)
@@ -327,6 +338,7 @@ namespace DropDeck
                 if (a.match != null && a.match.Count > 0) Add(o, "match", a.match);
                 Opt(o, "on", a.on); Opt(o, "dest", a.dest); Opt(o, "exe", a.exe); Opt(o, "outName", a.outName); Opt(o, "args", a.args);
                 if (a.perFile) Add(o, "perFile", true);
+                if (a.ask) Add(o, "ask", true);
                 if (a.showWindow) Add(o, "showWindow", true);
                 Opt(o, "hint", a.hint); Opt(o, "color", a.color);
                 acts.Add(o);
