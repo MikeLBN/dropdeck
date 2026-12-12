@@ -49,28 +49,6 @@
 
   "actions": [
     {
-      "name": "Copy to…",
-      "icon": "copy",
-      "type": "copy",
-      "match": ["any"],
-      "on": "drag",
-      "ask": true,
-      "hint": "robocopy · choose the folder",
-      "color": "#0A84FF",
-      "since": 12
-    },
-    {
-      "name": "Move to…",
-      "icon": "move",
-      "type": "move",
-      "match": ["any"],
-      "on": "drag",
-      "ask": true,
-      "hint": "robocopy · choose the folder",
-      "color": "#FF9F0A",
-      "since": 12
-    },
-    {
       "name": "Play in MPC-HC",
       "icon": "play",
       "type": "launch",
@@ -293,6 +271,28 @@
       "type": "copyPath",
       "match": ["any"],
       "on": "drag"
+    },
+    {
+      "name": "Copy to…",
+      "icon": "copy",
+      "type": "copy",
+      "match": ["any"],
+      "on": "drag",
+      "ask": true,
+      "hint": "robocopy · choose the folder",
+      "color": "#0A84FF",
+      "since": 12
+    },
+    {
+      "name": "Move to…",
+      "icon": "move",
+      "type": "move",
+      "match": ["any"],
+      "on": "drag",
+      "ask": true,
+      "hint": "robocopy · choose the folder",
+      "color": "#FF9F0A",
+      "since": 12
     }
   ]
 }
