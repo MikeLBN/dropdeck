@@ -7,36 +7,52 @@ using System.Windows.Forms;
 
 namespace DropDeck
 {
-    /// <summary>The drop collection: files and folders gathered over time, to act on together. %APPDATA%\DropDeck\collection.json</summary>
+    /// <summary>A drop collection: a named set of files and folders gathered over time, to act on together.</summary>
+    public sealed class DropColl
+    {
+        public string name = "";
+        public List<string> paths = new List<string>();
+    }
+
+    /// <summary>The drop collections: %APPDATA%\DropDeck\collections.json (the single collection.json of before is taken over).</summary>
     static class CollectionStore
     {
-        static string FilePath
-        {
-            get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DropDeck"), "collection.json"); }
-        }
+        static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DropDeck"); } }
+        static string FilePath { get { return Path.Combine(Dir, "collections.json"); } }
 
-        public static List<string> Load()
+        public static List<DropColl> Load()
         {
             try
             {
                 if (File.Exists(FilePath))
                 {
-                    var l = new JavaScriptSerializer().Deserialize<List<string>>(File.ReadAllText(FilePath));
-                    if (l != null) { l.RemoveAll(string.IsNullOrWhiteSpace); return l; }
+                    var l = new JavaScriptSerializer().Deserialize<List<DropColl>>(File.ReadAllText(FilePath));
+                    if (l != null) { l.RemoveAll(c => c == null || c.paths == null || c.paths.Count == 0); return l; }
+                }
+                string old = Path.Combine(Dir, "collection.json");
+                if (File.Exists(old))
+                {
+                    var paths = new JavaScriptSerializer().Deserialize<List<string>>(File.ReadAllText(old)) ?? new List<string>();
+                    paths.RemoveAll(string.IsNullOrWhiteSpace);
+                    var l = new List<DropColl>();
+                    if (paths.Count > 0) l.Add(new DropColl { name = "Collection 1", paths = paths });
+                    Save(l);
+                    try { File.Delete(old); } catch { }
+                    return l;
                 }
             }
-            catch (Exception ex) { Program.Log(new Exception("Collection: " + ex.Message, ex)); }
-            return new List<string>();
+            catch (Exception ex) { Program.Log(new Exception("Collections: " + ex.Message, ex)); }
+            return new List<DropColl>();
         }
 
-        public static void Save(List<string> l)
+        public static void Save(List<DropColl> l)
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+                Directory.CreateDirectory(Dir);
                 File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(l));
             }
-            catch (Exception ex) { Program.Log(new Exception("Collection: " + ex.Message, ex)); }
+            catch (Exception ex) { Program.Log(new Exception("Collections: " + ex.Message, ex)); }
         }
     }
 

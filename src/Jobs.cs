@@ -81,7 +81,7 @@ namespace DropDeck
             {
                 case "collect":
                     if (c.Kind != Kind.Files) throw new Exception("not files");
-                    app.Island.AddToCollection(c.Paths);
+                    app.Island.AddToCollection(c.Paths, a.dest);
                     return;
                 case "note":
                     app.Island.AddNote(c.Text ?? "");

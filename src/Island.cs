@@ -75,11 +75,12 @@ namespace DropDeck
         DateTime eventsStamp = StampOf(EventStore.FilePath), remindFrom = DateTime.Now;
         List<Alarm> alarms = AlarmStore.Load();
         List<Note> notes = NoteStore.Load();
-        List<string> coll = CollectionStore.Load();   // the drop collection
-        List<ActionDef> collActs = new List<ActionDef>();
-        float collY = -1;
-        bool collExpanded;
-        DateTime collPurgeArm, collCheckedAt;
+        List<DropColl> colls = CollectionStore.Load();   // the drop collections
+        readonly List<List<ActionDef>> collActs = new List<List<ActionDef>>();
+        readonly List<float> collYs = new List<float>();
+        readonly HashSet<DropColl> collExpanded = new HashSet<DropColl>();
+        DropColl collPurge; DateTime collPurgeArm, collCheckedAt;
+        NoteEditor nameEditor;
         bool notesForced;            // opened with the quick setting while empty
         float notesY = -1;
         NoteEditor noteEditor;
@@ -1310,37 +1311,45 @@ namespace DropDeck
                 if (notes.Count == 0) { hits.Add(new Hit { Id = "note-new", R = new RectangleF(16, y, tw - 32, 44) }); y += 50; }
                 y += 4;
             }
-            collY = -1;
-            if ((DateTime.Now - collCheckedAt).TotalSeconds > 3) { collCheckedAt = DateTime.Now; PruneCollection(); }
-            if (coll.Count > 0)
+            collYs.Clear(); collActs.Clear();
+            if ((DateTime.Now - collCheckedAt).TotalSeconds > 3) { collCheckedAt = DateTime.Now; PruneCollections(); }
+            for (int ci = 0; ci < colls.Count; ci++)
             {
-                // the drop collection: its files (two columns), then everything that can be done with all of them at once
-                collY = y;
-                bool armed = DateTime.Now < collPurgeArm;
-                hits.Add(new Hit { Id = "coll-clear", R = armed ? new RectangleF(tw - 16 - 92, y, 92, 24) : new RectangleF(tw - 16 - 28, y, 28, 24) });
+                // a drop collection: its name (click to rename), its files (two columns), then what can be done with all of them
+                var col = colls[ci];
+                collYs.Add(y);
+                bool armed = collPurge == col && DateTime.Now < collPurgeArm;
+                hits.Add(new Hit { Id = "cname" + ci, R = new RectangleF(16, y, Math.Min(tw - 32 - 100, 22 + M(col.name.ToUpperInvariant() + "  " + col.paths.Count, T.Tiny) + 10), 24) });
+                hits.Add(new Hit { Id = "cclear" + ci, R = armed ? new RectangleF(tw - 16 - 92, y, 92, 24) : new RectangleF(tw - 16 - 28, y, 28, 24) });
                 y += 28;
-                int show = collExpanded ? coll.Count : Math.Min(coll.Count, 6);
+                int show = collExpanded.Contains(col) ? col.paths.Count : Math.Min(col.paths.Count, 6);
                 float cw = (tw - 32 - 6) / 2;
                 for (int k = 0; k < show; k++)
                 {
                     var r = new RectangleF(16 + (k % 2) * (cw + 6), y + (k / 2) * 34, cw, 30);
-                    hits.Add(new Hit { Id = "ci" + k, R = r });
-                    hits.Add(new Hit { Id = "cix" + k, R = new RectangleF(r.Right - 28, r.Y + 3, 24, 24) });
+                    hits.Add(new Hit { Id = "ci" + ci + "_" + k, R = r });
+                    hits.Add(new Hit { Id = "cix" + ci + "_" + k, R = new RectangleF(r.Right - 28, r.Y + 3, 24, 24) });
                 }
                 y += ((show + 1) / 2) * 34;
-                if (coll.Count > 6) { hits.Add(new Hit { Id = "coll-more", R = new RectangleF(16, y, tw - 32, 24) }); y += 28; }
-                collActs = app.ActionsFor(Content.FromPaths(coll), "drag").Where(a => !string.Equals(a.type, "collect", StringComparison.OrdinalIgnoreCase)).ToList();
+                if (col.paths.Count > 6) { hits.Add(new Hit { Id = "cmore" + ci, R = new RectangleF(16, y, tw - 32, 24) }); y += 28; }
+                // copy / move to a folder you pick (robocopy), then the actions that fit all of them
+                var al = new List<ActionDef>
+                {
+                    new ActionDef { name = "Copy to…", icon = "copy", type = "copy", ask = true, color = "#0A84FF" },
+                    new ActionDef { name = "Move to…", icon = "move", type = "move", ask = true, color = "#FF9F0A" }
+                };
+                al.AddRange(app.ActionsFor(Content.FromPaths(col.paths), "drag").Where(x => !string.Equals(x.type, "collect", StringComparison.OrdinalIgnoreCase)));
+                collActs.Add(al);
                 float ax = 16;
                 y += 4;
-                for (int i = 0; i < collActs.Count; i++)
+                for (int i = 0; i < al.Count; i++)
                 {
-                    float w = 38 + M(collActs[i].name ?? collActs[i].type ?? "", T.Small) + 12;
+                    float w = 38 + M(al[i].name ?? al[i].type ?? "", T.Small) + 12;
                     if (ax + w > tw - 16 && ax > 16) { ax = 16; y += 36; }
-                    hits.Add(new Hit { Id = "cact" + i, R = new RectangleF(ax, y, Math.Min(w, tw - 32), 30) });
+                    hits.Add(new Hit { Id = "cact" + ci + "_" + i, R = new RectangleF(ax, y, Math.Min(w, tw - 32), 30) });
                     ax += w + 6;
                 }
-                if (collActs.Count > 0) y += 36;
-                y += 4;
+                y += 36 + 6;
             }
             jobsY = y;
             int nj = app.Jobs.Running().Count;
@@ -2258,7 +2267,7 @@ namespace DropDeck
             if (mediaY >= 0 && media != null) { DrawMediaCard(g, Tg, ca, accent); DrawSources(g, Tg, ca, accent); }
             PM("media");
             if (notesY >= 0) DrawNotes(g, Tg, ca, accent);
-            if (collY >= 0) DrawCollection(g, Tg, ca, accent);
+            for (int ci = 0; ci < colls.Count && ci < collYs.Count; ci++) DrawCollection(g, Tg, ca, accent, ci);
             PM("notes");
 
             // jobs
@@ -2995,36 +3004,73 @@ namespace DropDeck
             }
         }
 
-        // ---- drop collection ----------------------------------------------------------------------------
+        // ---- drop collections ---------------------------------------------------------------------------
 
-        public void AddToCollection(IEnumerable<string> paths)
+        /// <summary>Into collection <paramref name="which"/> (its number), or a new one when "new" / missing.</summary>
+        public void AddToCollection(IEnumerable<string> paths, string which = null)
         {
-            int n = 0;
+            int ci;
+            DropColl col;
+            if (int.TryParse(which, out ci) && ci >= 0 && ci < colls.Count) col = colls[ci];
+            else
+            {
+                int n = 1;
+                while (colls.Any(c => c.name == "Collection " + n)) n++;
+                col = new DropColl { name = "Collection " + n };
+                colls.Add(col);
+            }
+            int added = 0;
             foreach (var p in paths)
-                if (!string.IsNullOrEmpty(p) && !coll.Any(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase))) { coll.Add(p); n++; }
-            CollectionStore.Save(coll);
-            Flash(n == 0 ? "Already in the collection" : "Collected " + n + (n == 1 ? " item" : " items") + " · " + coll.Count + " in total", true, null);
+                if (!string.IsNullOrEmpty(p) && !col.paths.Any(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase))) { col.paths.Add(p); added++; }
+            if (col.paths.Count == 0) colls.Remove(col);
+            CollectionStore.Save(colls);
+            Flash(added == 0 ? "Already in " + col.name : "Collected " + added + (added == 1 ? " item" : " items") + " in " + col.name + " · " + col.paths.Count + " in total", true, null);
             if (Mode == Mode.Peek) Relayout();
         }
 
-        /// <summary>Things that were moved or deleted drop out.</summary>
-        void PruneCollection()
+        /// <summary>While dragging: the Collect tile becomes one tile per collection, plus a new one.</summary>
+        List<ActionDef> ExpandCollect(List<ActionDef> l)
         {
-            int before = coll.Count;
-            coll.RemoveAll(p => { try { return !File.Exists(p) && !Directory.Exists(p); } catch { return true; } });
-            if (coll.Count != before) CollectionStore.Save(coll);
+            var o = new List<ActionDef>();
+            foreach (var a in l)
+            {
+                if (!string.Equals(a.type, "collect", StringComparison.OrdinalIgnoreCase)) { o.Add(a); continue; }
+                for (int i = 0; i < colls.Count; i++)
+                    o.Add(new ActionDef { name = colls[i].name, icon = a.icon, type = "collect", dest = i.ToString(), color = a.color, hint = "add to it · " + colls[i].paths.Count + " now" });
+                o.Add(new ActionDef { name = colls.Count == 0 ? (a.name ?? "Collect") : "New collection", icon = a.icon, type = "collect", dest = "new", color = a.color, hint = colls.Count == 0 ? a.hint : "start another" });
+            }
+            return o;
         }
 
-        void DrawCollection(Graphics g, RectangleF Tg, float ca, Color accent)
+        /// <summary>Things that were moved or deleted drop out; an emptied collection goes.</summary>
+        void PruneCollections()
         {
-            float y = Tg.Y + collY;
-            Theme.Text(g, "COLLECTION  " + coll.Count, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, y + 5, 200, 14));
-            var pg = hits.FirstOrDefault(x => x.Id == "coll-clear");
+            bool changed = false;
+            foreach (var c in colls)
+            {
+                int before = c.paths.Count;
+                c.paths.RemoveAll(p => { try { return !File.Exists(p) && !Directory.Exists(p); } catch { return true; } });
+                changed |= c.paths.Count != before;
+            }
+            changed |= colls.RemoveAll(c => c.paths.Count == 0) > 0;
+            if (changed) CollectionStore.Save(colls);
+        }
+
+        void DrawCollection(Graphics g, RectangleF Tg, float ca, Color accent, int ci)
+        {
+            var col = colls[ci];
+            float y = Tg.Y + collYs[ci];
+            var nh = hits.FirstOrDefault(x => x.Id == "cname" + ci);
+            float hn = HL_("cname" + ci);
+            if (nh != null && hn > 0.01f) Theme.Fill(g, new RectangleF(Tg.X + nh.R.X, Tg.Y + nh.R.Y, nh.R.Width, nh.R.Height), 8, Theme.A(Color.FromArgb((int)(24 * hn), 255, 255, 255), ca));
+            Theme.GlyphAt(g, "layers", T.Tiny10, Theme.A(Color.FromArgb(191, 90, 242), ca), Tg.X + 28, y + 12);
+            Theme.Text(g, col.name.ToUpperInvariant() + "  " + col.paths.Count + (hn > 0.5f ? "  · rename" : ""), T.Tiny, Theme.A(Theme.Mix(Theme.Faint, Color.White, hn * 0.6f), ca), new RectangleF(Tg.X + 40, y + 5, Tg.Width - 160, 14));
+            var pg = hits.FirstOrDefault(x => x.Id == "cclear" + ci);
             if (pg != null)
             {
-                float hx = HL_("coll-clear");
+                float hx = HL_("cclear" + ci);
                 var r = new RectangleF(Tg.X + pg.R.X, Tg.Y + pg.R.Y, pg.R.Width, pg.R.Height);
-                if (DateTime.Now < collPurgeArm)
+                if (collPurge == col && DateTime.Now < collPurgeArm)
                 {
                     Theme.Fill(g, r, r.Height / 2, Theme.A(Theme.Mix(Theme.Bad, Color.White, 0.15f * hx), ca));
                     Theme.Text(g, "Clear all?", T.Small, Theme.A(Color.White, ca), r, StringAlignment.Center, false);
@@ -3035,16 +3081,17 @@ namespace DropDeck
                     Theme.GlyphAt(g, "trash-2", T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hx), ca), r.X + r.Width / 2, r.Y + r.Height / 2);
                 }
             }
-            for (int k = 0; k < coll.Count; k++)
+            for (int k = 0; k < col.paths.Count; k++)
             {
-                var h = hits.FirstOrDefault(x => x.Id == "ci" + k);
+                string id = "ci" + ci + "_" + k, idx = "cix" + ci + "_" + k;
+                var h = hits.FirstOrDefault(x => x.Id == id);
                 if (h == null) break;
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
-                float hv = Math.Max(HL_("ci" + k), HL_("cix" + k)), hx = HL_("cix" + k);
+                float hv = Math.Max(HL_(id), HL_(idx)), hx = HL_(idx);
                 Theme.Fill(g, r, 10, Theme.A(Color.FromArgb((int)(14 + 14 * hv), 255, 255, 255), ca));
-                bool dir = Directory.Exists(coll[k]);
+                bool dir = Directory.Exists(col.paths[k]);
                 Theme.GlyphAt(g, dir ? "folder" : "file", T.Tiny10, Theme.A(Color.FromArgb(191, 90, 242), ca), r.X + 15, r.Y + r.Height / 2);
-                Theme.Text(g, Content.NameOf(coll[k]), T.Small, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 28, r.Y, r.Width - 28 - (hv > 0.01f ? 26 : 8), r.Height));
+                Theme.Text(g, Content.NameOf(col.paths[k]), T.Small, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 28, r.Y, r.Width - 28 - (hv > 0.01f ? 26 : 8), r.Height));
                 if (hv > 0.01f)
                 {
                     float cx = r.Right - 16, cy = r.Y + r.Height / 2;
@@ -3052,20 +3099,22 @@ namespace DropDeck
                     Theme.GlyphAt(g, "x", T.Tiny10, Theme.A(Theme.Mix(Theme.Faint, Color.White, hx), ca * hv), cx, cy);
                 }
             }
-            var more = hits.FirstOrDefault(x => x.Id == "coll-more");
+            var more = hits.FirstOrDefault(x => x.Id == "cmore" + ci);
             if (more != null)
             {
                 var r = new RectangleF(Tg.X + more.R.X, Tg.Y + more.R.Y, more.R.Width, more.R.Height);
-                float hm = HL_("coll-more");
-                Theme.Text(g, collExpanded ? "Show less" : "Show all " + coll.Count, T.Small, Theme.A(Theme.Mix(Theme.Sub, Color.White, hm), ca), r, StringAlignment.Center, false);
+                float hm = HL_("cmore" + ci);
+                Theme.Text(g, collExpanded.Contains(col) ? "Show less" : "Show all " + col.paths.Count, T.Small, Theme.A(Theme.Mix(Theme.Sub, Color.White, hm), ca), r, StringAlignment.Center, false);
             }
-            for (int i = 0; i < collActs.Count; i++)
+            var al = ci < collActs.Count ? collActs[ci] : new List<ActionDef>();
+            for (int i = 0; i < al.Count; i++)
             {
-                var h = hits.FirstOrDefault(x => x.Id == "cact" + i);
+                string id = "cact" + ci + "_" + i;
+                var h = hits.FirstOrDefault(x => x.Id == id);
                 if (h == null) break;
-                var a = collActs[i];
+                var a = al[i];
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
-                float hi = HL_("cact" + i);
+                float hi = HL_(id);
                 Color ac = Config.ParseColor(a.color, accent);
                 Theme.Fill(g, r, 15, Theme.A(Theme.Mix(Color.FromArgb(22, 255, 255, 255), Color.FromArgb(80, ac.R, ac.G, ac.B), hi), ca));
                 Theme.Circle(g, r.X + 15, r.Y + 15, 11, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
@@ -3074,32 +3123,69 @@ namespace DropDeck
             }
         }
 
+        static bool TwoInts(string s, out int a, out int b)
+        {
+            a = b = -1;
+            int u = s.IndexOf('_');
+            return u > 0 && int.TryParse(s.Substring(0, u), out a) && int.TryParse(s.Substring(u + 1), out b);
+        }
+
         bool CollectionClick(string id)
         {
-            int k;
-            if (id == "coll-clear")
+            int ci, k;
+            if (id.StartsWith("cclear") && int.TryParse(id.Substring(6), out ci) && ci < colls.Count)
             {
-                if (DateTime.Now < collPurgeArm) { coll.Clear(); CollectionStore.Save(coll); collPurgeArm = DateTime.MinValue; collExpanded = false; }
-                else collPurgeArm = DateTime.Now.AddSeconds(3);
+                var col = colls[ci];
+                if (collPurge == col && DateTime.Now < collPurgeArm) { colls.Remove(col); CollectionStore.Save(colls); collPurgeArm = DateTime.MinValue; collPurge = null; }
+                else { collPurge = col; collPurgeArm = DateTime.Now.AddSeconds(3); }
                 Relayout();
                 return true;
             }
-            if (id == "coll-more") { collExpanded = !collExpanded; Relayout(); return true; }
-            if (id.StartsWith("cix") && int.TryParse(id.Substring(3), out k) && k < coll.Count) { coll.RemoveAt(k); CollectionStore.Save(coll); Relayout(); return true; }
-            if (id.StartsWith("cact") && int.TryParse(id.Substring(4), out k) && k < collActs.Count)
+            if (id.StartsWith("cname") && int.TryParse(id.Substring(5), out ci) && ci < colls.Count) { RenameCollection(colls[ci], ci); return true; }
+            if (id.StartsWith("cmore") && int.TryParse(id.Substring(5), out ci) && ci < colls.Count)
             {
-                var a = collActs[k];
-                app.Jobs.Run(a, Content.FromPaths(coll.ToList()));
+                if (!collExpanded.Remove(colls[ci])) collExpanded.Add(colls[ci]);
+                Relayout();
+                return true;
+            }
+            if (id.StartsWith("cix") && TwoInts(id.Substring(3), out ci, out k) && ci < colls.Count && k < colls[ci].paths.Count)
+            {
+                colls[ci].paths.RemoveAt(k);
+                if (colls[ci].paths.Count == 0) colls.RemoveAt(ci);
+                CollectionStore.Save(colls);
+                Relayout();
+                return true;
+            }
+            if (id.StartsWith("cact") && TwoInts(id.Substring(4), out ci, out k) && ci < colls.Count && ci < collActs.Count && k < collActs[ci].Count)
+            {
+                app.Jobs.Run(collActs[ci][k], Content.FromPaths(colls[ci].paths.ToList()));
                 collCheckedAt = DateTime.MinValue;   // look again soon (a move takes things away)
                 return true;
             }
-            if (id.StartsWith("ci") && int.TryParse(id.Substring(2), out k) && k < coll.Count)
+            if (id.StartsWith("ci") && TwoInts(id.Substring(2), out ci, out k) && ci < colls.Count && k < colls[ci].paths.Count)
             {
-                // show it in Explorer
-                try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + coll[k] + "\"") { UseShellExecute = true }); } catch { }
+                try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + colls[ci].paths[k] + "\"") { UseShellExecute = true }); } catch { }   // show it in Explorer
                 return true;
             }
             return false;
+        }
+
+        void RenameCollection(DropColl col, int ci)
+        {
+            if (noteEditor != null || nameEditor != null) return;
+            var h = hits.FirstOrDefault(x => x.Id == "cname" + ci);
+            if (h == null) return;
+            var tg = Shape(tw, th);
+            var sr2 = ToScreen(new RectangleF(tg.X + 16, tg.Y + h.R.Y - 4, tw - 32, 44));
+            string face = GdiText.Resolve(cfg.font, 14, cfg.fontWeight, cfg.fontWidth).Key;
+            noteEditor = nameEditor = new NoteEditor(Rectangle.Round(sr2), col.name, face, scale, t =>
+            {
+                noteEditor = nameEditor = null;
+                string n = t == null ? null : NoteFormat.Plain(t).Split('\n')[0].Trim();
+                if (!string.IsNullOrEmpty(n)) { col.name = n.Length > 40 ? n.Substring(0, 40) : n; CollectionStore.Save(colls); }
+                Relayout();
+            });
+            noteEditor.Show(this);
         }
 
         bool NoteClick(string id)
@@ -3648,7 +3734,7 @@ namespace DropDeck
             endDragT.Stop();
             if (Mode != Mode.Drag && Mode != Mode.DragOver) EnsureScreen(Screen.FromPoint(new Point(e.X, e.Y)), false);
             content = Content.FromData(e.Data);
-            acts = app.ActionsFor(content, "drag");
+            acts = ExpandCollect(app.ActionsFor(content, "drag"));
             SetMode(Mode.DragOver);
             UpdateDrag(e);
         }
@@ -3786,7 +3872,7 @@ namespace DropDeck
             content = c;
             media = mi;
             if (mi != null) lastPlaying = DateTime.Now;
-            acts = c == null ? new List<ActionDef>() : app.ActionsFor(c, m == Mode.DragOver ? "drag" : "clipboard");
+            acts = c == null ? new List<ActionDef>() : m == Mode.DragOver ? ExpandCollect(app.ActionsFor(c, "drag")) : app.ActionsFor(c, "clipboard");
             hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "app" : m == Mode.Done ? "folder" : null;
             hl.Clear();
             if (hoverId != null) hl[hoverId] = 1f;
@@ -3859,8 +3945,8 @@ namespace DropDeck
             {
                 if (tickCount % 4 == 0 && HasBrightnessTile()) Brightness.RefreshAsync(Brightness.MonitorFromWindow(Handle, 2));
                 if (purgeArmUntil != DateTime.MinValue && DateTime.Now > purgeArmUntil) { purgeArmUntil = DateTime.MinValue; Relayout(); }   // "Clear all?" timed out
-                if (collPurgeArm != DateTime.MinValue && DateTime.Now > collPurgeArm) { collPurgeArm = DateTime.MinValue; Relayout(); }
-                if (coll.Count > 0 && tickCount % 3 == 0) Relayout();   // a move or delete takes things out of the collection
+                if (collPurgeArm != DateTime.MinValue && DateTime.Now > collPurgeArm) { collPurgeArm = DateTime.MinValue; collPurge = null; Relayout(); }
+                if (colls.Count > 0 && tickCount % 3 == 0) Relayout();   // a move or delete takes things out of a collection
                 stats.Sample(tickCount % 15 == 0, WantsNet());
                 if ((disksOpen || WantsDrives()) && tickCount % 15 == 0) stats.SampleDisksAsync();
                 RefreshPrivacy();
