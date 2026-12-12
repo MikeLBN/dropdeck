@@ -963,7 +963,7 @@ namespace DropDeck
             }
             tr = 17; th = 34;
             var run = app.Jobs.Running();
-            if (run.Count > 0) { tw = Math.Min(320, MaxW); return; }
+            if (run.Count > 0) { tw = Math.Min(run.Any(x => !string.IsNullOrEmpty(x.Speed)) ? 380 : 320, MaxW); return; }
             if (FlashActive()) { tw = Clamp(M(flashText, T.Title) + 64, 150, 460); return; }
             if (!cfg.island.enabled) { tw = 80; th = 12; tr = 6; return; }
             if (cfg.island.tools && (clocks.TmRunning || clocks.Sw.IsRunning)) { tw = Math.Min(clocks.TmRunning && clocks.Sw.IsRunning ? 300 : 230, MaxW); return; }
@@ -1355,7 +1355,7 @@ namespace DropDeck
             }
             jobsY = y;
             int nj = app.Jobs.Running().Count;
-            if (nj > 0) y += nj * 34 + 6;
+            if (nj > 0) y += nj * 48 + 6;
             clipY = y;
             if (content == null) th = y + 8;   // no clipboard section at all when empty or dismissed
             else
@@ -1859,7 +1859,10 @@ namespace DropDeck
                 string count = run.Count > 1 ? (idx + 1) + "/" + run.Count : "";
                 float cw = count.Length > 0 ? M(count, T.Small) + 10 : 0;
                 Ring(g, Tg.X + 20, cy + dy, 8.5f, j.Progress, accent, ja);
-                Theme.Text(g, j.Title, T.BodyBold, Theme.A(Theme.Fg, ja), new RectangleF(Tg.X + 38, Tg.Y + dy, Tg.Width - 38 - 58 - cw, Tg.Height));
+                string spd = j.Speed ?? "";
+                float sw2 = spd.Length > 0 ? M(spd, T.Small) + 10 : 0;
+                Theme.Text(g, j.Title, T.BodyBold, Theme.A(Theme.Fg, ja), new RectangleF(Tg.X + 38, Tg.Y + dy, Tg.Width - 38 - 58 - cw - sw2, Tg.Height));
+                if (spd.Length > 0) Theme.Text(g, spd, T.Small, Theme.A(Theme.Faint, ja), new RectangleF(Tg.Right - 60 - cw - sw2, Tg.Y + dy, sw2, Tg.Height), StringAlignment.Far, false);
                 string pct = j.Progress < 0 ? "…" : ((int)(j.Progress * 100)) + "%";
                 Theme.Text(g, pct, T.Body, Theme.A(Theme.Sub, ja), new RectangleF(Tg.Right - 60, Tg.Y + dy, 46, Tg.Height), StringAlignment.Far, false);
                 if (count.Length > 0) Theme.Text(g, count, T.Small, Theme.A(Theme.Faint, ja), new RectangleF(Tg.Right - 60 - cw, Tg.Y + dy, cw, Tg.Height), StringAlignment.Far, false);
@@ -2277,13 +2280,15 @@ namespace DropDeck
             float y = Tg.Y + jobsY;
             foreach (var j in run)
             {
-                var r = new RectangleF(Tg.X + 16, y, Tg.Width - 32, 28);
+                var r = new RectangleF(Tg.X + 16, y, Tg.Width - 32, 42);
                 Theme.Text(g, j.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 4, r.Y, r.Width - 60, 18));
                 Theme.Text(g, j.Progress < 0 ? "working…" : ((int)(j.Progress * 100)) + "%", T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.Right - 70, r.Y, 66, 18), StringAlignment.Far, false);
                 var bar = new RectangleF(r.X + 4, r.Y + 21, r.Width - 8, 3);
                 Theme.Fill(g, bar, 1.5f, Theme.A(Color.FromArgb(40, 255, 255, 255), ca));
                 if (j.Progress > 0) Theme.Fill(g, new RectangleF(bar.X, bar.Y, Math.Max(3, bar.Width * j.Progress), 3), 1.5f, Theme.A(accent, ca));
-                y += 34;
+                string det = j.Detail;   // speed · amount · time left
+                Theme.Text(g, det.Length > 0 ? det : "measuring…", T.Small, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 4, r.Y + 27, r.Width - 8, 15));
+                y += 48;
             }
 
             // clipboard

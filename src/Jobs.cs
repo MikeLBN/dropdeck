@@ -25,6 +25,59 @@ namespace DropDeck
         public string DoneLabel;                               // "Downloaded", "Done · To JPG" …
         public readonly List<string> Outputs = new List<string>();   // files/folders the job produced
         public DateTime Started = DateTime.Now;
+
+        // ---- speed: from bytes moved (copy, move, zip …) or straight from the tool (yt-dlp, ffmpeg) ----
+        public List<string> Inputs = new List<string>();
+        public long TotalBytes = -1;
+        public volatile string Speed, Eta, Amount;   // "42.1 MB/s", "1:23 left", "1.2 / 3.4 GB"
+        DateTime rateT = DateTime.MinValue;
+        long rateB;
+        double ema;
+
+        public void Bytes(long done)
+        {
+            var now = DateTime.Now;
+            if (rateT == DateTime.MinValue) { rateT = now; rateB = done; return; }
+            double dt = (now - rateT).TotalSeconds;
+            if (dt < 0.5) return;
+            double r = Math.Max(0, (done - rateB) / dt);
+            ema = ema <= 0 ? r : ema * 0.7 + r * 0.3;
+            rateT = now; rateB = done;
+            Speed = Size((long)ema) + "/s";
+            if (TotalBytes > 0)
+            {
+                Amount = Size(done) + " / " + Size(TotalBytes);
+                Eta = ema > 1 ? Left((TotalBytes - done) / ema) : null;
+            }
+        }
+
+        public static string Size(long b)
+        {
+            if (b < 1024) return b + " B";
+            if (b < 1048576) return (b / 1024.0).ToString("0", CultureInfo.InvariantCulture) + " KB";
+            if (b < 1073741824) return (b / 1048576.0).ToString(b < 10485760 ? "0.0" : "0", CultureInfo.InvariantCulture) + " MB";
+            return (b / 1073741824.0).ToString("0.00", CultureInfo.InvariantCulture) + " GB";
+        }
+
+        public static string Left(double secs)
+        {
+            if (secs < 0 || double.IsInfinity(secs) || double.IsNaN(secs)) return null;
+            var t = TimeSpan.FromSeconds(Math.Ceiling(secs));
+            return (t.TotalHours >= 1 ? (int)t.TotalHours + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00") : t.Minutes + ":" + t.Seconds.ToString("00")) + " left";
+        }
+
+        /// <summary>One line for the island: speed · amount · time left (whatever is known).</summary>
+        public string Detail
+        {
+            get
+            {
+                var parts = new List<string>();
+                if (!string.IsNullOrEmpty(Speed)) parts.Add(Speed);
+                if (!string.IsNullOrEmpty(Amount)) parts.Add(Amount);
+                if (!string.IsNullOrEmpty(Eta)) parts.Add(Eta);
+                return string.Join(" · ", parts);
+            }
+        }
     }
 
     class Step
@@ -245,7 +298,7 @@ namespace DropDeck
             Job job;
             lock (jobs)
             {
-                job = new Job { Id = nextId++, Title = name, DoneLabel = doneLabel };
+                job = new Job { Id = nextId++, Title = name, DoneLabel = doneLabel, Inputs = paths.ToList() };
                 job.Outputs.AddRange(outputs);
                 jobs.Add(job);
                 jobs.RemoveAll(j => j.State != JobState.Running && (DateTime.Now - j.Started).TotalMinutes > 30);
@@ -267,14 +320,56 @@ namespace DropDeck
         static readonly Regex PctRx = new Regex(@"(\d{1,3}(?:[\.,]\d+)?)\s?%", RegexOptions.Compiled);
         static readonly Regex DurRx = new Regex(@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
         static readonly Regex TimeRx = new Regex(@"time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
+        static readonly Regex YtSpeedRx = new Regex(@"\bat\s+([\d.]+\s*[KMGT]?i?B/s)", RegexOptions.Compiled);
+        static readonly Regex YtEtaRx = new Regex(@"\bETA\s+((?:\d+:)?\d+:\d+)", RegexOptions.Compiled);
+        static readonly Regex YtSizeRx = new Regex(@"of\s+~?\s*([\d.]+\s*[KMGT]?i?B)", RegexOptions.Compiled);
+        static readonly Regex FfSpeedRx = new Regex(@"speed=\s*([\d.]+)x", RegexOptions.Compiled);
+
+        /// <summary>"3.21MiB" → bytes (-1 if not a size).</summary>
+        static long ParseSize(string s)
+        {
+            var m = Regex.Match(s ?? "", @"([\d.]+)\s*([KMGT]?)i?B", RegexOptions.IgnoreCase);
+            double v;
+            if (!m.Success || !double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return -1;
+            switch (m.Groups[2].Value.ToUpperInvariant())
+            {
+                case "K": v *= 1024; break;
+                case "M": v *= 1048576; break;
+                case "G": v *= 1073741824; break;
+                case "T": v *= 1099511627776; break;
+            }
+            return (long)v;
+        }
+
+        /// <summary>Sizes of what goes in (files, and everything inside folders), by file name too (robocopy prints names).</summary>
+        static long Measure(IEnumerable<string> inputs, Dictionary<string, long> byName)
+        {
+            long total = 0;
+            foreach (var p in inputs)
+            {
+                try
+                {
+                    if (File.Exists(p)) { long l = new FileInfo(p).Length; total += l; byName[Path.GetFileName(p)] = l; }
+                    else if (Directory.Exists(p))
+                        foreach (var f in new DirectoryInfo(p).EnumerateFiles("*", SearchOption.AllDirectories)) { total += f.Length; byName[f.Name] = f.Length; }
+                }
+                catch { }
+            }
+            return total;
+        }
 
         void Execute(Job job, List<Step> steps, string mkdir)
         {
             var log = new StringBuilder();
             object logLock = new object();
             DateTime lastNotify = DateTime.MinValue;
+            var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            long copied = 0;   // robocopy: bytes of finished files
             try
             {
+                // what goes in, for speed and time left (not for downloads: their size comes from the tool)
+                if (job.Inputs.Count > 0 && steps.Any(s => s.Robocopy || !s.ParseOutputs)) job.TotalBytes = Measure(job.Inputs, sizes);
+                if (job.TotalBytes == 0) job.TotalBytes = -1;
                 if (mkdir != null) Directory.CreateDirectory(mkdir);
                 for (int i = 0; i < steps.Count; i++)
                 {
@@ -303,7 +398,9 @@ namespace DropDeck
                         int stepIndex = i, total = steps.Count;
                         double duration = -1;
                         var lineBuf = new StringBuilder();
-                        bool parse = s.ParseOutputs;
+                        bool parse = s.ParseOutputs, robo = s.Robocopy;
+                        long curSize = 0;
+                        var roboBuf = new StringBuilder();
                         Action<string> onChunk = chunk =>
                         {
                             lock (logLock)
@@ -325,7 +422,18 @@ namespace DropDeck
                             var dm = DurRx.Match(chunk);
                             if (dm.Success) duration = Secs(dm);
                             var tm = TimeRx.Matches(chunk);
-                            if (duration > 0 && tm.Count > 0) pct = (float)(100 * Secs(tm[tm.Count - 1]) / duration);
+                            if (duration > 0 && tm.Count > 0)
+                            {
+                                double t = Secs(tm[tm.Count - 1]);
+                                pct = (float)(100 * t / duration);
+                                var fs = FfSpeedRx.Matches(chunk);   // ffmpeg: how many times real time, and what's left of it
+                                double sp;
+                                if (fs.Count > 0 && double.TryParse(fs[fs.Count - 1].Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out sp) && sp > 0)
+                                {
+                                    job.Speed = sp.ToString(sp < 10 ? "0.0" : "0", CultureInfo.InvariantCulture) + "× real time";
+                                    job.Eta = Job.Left((duration - t) / sp);
+                                }
+                            }
                             else
                             {
                                 var pm = PctRx.Matches(chunk);
@@ -335,9 +443,49 @@ namespace DropDeck
                                     if (float.TryParse(pm[pm.Count - 1].Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) pct = v;
                                 }
                             }
+                            // yt-dlp says its own speed, size and time left
+                            var ys = YtSpeedRx.Matches(chunk);
+                            if (ys.Count > 0)
+                            {
+                                long bps = ParseSize(ys[ys.Count - 1].Groups[1].Value.Replace("/s", ""));
+                                if (bps >= 0) job.Speed = Job.Size(bps) + "/s";
+                                var ye = YtEtaRx.Matches(chunk);
+                                if (ye.Count > 0) job.Eta = ye[ye.Count - 1].Groups[1].Value + " left";
+                                var yz = YtSizeRx.Matches(chunk);
+                                if (yz.Count > 0) { long sz = ParseSize(yz[yz.Count - 1].Groups[1].Value); if (sz > 0) job.Amount = Job.Size((long)(sz * Math.Max(0, pct) / 100)) + " / " + Job.Size(sz); }
+                            }
+                            if (robo)
+                            {
+                                // robocopy: a line with a name starts the next file; percentages are for that file
+                                roboBuf.Append(chunk);
+                                string allr = roboBuf.ToString();
+                                int nlr = Math.Max(allr.LastIndexOf('\n'), allr.LastIndexOf('\r'));
+                                if (nlr >= 0)
+                                {
+                                    foreach (var raw in allr.Substring(0, nlr).Split('\r', '\n'))
+                                    {
+                                        string ln = raw.Trim();
+                                        if (ln.Length == 0 || PctRx.IsMatch(ln) && ln.EndsWith("%")) continue;
+                                        long sz;
+                                        string nm = Path.GetFileName(ln.Split('\t').Last().Trim());
+                                        if (sizes.TryGetValue(nm, out sz)) { copied += curSize; curSize = sz; }
+                                    }
+                                    roboBuf.Remove(0, nlr + 1);
+                                }
+                                if (job.TotalBytes > 0)
+                                {
+                                    long done = Math.Min(job.TotalBytes, copied + (long)(curSize * Math.Max(0, Math.Min(100, pct < 0 ? 0 : pct)) / 100));
+                                    job.Bytes(done);
+                                    job.Progress = done / (float)job.TotalBytes;
+                                    if ((DateTime.Now - lastNotify).TotalMilliseconds > 100) { lastNotify = DateTime.Now; Notify(job); }
+                                    pct = -1;   // the overall figure is set
+                                }
+                            }
                             if (pct >= 0)
                             {
                                 job.Progress = (stepIndex + Math.Min(100, pct) / 100f) / total;
+                                // anything else that works through the input (7-Zip …): bytes from its percentage
+                                if (job.TotalBytes > 0 && ys.Count == 0 && !(duration > 0)) job.Bytes((long)(job.TotalBytes * job.Progress));
                                 if ((DateTime.Now - lastNotify).TotalMilliseconds > 100) { lastNotify = DateTime.Now; Notify(job); }
                             }
                         };
@@ -351,6 +499,7 @@ namespace DropDeck
                         }
                     }
                     lock (logLock) log.AppendLine().AppendLine("[exit code " + code + "]").AppendLine();
+                    if (s.Robocopy && job.TotalBytes > 0) { copied = Math.Min(job.TotalBytes, copied); }
                     bool ok = s.Robocopy ? code < 8 : code == 0;
                     if (!ok && s.FallbackArgs != null)
                     {
