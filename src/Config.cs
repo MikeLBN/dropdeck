@@ -80,7 +80,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 11;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 12;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";

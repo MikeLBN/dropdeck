@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -48,6 +48,28 @@
   },
 
   "actions": [
+    {
+      "name": "Copy to…",
+      "icon": "copy",
+      "type": "copy",
+      "match": ["any"],
+      "on": "drag",
+      "ask": true,
+      "hint": "robocopy · choose the folder",
+      "color": "#0A84FF",
+      "since": 12
+    },
+    {
+      "name": "Move to…",
+      "icon": "move",
+      "type": "move",
+      "match": ["any"],
+      "on": "drag",
+      "ask": true,
+      "hint": "robocopy · choose the folder",
+      "color": "#FF9F0A",
+      "since": 12
+    },
     {
       "name": "Play in MPC-HC",
       "icon": "play",

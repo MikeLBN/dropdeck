@@ -1333,12 +1333,14 @@ namespace DropDeck
                 y += ((show + 1) / 2) * 34;
                 if (col.paths.Count > 6) { hits.Add(new Hit { Id = "cmore" + ci, R = new RectangleF(16, y, tw - 32, 24) }); y += 28; }
                 // copy / move to a folder you pick (robocopy), then the actions that fit all of them
-                var al = new List<ActionDef>
-                {
-                    new ActionDef { name = "Copy to…", icon = "copy", type = "copy", ask = true, color = "#0A84FF" },
-                    new ActionDef { name = "Move to…", icon = "move", type = "move", ask = true, color = "#FF9F0A" }
-                };
-                al.AddRange(app.ActionsFor(Content.FromPaths(col.paths), "drag").Where(x => !string.Equals(x.type, "collect", StringComparison.OrdinalIgnoreCase)));
+                var fit = app.ActionsFor(Content.FromPaths(col.paths), "drag").Where(x => !string.Equals(x.type, "collect", StringComparison.OrdinalIgnoreCase)).ToList();
+                var al = new List<ActionDef>();
+                // Copy to… / Move to… always (unless the tiles already have them)
+                if (!fit.Any(x => x.ask && string.Equals(x.type, "copy", StringComparison.OrdinalIgnoreCase)))
+                    al.Add(new ActionDef { name = "Copy to…", icon = "copy", type = "copy", ask = true, color = "#0A84FF" });
+                if (!fit.Any(x => x.ask && string.Equals(x.type, "move", StringComparison.OrdinalIgnoreCase)))
+                    al.Add(new ActionDef { name = "Move to…", icon = "move", type = "move", ask = true, color = "#FF9F0A" });
+                al.AddRange(fit);
                 collActs.Add(al);
                 float ax = 16;
                 y += 4;
