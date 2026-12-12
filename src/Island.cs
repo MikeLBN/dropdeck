@@ -1319,7 +1319,7 @@ namespace DropDeck
                 var col = colls[ci];
                 collYs.Add(y);
                 bool armed = collPurge == col && DateTime.Now < collPurgeArm;
-                hits.Add(new Hit { Id = "cname" + ci, R = new RectangleF(16, y, Math.Min(tw - 32 - 100, 22 + M(col.name.ToUpperInvariant() + "  " + col.paths.Count, T.Tiny) + 10), 24) });
+                hits.Add(new Hit { Id = "cname" + ci, R = new RectangleF(16, y, Math.Min(tw - 32 - 100, 22 + M(col.name.ToUpperInvariant() + "  ·  " + col.paths.Count + " ITEMS", T.Tiny) + 30), 24) });
                 hits.Add(new Hit { Id = "cclear" + ci, R = armed ? new RectangleF(tw - 16 - 92, y, 92, 24) : new RectangleF(tw - 16 - 28, y, 28, 24) });
                 y += 28;
                 int show = collExpanded.Contains(col) ? col.paths.Count : Math.Min(col.paths.Count, 6);
@@ -1344,7 +1344,7 @@ namespace DropDeck
                 y += 4;
                 for (int i = 0; i < al.Count; i++)
                 {
-                    float w = 38 + M(al[i].name ?? al[i].type ?? "", T.Small) + 12;
+                    float w = 38 + M(al[i].name ?? al[i].type ?? "", T.Small) + 22;
                     if (ax + w > tw - 16 && ax > 16) { ax = 16; y += 36; }
                     hits.Add(new Hit { Id = "cact" + ci + "_" + i, R = new RectangleF(ax, y, Math.Min(w, tw - 32), 30) });
                     ax += w + 6;
@@ -3064,7 +3064,7 @@ namespace DropDeck
             float hn = HL_("cname" + ci);
             if (nh != null && hn > 0.01f) Theme.Fill(g, new RectangleF(Tg.X + nh.R.X, Tg.Y + nh.R.Y, nh.R.Width, nh.R.Height), 8, Theme.A(Color.FromArgb((int)(24 * hn), 255, 255, 255), ca));
             Theme.GlyphAt(g, "layers", T.Tiny10, Theme.A(Color.FromArgb(191, 90, 242), ca), Tg.X + 28, y + 12);
-            Theme.Text(g, col.name.ToUpperInvariant() + "  " + col.paths.Count + (hn > 0.5f ? "  · rename" : ""), T.Tiny, Theme.A(Theme.Mix(Theme.Faint, Color.White, hn * 0.6f), ca), new RectangleF(Tg.X + 40, y + 5, Tg.Width - 160, 14));
+            Theme.Text(g, col.name.ToUpperInvariant() + "  ·  " + col.paths.Count + (col.paths.Count == 1 ? " ITEM" : " ITEMS") + (hn > 0.5f ? "  ·  RENAME" : ""), T.Tiny, Theme.A(Theme.Mix(Theme.Faint, Color.White, hn * 0.6f), ca), new RectangleF(Tg.X + 40, y + 5, Tg.Width - 160, 14));
             var pg = hits.FirstOrDefault(x => x.Id == "cclear" + ci);
             if (pg != null)
             {
