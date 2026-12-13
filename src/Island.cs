@@ -124,7 +124,7 @@ namespace DropDeck
         CultureInfo culture = CultureInfo.InvariantCulture;
         MediaInfo media;
         string fontFamily;
-        string doneTitle; List<string> doneFiles = new List<string>(); bool donePending; DateTime doneUntil;
+        string doneTitle; List<string> doneFiles = new List<string>(); bool donePending, doneOpenable; DateTime doneUntil;
         uint dismissedSeq;   // clipboard item the user dismissed: hidden until something new is copied
         bool clipHidden;
 
@@ -631,6 +631,7 @@ namespace DropDeck
             if (existing.Count == 0) { Flash(title, true, null); return; }
             doneTitle = title;
             doneFiles = existing;
+            doneOpenable = File.Exists(existing[0]);   // checked once: the card is laid out often, and the file may be on a network share
             doneUntil = DateTime.Now.AddSeconds(9);
             if (Mode == Mode.Idle || (Mode == Mode.Peek && Pinned)) SetMode(Mode.Done);
             else if (Mode == Mode.Done) Relayout();
@@ -919,7 +920,7 @@ namespace DropDeck
                     hits.Add(new Hit { Id = "dismiss", R = new RectangleF(tw - 44, 15, 30, 30) });
                     var folder = new RectangleF(tw - 44 - 8 - 76, 16, 76, 28);
                     hits.Add(new Hit { Id = "folder", R = folder });
-                    if (doneFiles.Count > 0 && File.Exists(doneFiles[0]))
+                    if (doneFiles.Count > 0 && doneOpenable)
                         hits.Add(new Hit { Id = "open", R = new RectangleF(folder.X - 6 - 62, 16, 62, 28) });
                     break;
                 }
@@ -3857,7 +3858,7 @@ namespace DropDeck
             osdT.Stop();
         }
 
-        public void PreviewDone(string title, List<string> files) { doneTitle = title; doneFiles = files; }
+        public void PreviewDone(string title, List<string> files) { doneTitle = title; doneFiles = files; doneOpenable = files.Count > 0 && File.Exists(files[0]); }
 
         // measuring (previews only): draw a frame this many times; where the time went
         internal int BenchFrames = 1;

@@ -107,9 +107,35 @@ namespace DropDeck
 
         public void Run(ActionDef a, Content c)
         {
+            if (Background(a))
+            {
+                // Getting a job ready can touch slow places (a network share waking up, a long PATH): do it off the
+                // UI thread so the island keeps answering hover and drags meanwhile. Actions that ask "where?" need
+                // their dialog on the UI thread and stay there.
+                var t = new Thread(() =>
+                {
+                    try { RunCore(a, c); }
+                    catch (OperationCanceledException) { }
+                    catch (Exception ex) { Fail(a, ex); }
+                }) { IsBackground = true, Name = "prepare " + (a.name ?? "") };
+                t.Start();
+                return;
+            }
             try { RunCore(a, c); }
             catch (OperationCanceledException) { }   // "where to?" cancelled: nothing happens
             catch (Exception ex) { app.Island.Flash((a.name ?? "Action") + ": " + ex.Message, false, null); }
+        }
+
+        /// <summary>Copy, move and run actions that ask nothing are prepared off the UI thread.</summary>
+        internal static bool Background(ActionDef a)
+        {
+            string type = (a.type ?? "run").ToLowerInvariant();
+            return !a.ask && (type == "copy" || type == "move" || type == "run");
+        }
+
+        void Fail(ActionDef a, Exception ex)
+        {
+            try { app.Island.BeginInvoke((MethodInvoker)delegate { app.Island.Flash((a.name ?? "Action") + ": " + ex.Message, false, null); }); } catch { }
         }
 
         string AskFolder(ActionDef a, string start)

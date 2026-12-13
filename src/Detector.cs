@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -10,20 +11,42 @@ namespace DropDeck
     /// Global low-level mouse hook. Spots when the left button is held and moved, then decides whether an
     /// OLE drag-and-drop is really in progress (the dragging thread hands mouse capture to a hidden window),
     /// and tells the island. Also forwards cursor moves for hover/peek behaviour while the island is click-through.
+    ///
+    /// The hook lives on a thread of its own that does nothing else. Windows removes a low-level hook for good,
+    /// without telling anyone, the first time it takes longer than about 300 ms to answer, and the UI thread
+    /// can be that slow now and then (a Save as / folder dialog starting up, a sleeping network share,
+    /// 7-Zip or ffmpeg keeping every core busy). On the UI thread that used to leave the island deaf to
+    /// hovering and dragging until DropDeck was restarted. Events are handed to the UI thread in order;
+    /// a watchdog puts the hook back if Windows dropped it anyway.
     /// </summary>
     sealed class Detector : IDisposable
     {
         readonly App app;
         readonly Native.LowLevelMouseProc proc;
-        IntPtr hook;
+        IntPtr hook;                                   // owned by the hook thread
+        readonly System.Threading.Thread hookThread;
+        volatile uint hookThreadId;
+        readonly System.Threading.ManualResetEvent hookReady = new System.Threading.ManualResetEvent(false);
         readonly Timer poll = new Timer { Interval = 40 };
+        readonly Timer watchdog = new Timer { Interval = 1500 };
         bool down, candidate, confirmed;
         Native.POINT downPt;
         readonly int threshold;
         readonly IntPtr curNo;
         readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
 
-        public bool ButtonDown { get { return down; } }
+        // hook thread -> UI thread
+        struct Ev { public int Msg; public Native.POINT Pt; }
+        readonly Queue<Ev> queue = new Queue<Ev>();
+        bool drainPosted;
+        long hookCalls;                                // every hook call, read by the watchdog
+        long seenCalls = -1;
+        Point lastCursor;
+        int deadTicks;
+        DateTime lastRehookLog = DateTime.MinValue;
+        volatile bool disposed;
+
+        const int WM_MOUSEWHEEL = 0x020A, WM_QUIT = 0x0012, WM_APP_REHOOK = 0x8000 + 0x51;
 
         public Detector(App app)
         {
@@ -31,49 +54,212 @@ namespace DropDeck
             threshold = Math.Max(4, SystemInformation.DragSize.Width) * 2;
             curNo = Native.LoadCursor(IntPtr.Zero, new IntPtr(Native.IDC_NO));
             proc = HookProc;
-            hook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, proc, Native.GetModuleHandle(null), 0);
             poll.Tick += delegate { Poll(); };
+            watchdog.Tick += delegate { Watchdog(); };
+            hookThread = new System.Threading.Thread(HookThread) { IsBackground = true, Name = "mouse hook", Priority = System.Threading.ThreadPriority.Highest };
+            hookThread.Start();
+            hookReady.WaitOne(2000);
+            lastCursor = Cursor.Position;
+            watchdog.Start();
         }
 
+        // ---- hook thread -------------------------------------------------------------------------
+
+        void HookThread()
+        {
+            hookThreadId = GetCurrentThreadId();
+            MSG m;
+            PeekMessage(out m, IntPtr.Zero, 0, 0, 0);   // make sure this thread has a message queue before anyone posts to it
+            Install();
+            hookReady.Set();
+            while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0)
+            {
+                if (m.message == WM_APP_REHOOK && m.hwnd == IntPtr.Zero) { Uninstall(); Install(); continue; }
+                TranslateMessage(ref m);
+                DispatchMessage(ref m);
+            }
+            Uninstall();
+        }
+
+        void Install()
+        {
+            hook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, proc, Native.GetModuleHandle(null), 0);
+            if (hook == IntPtr.Zero) Program.Log(new Exception("mouse hook could not be installed (" + Marshal.GetLastWin32Error() + ")"));
+        }
+
+        void Uninstall()
+        {
+            if (hook != IntPtr.Zero) { Native.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
+        }
+
+        /// <summary>Runs on the hook thread: must answer quickly, so it only queues the event for the UI thread.</summary>
         IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam)
         {
             if (code >= 0)
             {
                 try
                 {
+                    System.Threading.Interlocked.Increment(ref hookCalls);
                     var m = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
                     int msg = wParam.ToInt32();
-                    if (msg == Native.WM_LBUTTONDOWN)
+                    if (msg == WM_MOUSEWHEEL)
                     {
-                        down = true; candidate = false; confirmed = false; downPt = m.pt;
-                        app.Island.OnGlobalButton(true);
-                    }
-                    else if (msg == Native.WM_LBUTTONUP)
-                    {
-                        bool was = confirmed;
-                        down = false; candidate = false; confirmed = false;
-                        poll.Stop();
-                        app.Island.OnGlobalButton(false);
-                        if (was) app.Island.OnGlobalDragEnded();
-                    }
-                    else if (msg == 0x020A)   // WM_MOUSEWHEEL
-                    {
+                        // the island may want this wheel turn (timer, calendar …): ask the UI thread, but never wait long
                         int delta = (short)((m.mouseData >> 16) & 0xFFFF);
-                        if (app.Island.OnGlobalWheel(m.pt.X, m.pt.Y, delta)) return new IntPtr(1);
+                        if (AskWheel(m.pt, delta)) return new IntPtr(1);
                     }
-                    else if (msg == Native.WM_MOUSEMOVE)
-                    {
-                        if (down && !candidate && (Math.Abs(m.pt.X - downPt.X) > threshold || Math.Abs(m.pt.Y - downPt.Y) > threshold))
-                        {
-                            candidate = true;
-                            poll.Start();
-                        }
-                        app.Island.OnGlobalMouseMove(m.pt.X, m.pt.Y);
-                    }
+                    else if (msg == Native.WM_MOUSEMOVE || msg == Native.WM_LBUTTONDOWN || msg == Native.WM_LBUTTONUP)
+                        Enqueue(new Ev { Msg = msg, Pt = m.pt });
                 }
                 catch { }
             }
             return Native.CallNextHookEx(hook, code, wParam, lParam);
+        }
+
+        void Enqueue(Ev e)
+        {
+            bool post;
+            lock (queue)
+            {
+                // a run of moves only needs the latest position (the UI thread may be busy for a moment)
+                if (e.Msg == Native.WM_MOUSEMOVE && queue.Count > 0)
+                {
+                    var arr = queue.ToArray();
+                    if (arr[arr.Length - 1].Msg == Native.WM_MOUSEMOVE)
+                    {
+                        arr[arr.Length - 1] = e;
+                        queue.Clear();
+                        foreach (var x in arr) queue.Enqueue(x);
+                        return;
+                    }
+                }
+                queue.Enqueue(e);
+                post = !drainPosted;
+                drainPosted = true;
+            }
+            if (post) Post(Drain);
+        }
+
+        bool AskWheel(Native.POINT pt, int delta)
+        {
+            if (disposed) return false;
+            var done = new System.Threading.ManualResetEvent(false);
+            bool eat = false, late = false;
+            object gate = new object();
+            if (!Post(delegate
+            {
+                lock (gate)
+                {
+                    if (late) return;   // already let through: don't also scroll the island
+                    try { eat = app.Island.OnGlobalWheel(pt.X, pt.Y, delta); } catch { }
+                    done.Set();
+                }
+            })) return false;
+            if (done.WaitOne(150)) return eat;
+            lock (gate) { late = true; return done.WaitOne(0) && eat; }
+        }
+
+        bool Post(MethodInvoker a)
+        {
+            try
+            {
+                var isl = app.Island;
+                if (disposed || isl == null || isl.IsDisposed || !isl.IsHandleCreated) return false;
+                isl.BeginInvoke(a);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // ---- UI thread ---------------------------------------------------------------------------
+
+        void Drain()
+        {
+            while (true)
+            {
+                Ev e;
+                lock (queue)
+                {
+                    if (queue.Count == 0) { drainPosted = false; return; }
+                    e = queue.Dequeue();
+                }
+                try { Handle(e); } catch (Exception ex) { Program.Log(ex); }
+            }
+        }
+
+        void Handle(Ev e)
+        {
+            if (disposed) return;
+            if (e.Msg == Native.WM_LBUTTONDOWN)
+            {
+                down = true; candidate = false; confirmed = false; downPt = e.Pt;
+                app.Island.OnGlobalButton(true);
+            }
+            else if (e.Msg == Native.WM_LBUTTONUP)
+            {
+                bool was = confirmed;
+                down = false; candidate = false; confirmed = false;
+                poll.Stop();
+                app.Island.OnGlobalButton(false);
+                if (was) app.Island.OnGlobalDragEnded();
+            }
+            else if (e.Msg == Native.WM_MOUSEMOVE)
+            {
+                if (down && !candidate && (Math.Abs(e.Pt.X - downPt.X) > threshold || Math.Abs(e.Pt.Y - downPt.Y) > threshold))
+                {
+                    candidate = true;
+                    poll.Start();
+                }
+                app.Island.OnGlobalMouseMove(e.Pt.X, e.Pt.Y);
+            }
+        }
+
+        /// <summary>
+        /// The cursor moved but the hook heard nothing, twice in a row: Windows has dropped the hook.
+        /// Put it back, and let go of a button or drag it may have missed the end of.
+        /// </summary>
+        void Watchdog()
+        {
+            if (disposed) return;
+            long calls = System.Threading.Interlocked.Read(ref hookCalls);
+            Point cur;
+            try { cur = Cursor.Position; } catch { return; }
+            bool moved = cur != lastCursor;
+            lastCursor = cur;
+            if (!moved || calls != seenCalls) { seenCalls = calls; deadTicks = 0; return; }
+            if (++deadTicks < 2) return;
+            deadTicks = 0;
+            if ((DateTime.Now - lastRehookLog).TotalMinutes > 10) { lastRehookLog = DateTime.Now; Program.Log(new Exception("mouse hook went quiet; installing it again")); }
+            Rehook();
+            Recover(LeftButtonDown());
+        }
+
+        /// <summary>Clears what a lost button-up would have left behind (exposed for the tests).</summary>
+        internal void Recover(bool buttonHeld)
+        {
+            if (buttonHeld) return;
+            if (down || candidate || confirmed)
+            {
+                down = false; candidate = false; confirmed = false;
+                poll.Stop();
+            }
+            app.Island.OnGlobalButton(false);
+            app.Island.OnGlobalDragEnded();   // closes the drop shelf if it's still up; nothing otherwise
+        }
+
+        internal bool Hooked { get { return hook != IntPtr.Zero; } }
+        internal long HookCalls { get { return System.Threading.Interlocked.Read(ref hookCalls); } }
+
+        internal void Rehook()
+        {
+            uint tid = hookThreadId;
+            if (tid != 0) PostThreadMessage(tid, WM_APP_REHOOK, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        static bool LeftButtonDown()
+        {
+            int vk = SystemInformation.MouseButtonsSwapped ? 0x02 : 0x01;   // VK_RBUTTON : VK_LBUTTON (physical left)
+            return (GetAsyncKeyState(vk) & 0x8000) != 0;
         }
 
         void Poll()
@@ -123,9 +309,23 @@ namespace DropDeck
 
         public void Dispose()
         {
+            disposed = true;
             poll.Stop();
-            if (hook != IntPtr.Zero) { Native.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
+            watchdog.Stop();
+            uint tid = hookThreadId;
+            if (tid != 0) PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+            try { hookThread.Join(1000); } catch { }
         }
+
+        [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public int message; public IntPtr wParam, lParam; public uint time; public Native.POINT pt; }
+
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr hwnd, uint min, uint max, uint remove);
+        [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr hwnd, uint min, uint max);
+        [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
+        [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+        [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     }
 
     /// <summary>Message-only window that receives WM_CLIPBOARDUPDATE.</summary>

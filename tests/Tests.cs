@@ -12,6 +12,10 @@ static class TestMain {
     Check(cfg.actions.First(a => a.name == "Movies").dest == @"\\serverus\Movies", "dest unescaped: " + cfg.actions.First(a => a.name == "Movies").dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
+    // jobs that ask nothing get ready off the UI thread; "Zip to", "Copy to\u2026" and "Move to\u2026" ask first, on the UI thread
+    Func<string,bool> bg = n => JobManager.Background(cfg.actions.First(a => a.name == n));
+    Check(bg("Backup") && bg("Movies") && bg("Extract here") && bg("To JPG") && !bg("Zip to") && !bg("Copy to\u2026") && !bg("Move to\u2026") && !bg("Collect") && !bg("Play in MPC-HC") && !bg("Note"),
+          "background preparation only for actions that ask nothing");
     Check(cfg.island.info.Count == 6 && cfg.island.quick.Count == 2 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
     Check(cfg.tools.ContainsKey("7Z"), "tools case-insensitive");
     var partial = Config.Parse("{\"accent\":\"#ff0000\"}");
