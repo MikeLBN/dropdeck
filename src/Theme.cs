@@ -88,29 +88,50 @@ namespace DropDeck
 
         // ---- drawing helpers -------------------------------------------------
 
+        // One side of the Firefox Australis tab (Firefox 29 to 56: the tab-curve-clip-path-start curve), normalised so u runs
+        // from the foot at the screen edge (0) to the tab's body (1) and v from the screen edge (0) to the free edge (1).
+        // Two cubics joined at the inflection: P0 C1 C2 P1, then P1 C3 C4 P2.
+        static readonly float[] AusU = { 0f, 0.28508f, 0.40559f, 0.45789f, 0.49284f, 0.51053f, 1f };
+        static readonly float[] AusV = { 0f, 0.01823f, 0.17065f, 0.45330f, 0.64231f, 0.99901f, 1f };
+        const float AusAspect = 28.5f / 28.21f;   // the curve's width over its height in Firefox's 30 x 31 asset
+        const float AusMaxH = 40f;                // the curve's height is capped here; taller shapes get a straight run
+
         /// <summary>
         /// Notch in the shape of a Firefox Australis tab, hanging from the screen edge (top, or bottom when
-        /// <paramref name="bottom"/>): each side is an S-curve that flares out where it meets the edge and rounds into the
-        /// free edge. Short shapes are one continuous S (the classic tab); taller ones get a straight run in between.
-        /// Open = sides and free edge only (for the outline).
+        /// <paramref name="bottom"/>). Each side is Firefox's own Australis curve: a long S that leaves the screen edge almost
+        /// flat, sweeps down steeply and rolls into the free edge with no corner. The curves sit outside <paramref name="r"/>,
+        /// so the content keeps its whole rectangle. A closed island is one continuous S per side; on taller shapes the curve's
+        /// two halves stay at the top and bottom with a straight run between them. Open = sides and free edge only (for the
+        /// outline). <paramref name="rad"/> is unused: the curve itself rounds the free corners.
         /// </summary>
         public static GraphicsPath Notch(RectangleF r, float rad, bool bottom, bool closed)
         {
             float x = r.X, t = r.Y, R = r.Right, B = r.Bottom;
-            // the flare where it meets the screen edge (Australis tab), and the free corners rounded like the island's,
-            // so they sit concentric with the tiles inside
-            float c = Math.Max(1f, Math.Min(r.Height / 3f, 12f));
-            float f = Math.Min(c * 0.95f, r.Width / 6f);
-            float rb = Math.Max(0.5f, Math.Min(rad, Math.Min(r.Width / 2f - 0.5f, r.Height - c)));
-            float d = rb * 2;
+            float hc = Math.Max(1f, Math.Min(r.Height, AusMaxH));
+            float w = hc * AusAspect;                       // how far the curve reaches out past the side
+            float run = Math.Max(0f, r.Height - hc);        // straight run between the curve's halves
+            float k = Math.Min(1f, run / 8f);               // as the run appears, the controls beside the inflection turn
+                                                            // vertical so the run joins the curves smoothly
+            var L = new PointF[8];   // P0 C1 C2 P1 | P1' C3 C4 P2 (left side, from the screen edge to the free edge)
+            for (int i = 0; i < 8; i++)
+            {
+                int j = i < 4 ? i : i - 1;
+                float u = AusU[j];
+                if (j == 2 || j == 4) u += (AusU[3] - u) * k;
+                L[i] = new PointF(x - w * (1 - u), t + AusV[j] * hc + (i < 4 ? 0 : run));
+            }
+            L[7] = new PointF(x, B);
+            var M = new PointF[8];   // the right side, mirrored
+            for (int i = 0; i < 8; i++) M[i] = new PointF(x + R - L[i].X, L[i].Y);
+
             var p = new GraphicsPath();
-            p.AddBezier(x - f, t, x - f * 0.42f, t, x, t + c * 0.42f, x, t + c);
-            if (B - rb > t + c) p.AddLine(x, t + c, x, B - rb);
-            p.AddArc(x, B - d, d, d, 180, -90);
-            p.AddLine(x + rb, B, R - rb, B);
-            p.AddArc(R - d, B - d, d, d, 90, -90);
-            if (B - rb > t + c) p.AddLine(R, B - rb, R, t + c);
-            p.AddBezier(R, t + c, R, t + c * 0.42f, R + f * 0.42f, t, R + f, t);
+            p.AddBezier(L[0], L[1], L[2], L[3]);
+            if (run > 0) p.AddLine(L[3], L[4]);
+            p.AddBezier(L[4], L[5], L[6], L[7]);
+            p.AddLine(L[7], M[7]);
+            p.AddBezier(M[7], M[6], M[5], M[4]);
+            if (run > 0) p.AddLine(M[4], M[3]);
+            p.AddBezier(M[3], M[2], M[1], M[0]);
             if (closed) p.CloseFigure();
             if (bottom)
                 using (var m = new Matrix(1, 0, 0, -1, 0, t + B)) p.Transform(m);
