@@ -1556,7 +1556,7 @@ namespace DropDeck
                 return;
             }
             RectangleF S = Shape(sw.V, sh.V);
-            RectangleF SR = Notch ? RectangleF.Inflate(S, 44, 0) : S;   // the Australis curves reach past its sides (up to ~41)
+            RectangleF SR = Notch ? RectangleF.Inflate(S, 26, 0) : S;   // the Australis curves reach past its sides (up to ~21)
             var R = Rectangle.FromLTRB((int)Math.Floor(SR.Left * scale) - 2, (int)Math.Floor(SR.Top * scale) - 2,
                                        (int)Math.Ceiling(SR.Right * scale) + 2, (int)Math.Ceiling(SR.Bottom * scale) + 2);
             R.Intersect(new Rectangle(0, 0, surf.W, surf.H));
@@ -3898,7 +3898,7 @@ namespace DropDeck
             sw.Snap(); sh.Snap(); sr.Snap();
             sw.V = sw.T = tw; sh.V = sh.T = th; sr.V = sr.T = tr;
             RectangleF S = Shape(tw, th);
-            int pad = Notch ? (int)Math.Ceiling(44 * renderScale) + 8 : 16;   // room for the Australis curves
+            int pad = Notch ? (int)Math.Ceiling(26 * renderScale) + 8 : 16;   // room for the Australis curves
             var bmp = new Bitmap((int)Math.Ceiling(tw * renderScale) + pad * 2, (int)Math.Ceiling(th * renderScale) + pad * 2, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(bmp))
             {

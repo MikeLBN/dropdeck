@@ -95,20 +95,24 @@ namespace DropDeck
         static readonly float[] AusV = { 0f, 0.01823f, 0.17065f, 0.45330f, 0.64231f, 0.99901f, 1f };
         const float AusAspect = 28.5f / 28.21f;   // the curve's width over its height in Firefox's 30 x 31 asset
         const float AusMaxH = 40f;                // the curve's height is capped here; taller shapes get a straight run
+        const float AusAnchor = 0.5f;             // the point of the curve (in u) that sits on the island's side: about its
+                                                  // steepest part, so half the curve flares out past the side and half rounds
+                                                  // the free corner, keeping the notch about as compact as the plain island
 
         /// <summary>
         /// Notch in the shape of a Firefox Australis tab, hanging from the screen edge (top, or bottom when
         /// <paramref name="bottom"/>). Each side is Firefox's own Australis curve: a long S that leaves the screen edge almost
-        /// flat, sweeps down steeply and rolls into the free edge with no corner. The curves sit outside <paramref name="r"/>,
-        /// so the content keeps its whole rectangle. A closed island is one continuous S per side; on taller shapes the curve's
+        /// flat, sweeps down steeply and rolls into the free edge with no corner. The curve's steep middle sits on the sides of
+        /// <paramref name="r"/>: half of it flares out past the side and half rounds the free corner, gentler than the
+        /// island's own rounded corner, so the content isn't touched and the notch stays compact. A closed island is one continuous S per side; on taller shapes the curve's
         /// two halves stay at the top and bottom with a straight run between them. Open = sides and free edge only (for the
         /// outline). <paramref name="rad"/> is unused: the curve itself rounds the free corners.
         /// </summary>
         public static GraphicsPath Notch(RectangleF r, float rad, bool bottom, bool closed)
         {
             float x = r.X, t = r.Y, R = r.Right, B = r.Bottom;
-            float hc = Math.Max(1f, Math.Min(r.Height, AusMaxH));
-            float w = hc * AusAspect;                       // how far the curve reaches out past the side
+            float hc = Math.Max(1f, Math.Min(Math.Min(r.Height, AusMaxH), r.Width / AusAspect));
+            float w = hc * AusAspect;                       // the curve's width; AusAnchor of it reaches out past the side
             float run = Math.Max(0f, r.Height - hc);        // straight run between the curve's halves
             float k = Math.Min(1f, run / 8f);               // as the run appears, the controls beside the inflection turn
                                                             // vertical so the run joins the curves smoothly
@@ -118,9 +122,9 @@ namespace DropDeck
                 int j = i < 4 ? i : i - 1;
                 float u = AusU[j];
                 if (j == 2 || j == 4) u += (AusU[3] - u) * k;
-                L[i] = new PointF(x - w * (1 - u), t + AusV[j] * hc + (i < 4 ? 0 : run));
+                L[i] = new PointF(x + w * (u - AusAnchor), t + AusV[j] * hc + (i < 4 ? 0 : run));
             }
-            L[7] = new PointF(x, B);
+            L[7] = new PointF(x + w * (1 - AusAnchor), B);
             var M = new PointF[8];   // the right side, mirrored
             for (int i = 0; i < 8; i++) M[i] = new PointF(x + R - L[i].X, L[i].Y);
 
