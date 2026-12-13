@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -351,6 +352,22 @@ namespace DropDeck
         static readonly Regex YtSizeRx = new Regex(@"of\s+~?\s*([\d.]+\s*[KMGT]?i?B)", RegexOptions.Compiled);
         static readonly Regex FfSpeedRx = new Regex(@"speed=\s*([\d.]+)x", RegexOptions.Compiled);
 
+        [DllImport("kernel32.dll")] static extern uint GetOEMCP();
+
+        /// <summary>
+        /// What console programs (7-Zip, robocopy …) write in: Windows' own OEM code page. Some setups report one .NET
+        /// can't use (the culture's figure can even be "1"); then UTF-8, which those tools also write when "Beta: UTF-8" is on.
+        /// </summary>
+        static Encoding ConsoleEncoding()
+        {
+            foreach (int cp in new[] { (int)GetOEMCP(), CultureInfo.CurrentCulture.TextInfo.OEMCodePage })
+            {
+                if (cp <= 1) continue;
+                try { return Encoding.GetEncoding(cp); } catch { }
+            }
+            return new UTF8Encoding(false);
+        }
+
         /// <summary>"3.21MiB" → bytes (-1 if not a size).</summary>
         static long ParseSize(string s)
         {
@@ -418,7 +435,7 @@ namespace DropDeck
                         psi.RedirectStandardError = true;
                         bool utf8 = s.Exe.IndexOf("ffmpeg", StringComparison.OrdinalIgnoreCase) >= 0 || s.Exe.IndexOf("yt-dlp", StringComparison.OrdinalIgnoreCase) >= 0;
                         if (utf8) psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
-                        Encoding enc = utf8 ? new UTF8Encoding(false) : Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+                        Encoding enc = utf8 ? new UTF8Encoding(false) : ConsoleEncoding();
                         psi.StandardOutputEncoding = enc;
                         psi.StandardErrorEncoding = enc;
                         int stepIndex = i, total = steps.Count;
