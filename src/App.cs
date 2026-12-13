@@ -282,28 +282,112 @@ namespace DropDeck
         }
     }
 
-    /// <summary>"Start with Windows" (HKCU Run key), shared by the tray menu and the settings window.</summary>
+    /// <summary>"Start with Windows" (HKCU Run key), shared by the tray menu and the settings window.
+    /// The option counts as on only when Windows will really start this exe: the Run value must point at the exe
+    /// that is running now, and Windows' own startup switch (Task Manager → Startup apps) must not have turned it off.</summary>
     static class Startup
     {
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        /// <summary>Added to the command in the Run key, so a start at logon can wait for the desktop.</summary>
+        public const string Flag = "--startup";
+        internal static string Name = "DropDeck";   // the tests use another value name
 
-        public static bool IsEnabled()
+        static string Exe { get { return System.Reflection.Assembly.GetEntryAssembly().Location; } }
+
+        public static string Command(string exe) { return "\"" + exe + "\" " + Flag; }
+
+        /// <summary>The exe a Run-key command starts: the quoted part, or everything before " --" when unquoted.</summary>
+        internal static string ExeOf(string cmd)
         {
-            try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("DropDeck") != null; }
+            if (string.IsNullOrWhiteSpace(cmd)) return null;
+            cmd = Environment.ExpandEnvironmentVariables(cmd.Trim());
+            if (cmd.StartsWith("\""))
+            {
+                int q = cmd.IndexOf('"', 1);
+                return q > 1 ? cmd.Substring(1, q - 1) : cmd.Substring(1);
+            }
+            int i = cmd.IndexOf(" --", StringComparison.Ordinal);
+            return (i > 0 ? cmd.Substring(0, i) : cmd).Trim();
+        }
+
+        internal static bool SamePath(string a, string b)
+        {
+            if (a == null || b == null) return false;
+            try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+            catch { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        internal static string RunValue()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k == null ? null : k.GetValue(Name) as string; }
+            catch { return null; }
+        }
+
+        /// <summary>True when Windows' own startup switch for DropDeck is off (first byte odd: 03 / 07).</summary>
+        internal static bool TurnedOffInWindows()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(ApprovedKey))
+                {
+                    var b = k == null ? null : k.GetValue(Name) as byte[];
+                    return b != null && b.Length > 0 && (b[0] & 1) == 1;
+                }
+            }
             catch { return false; }
         }
 
-        public static void Set(bool on)
+        public static bool IsEnabled() { return IsEnabled(Exe); }
+
+        internal static bool IsEnabled(string exe)
+        {
+            return SamePath(ExeOf(RunValue()), exe) && !TurnedOffInWindows();
+        }
+
+        public static void Set(bool on) { Set(on, Exe); }
+
+        internal static void Set(bool on, string exe)
         {
             try
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
                 {
-                    if (!on) k.DeleteValue("DropDeck", false);
-                    else k.SetValue("DropDeck", "\"" + System.Reflection.Assembly.GetEntryAssembly().Location + "\"");
+                    if (!on) k.DeleteValue(Name, false);
+                    else k.SetValue(Name, Command(exe));
                 }
             }
-            catch { }
+            catch (Exception ex) { Program.Log(ex); }
+            // Windows keeps its own on/off switch per startup entry; a stale "off" there would silently win
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(ApprovedKey, true))
+                    if (k != null) k.DeleteValue(Name, false);
+            }
+            catch (Exception ex) { Program.Log(ex); }
+        }
+
+        /// <summary>At every start: when the option is on for a DropDeck exe that has moved, been deleted or replaced
+        /// by this copy (a new release unzipped elsewhere), point it at this exe. Windows' own off switch is left alone.</summary>
+        public static void Repair() { Repair(Exe); }
+
+        internal static void Repair(string exe)
+        {
+            string cmd = RunValue();
+            if (cmd == null || cmd == Command(exe)) return;
+            try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue(Name, Command(exe)); }
+            catch (Exception ex) { Program.Log(ex); }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern IntPtr FindWindow(string cls, string title);
+
+        /// <summary>Started at logon: wait for the taskbar (the tray icon and the island need the shell), then a moment more.</summary>
+        public static void WaitForDesktop()
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed.TotalSeconds < 90 && FindWindow("Shell_TrayWnd", null) == IntPtr.Zero) Thread.Sleep(500);
+            Thread.Sleep(3000);
         }
     }
 
@@ -327,6 +411,17 @@ namespace DropDeck
                 }
                 return;
             }
+            // started from the Run key at logon: "--startup [--retry N --after PID]"
+            bool atLogon = args.Contains(Startup.Flag);
+            int retry = IntArg(args, "--retry"), parent = IntArg(args, "--after");
+            if (parent > 0) try { Process.GetProcessById(parent).WaitForExit(8000); } catch { }
+            // same folder as a start by double-click (Windows starts logon apps in System32)
+            try { Environment.CurrentDirectory = Path.GetDirectoryName(Application.ExecutablePath); } catch { }
+            if (atLogon)
+            {
+                if (retry > 0) Thread.Sleep(10000);
+                Startup.WaitForDesktop();
+            }
             bool created;
             using (var mutex = new Mutex(true, @"Local\DropDeck.Island", out created))
             {
@@ -336,8 +431,27 @@ namespace DropDeck
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.ThreadException += (s, e) => Log(e.Exception);
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => Log(e.ExceptionObject as Exception);
-                Application.Run(new App());
+                Startup.Repair();
+                App app;
+                try { app = new App(); }
+                catch (Exception ex)
+                {
+                    if (!atLogon) throw;
+                    // something wasn't ready yet so soon after logon (audio, network, display): log it and try again shortly
+                    Log(ex);
+                    if (retry < 3)
+                        try { Process.Start(Application.ExecutablePath, Startup.Flag + " --retry " + (retry + 1) + " --after " + Process.GetCurrentProcess().Id); } catch { }
+                    Environment.Exit(1);
+                    return;
+                }
+                Application.Run(app);
             }
+        }
+
+        static int IntArg(string[] args, string name)
+        {
+            int i = Array.IndexOf(args, name), v;
+            return i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out v) ? v : 0;
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);

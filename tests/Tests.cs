@@ -108,6 +108,31 @@ static class TestMain {
     Check(total > 1000 && bad <= total / 100, "yt-dlp patterns compile on this regex engine: " + (total - bad) + "/" + total);
     foreach (var u in new[] { "https://youtu.be/dQw4w9WgXcQ", "https://www.cda.pl/video/12345678", "https://vimeo.com/76979871", "https://www.twitch.tv/videos/6528877", "https://x.com/user/status/1234567890" })
       Check(YtdlpSites.Match(u) != null, "recognised " + u);
+    // "Start with Windows": on only when the Run value starts this exe and Windows' own switch isn't off
+    Check(Startup.ExeOf("\"C:\\Tools\\DropDeck\\DropDeck.exe\" --startup") == @"C:\Tools\DropDeck\DropDeck.exe"
+          && Startup.ExeOf("\"C:\\Tools\\DropDeck\\DropDeck.exe\"") == @"C:\Tools\DropDeck\DropDeck.exe"
+          && Startup.ExeOf(@"C:\Tools\DropDeck.exe --startup") == @"C:\Tools\DropDeck.exe" && Startup.ExeOf(null) == null, "startup: exe read from the Run command");
+    Startup.Name = "DropDeckTest";
+    string here = Path.Combine(d, "DropDeck.exe"), moved = Path.Combine(d, "old", "DropDeck.exe");
+    try {
+      Startup.Set(true, here);
+      Check(Startup.IsEnabled(here) && Startup.RunValue() == "\"" + here + "\" --startup", "startup: on writes this exe with --startup");
+      Check(!Startup.IsEnabled(moved), "startup: off for a copy in another folder");
+      using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"))
+        k.SetValue(Startup.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+      Check(Startup.TurnedOffInWindows() && !Startup.IsEnabled(here), "startup: shows off when Windows' Startup apps switch is off");
+      Startup.Set(true, here);
+      Check(!Startup.TurnedOffInWindows() && Startup.IsEnabled(here), "startup: ticking it again turns Windows' switch back on");
+      using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+        k.SetValue(Startup.Name, "\"" + moved + "\"");   // set by an older release in another folder
+      Startup.Repair(here);
+      Check(Startup.IsEnabled(here) && Startup.RunValue() == Startup.Command(here), "startup: repaired to this exe after a new release unzipped elsewhere");
+      Startup.Set(false, here);
+      Check(Startup.RunValue() == null && !Startup.IsEnabled(here), "startup: off removes the Run value");
+      Startup.Repair(here);
+      Check(Startup.RunValue() == null, "startup: repair doesn't turn it on");
+    } finally { Startup.Set(false, here); Startup.Name = "DropDeck"; }
+
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;
   }

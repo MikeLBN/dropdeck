@@ -535,7 +535,9 @@ namespace DropDeck
 
             Caption("Behaviour");
             c = Card();
-            Row(c, "Start with Windows", null, ToggleDirect(Startup.IsEnabled(), Startup.Set));
+            var startup = ToggleDirect(Startup.IsEnabled(), Startup.Set);
+            startup.Click += delegate { startup.IsChecked = Startup.IsEnabled(); };   // show what Windows will really do
+            Row(c, "Start with Windows", null, startup);
             Row(c, "Hide during full-screen apps", "Games, full-screen video, presentations", Toggle(cfg.hideInFullscreen, v => cfg.hideInFullscreen = v));
             Row(c, "Drag detection", "Smart: real file drags. Always: any mouse drag. Edge: only when you drag onto the island.",
                 Seg(new[] { "Smart", "Always", "Edge" }, new[] { "smart", "always", "edge" }, cfg.dragDetection, v => cfg.dragDetection = v));
