@@ -115,7 +115,8 @@ namespace DropDeck
         float mediaY = -1, jobsY, clipY;
         DateTime clipUntil, outsideSince = DateTime.MinValue, graceUntil = DateTime.MinValue, lastPlaying = DateTime.MinValue;
         bool ghost, dwellArmed, fullscreen, buttonDown;
-        string flashText; DateTime flashUntil;
+        string flashText; DateTime flashUntil; bool flashNeutral;   // neutral: a grey × (cancelled), not a green tick
+        int jobCancelArm; DateTime jobCancelArmUntil;                // a job's × was clicked once: "Cancel?" for 3 s
         bool alertOn; string alertText, alertLog;
         string lastClock = "";
         int tickCount;
@@ -612,6 +613,7 @@ namespace DropDeck
         {
             if (ok)
             {
+                flashNeutral = false;
                 flashText = text;
                 flashUntil = DateTime.Now.AddSeconds(2.8);
                 if (Mode == Mode.Idle) Relayout();
@@ -621,6 +623,15 @@ namespace DropDeck
                 alertOn = true; alertText = text; alertLog = logPath;
                 if (Mode == Mode.Idle || (Mode == Mode.Peek && Pinned)) SetMode(Mode.Alert);
             }
+        }
+
+        /// <summary>A short grey note in the pill (a job that was cancelled).</summary>
+        public void FlashNote(string text)
+        {
+            flashText = text;
+            flashNeutral = true;
+            flashUntil = DateTime.Now.AddSeconds(3.5);
+            if (Mode == Mode.Idle) Relayout();
         }
 
         /// <summary>The "finished" card: what was produced, with Open / Show in folder.</summary>
@@ -648,6 +659,7 @@ namespace DropDeck
                 else Flash("Done · " + j.Title, true, null);
             }
             else if (j.State == JobState.Failed) Flash("Failed · " + j.Title + (j.Error != null ? " (" + j.Error + ")" : ""), false, j.LogPath);
+            else if (j.State == JobState.Cancelled) FlashNote("Cancelled · " + j.Title);
             if (Mode == Mode.Idle || Mode == Mode.Peek) Relayout(); else Kick();
         }
 
@@ -1355,7 +1367,15 @@ namespace DropDeck
                 y += 36 + 6;
             }
             jobsY = y;
-            int nj = app.Jobs.Running().Count;
+            var runJ = app.Jobs.Running();
+            int nj = runJ.Count;
+            for (int k = 0; k < nj; k++)
+            {
+                // each running job has a × to cancel it (click once more on "Cancel?" to confirm)
+                if (runJ[k].CancelRequested) continue;
+                bool armed = jobCancelArm == runJ[k].Id && DateTime.Now < jobCancelArmUntil;
+                hits.Add(new Hit { Id = "jcancel" + runJ[k].Id, R = armed ? new RectangleF(tw - 16 - 78, y + k * 48 - 3, 78, 24) : new RectangleF(tw - 16 - 26, y + k * 48 - 4, 26, 26) });
+            }
             if (nj > 0) y += nj * 48 + 6;
             clipY = y;
             if (content == null) th = y + 8;   // no clipboard section at all when empty or dismissed
@@ -1871,8 +1891,9 @@ namespace DropDeck
             }
             if (FlashActive())
             {
-                Theme.Circle(g, Tg.X + 20, cy, 10, Theme.A(Theme.Good, ca));
-                Theme.GlyphAt(g, Glyphs.Get("check", null), T.IconSmall, Theme.A(Color.Black, ca), Tg.X + 20, cy);
+                Theme.Circle(g, Tg.X + 20, cy, 10, Theme.A(flashNeutral ? Color.FromArgb(90, 255, 255, 255) : Theme.Good, ca));
+                if (flashNeutral) Theme.GlyphAt(g, "x", T.Tiny10, Theme.A(Color.White, ca), Tg.X + 20, cy);
+                else Theme.GlyphAt(g, Glyphs.Get("check", null), T.IconSmall, Theme.A(Color.Black, ca), Tg.X + 20, cy);
                 Theme.Text(g, flashText, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 50, Tg.Height));
                 return;
             }
@@ -2282,8 +2303,26 @@ namespace DropDeck
             foreach (var j in run)
             {
                 var r = new RectangleF(Tg.X + 16, y, Tg.Width - 32, 42);
-                Theme.Text(g, j.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 4, r.Y, r.Width - 60, 18));
-                Theme.Text(g, j.Progress < 0 ? "working…" : ((int)(j.Progress * 100)) + "%", T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.Right - 70, r.Y, 66, 18), StringAlignment.Far, false);
+                var xh = hits.FirstOrDefault(x => x.Id == "jcancel" + j.Id);
+                float xw = xh != null ? xh.R.Width + 6 : 0;   // room for the × / "Cancel?"
+                Theme.Text(g, j.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 4, r.Y, r.Width - 60 - xw, 18));
+                string pctT = j.CancelRequested ? "cancelling…" : j.Progress < 0 ? "working…" : ((int)(j.Progress * 100)) + "%";
+                Theme.Text(g, pctT, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.Right - 86 - xw, r.Y, 82, 18), StringAlignment.Far, false);
+                if (xh != null)
+                {
+                    var xr = new RectangleF(Tg.X + xh.R.X, Tg.Y + xh.R.Y, xh.R.Width, xh.R.Height);
+                    float hx = HL_(xh.Id);
+                    if (jobCancelArm == j.Id && DateTime.Now < jobCancelArmUntil)
+                    {
+                        Theme.Fill(g, xr, xr.Height / 2, Theme.A(Theme.Mix(Theme.Bad, Color.White, 0.15f * hx), ca));
+                        Theme.Text(g, "Cancel?", T.Small, Theme.A(Color.White, ca), xr, StringAlignment.Center, false);
+                    }
+                    else
+                    {
+                        Theme.Circle(g, xr.X + xr.Width / 2, xr.Y + xr.Height / 2, 11, Theme.A(Color.FromArgb((int)(24 + 40 * hx), 255, 255, 255), ca));
+                        Theme.GlyphAt(g, "x", T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hx), ca), xr.X + xr.Width / 2, xr.Y + xr.Height / 2);
+                    }
+                }
                 var bar = new RectangleF(r.X + 4, r.Y + 21, r.Width - 8, 3);
                 Theme.Fill(g, bar, 1.5f, Theme.A(Color.FromArgb(40, 255, 255, 255), ca));
                 if (j.Progress > 0) Theme.Fill(g, new RectangleF(bar.X, bar.Y, Math.Max(3, bar.Width * j.Progress), 3), 1.5f, Theme.A(accent, ca));
@@ -3590,6 +3629,15 @@ namespace DropDeck
                         try { Process.Start(new ProcessStartInfo(k2 == "battery" ? "ms-settings:batterysaver" : k2 == "brightness" ? "ms-settings:display" : "ms-settings:apps-volume") { UseShellExecute = true }); } catch { }
                         return;
                     }
+                    if (h.Id.StartsWith("jcancel"))
+                    {
+                        int jid;
+                        if (!int.TryParse(h.Id.Substring(7), out jid)) return;
+                        if (jobCancelArm == jid && DateTime.Now < jobCancelArmUntil) { jobCancelArm = 0; jobCancelArmUntil = DateTime.MinValue; app.Jobs.Cancel(jid); }
+                        else { jobCancelArm = jid; jobCancelArmUntil = DateTime.Now.AddSeconds(3); }
+                        Relayout();
+                        return;
+                    }
                     if (h.Id == "clipdismiss")
                     {
                         DismissClipboard();
@@ -3954,6 +4002,7 @@ namespace DropDeck
                 if (tickCount % 4 == 0 && HasBrightnessTile()) Brightness.RefreshAsync(Brightness.MonitorFromWindow(Handle, 2));
                 if (purgeArmUntil != DateTime.MinValue && DateTime.Now > purgeArmUntil) { purgeArmUntil = DateTime.MinValue; Relayout(); }   // "Clear all?" timed out
                 if (collPurgeArm != DateTime.MinValue && DateTime.Now > collPurgeArm) { collPurgeArm = DateTime.MinValue; collPurge = null; Relayout(); }
+                if (jobCancelArmUntil != DateTime.MinValue && DateTime.Now > jobCancelArmUntil) { jobCancelArmUntil = DateTime.MinValue; jobCancelArm = 0; Relayout(); }   // "Cancel?" timed out
                 if (colls.Count > 0 && tickCount % 3 == 0) Relayout();   // a move or delete takes things out of a collection
                 stats.Sample(tickCount % 15 == 0, WantsNet());
                 if ((disksOpen || WantsDrives()) && tickCount % 15 == 0) stats.SampleDisksAsync();

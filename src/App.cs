@@ -137,6 +137,9 @@ namespace DropDeck
             menu.Items.Add("Open island", null, delegate { Island.Peek(true); });
             miPause = new ToolStripMenuItem("Pause drag && clipboard popups", null, delegate { Paused = !Paused; miPause.Checked = Paused; });
             menu.Items.Add(miPause);
+            // running copy / move / backup / archive jobs: cancel one, or all of them
+            var miCancel = new ToolStripMenuItem("Cancel job");
+            menu.Items.Add(miCancel);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Control Center…", null, delegate { OpenSettings(); });
             menu.Items.Add("Edit settings file…", null, delegate { Start("notepad.exe", "\"" + ConfigPath + "\""); });
@@ -144,7 +147,25 @@ namespace DropDeck
             menu.Items.Add("Open logs folder", null, delegate { Start("explorer.exe", "\"" + LogDir + "\""); });
             miStartup = new ToolStripMenuItem("Start with Windows", null, delegate { Startup.Set(!Startup.IsEnabled()); miStartup.Checked = Startup.IsEnabled(); }) { Checked = Startup.IsEnabled() };
             menu.Items.Add(miStartup);
-            menu.Opening += delegate { miStartup.Checked = Startup.IsEnabled(); };
+            menu.Opening += delegate
+            {
+                miStartup.Checked = Startup.IsEnabled();
+                var run = Jobs.Running().Where(j => !j.CancelRequested).ToList();
+                miCancel.DropDownItems.Clear();
+                miCancel.Visible = run.Count > 0;
+                foreach (var j in run)
+                {
+                    int id = j.Id;
+                    string pct = j.Progress < 0 ? "" : "  (" + (int)(j.Progress * 100) + "%)";
+                    miCancel.DropDownItems.Add((j.Title ?? "Job").Replace("&", "&&") + pct, null, delegate { Jobs.Cancel(id); });
+                }
+                if (run.Count > 1)
+                {
+                    miCancel.DropDownItems.Add(new ToolStripSeparator());
+                    miCancel.DropDownItems.Add("Cancel all", null, delegate { Jobs.CancelAll(); });
+                }
+                miCancel.Text = run.Count > 1 ? "Cancel job (" + run.Count + " running)" : "Cancel job";
+            };
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, delegate { ExitThread(); });
 

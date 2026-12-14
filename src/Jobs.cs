@@ -13,7 +13,7 @@ using System.Windows.Forms;
 
 namespace DropDeck
 {
-    enum JobState { Running, Done, Failed }
+    enum JobState { Running, Done, Failed, Cancelled }
 
     class Job
     {
@@ -26,6 +26,11 @@ namespace DropDeck
         public string DoneLabel;                               // "Downloaded", "Done · To JPG" …
         public readonly List<string> Outputs = new List<string>();   // files/folders the job produced
         public DateTime Started = DateTime.Now;
+
+        // ---- cancel: asked for from the island or the tray; the job's thread stops the program and tidies up ----
+        public volatile bool CancelRequested;
+        internal Process Proc;                 // the program running right now (lock on the job)
+        public string CancelNote;              // what was left behind, for the log
 
         // ---- speed: from bytes moved (copy, move, zip …) or straight from the tool (yt-dlp, ffmpeg) ----
         public List<string> Inputs = new List<string>();
@@ -88,6 +93,10 @@ namespace DropDeck
         public string Mkdir;
         public bool ParseOutputs;   // yt-dlp / aria2: read the produced file paths from the output
         public string FallbackArgs; // tried once if the step fails (yt-dlp without aria2)
+        public string Src, Dst;     // robocopy: from where to where
+        public List<string> Names;  // robocopy: the files of this step (null = a whole folder, Src into Dst)
+        public HashSet<string> DstHad;   // robocopy with Names: which of them the destination already had
+        public List<string> Outs = new List<string>();   // files this step writes ({out:…}): removed if it's cancelled
     }
 
     class JobManager
@@ -105,6 +114,46 @@ namespace DropDeck
         }
 
         public bool AnyRunning() { lock (jobs) return jobs.Any(j => j.State == JobState.Running); }
+
+        /// <summary>Stops a running job: its program (and anything that started) is ended, unfinished output removed.</summary>
+        public bool Cancel(int id)
+        {
+            Job j;
+            lock (jobs) j = jobs.FirstOrDefault(x => x.Id == id && x.State == JobState.Running);
+            if (j == null) return false;
+            Cancel(j);
+            return true;
+        }
+
+        public void CancelAll() { foreach (var j in Running()) Cancel(j); }
+
+        internal void Cancel(Job j)
+        {
+            Process p;
+            lock (j)
+            {
+                if (j.CancelRequested || j.State != JobState.Running) return;
+                j.CancelRequested = true;
+                p = j.Proc;
+            }
+            Notify(j);
+            if (p != null) ThreadPool.QueueUserWorkItem(_ => KillTree(p));
+        }
+
+        /// <summary>Ends a program and everything it started (yt-dlp runs ffmpeg and aria2): taskkill /T, then Kill.</summary>
+        internal static void KillTree(Process p)
+        {
+            int pid;
+            try { if (p.HasExited) return; pid = p.Id; } catch { return; }
+            try
+            {
+                using (var tk = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/PID " + pid + " /T /F")
+                                              { UseShellExecute = false, CreateNoWindow = true }))
+                    tk.WaitForExit(10000);
+            }
+            catch { }
+            try { if (!p.HasExited) p.Kill(); } catch { }
+        }
 
         public void Run(ActionDef a, Content c)
         {
@@ -238,13 +287,13 @@ namespace DropDeck
                 foreach (var grp in paths.Where(p => !Directory.Exists(p)).GroupBy(p => Path.GetDirectoryName(p), StringComparer.OrdinalIgnoreCase))
                 {
                     var names = string.Join(" ", grp.Select(p => Template.Q(Path.GetFileName(p))));
-                    steps.Add(new Step { Exe = "robocopy.exe", Robocopy = true, Visible = a.showWindow,
+                    steps.Add(new Step { Exe = "robocopy.exe", Robocopy = true, Visible = a.showWindow, Src = grp.Key, Dst = dest, Names = grp.Select(p => Path.GetFileName(p)).ToList(),
                         Args = Template.Q(grp.Key) + " " + Template.Q(dest) + " " + names + " " + flags + (move ? " /MOV" : "") });
                 }
                 foreach (var d in paths.Where(p => Directory.Exists(p)))
                 {
                     string target = Path.Combine(dest, Content.NameOf(d));
-                    steps.Add(new Step { Exe = "robocopy.exe", Robocopy = true, Visible = a.showWindow,
+                    steps.Add(new Step { Exe = "robocopy.exe", Robocopy = true, Visible = a.showWindow, Src = d, Dst = target,
                         Args = Template.Q(d) + " " + Template.Q(target) + " /E " + flags + (move ? " /MOVE" : "") });
                 }
                 foreach (var p in paths) outputs.Add(Path.Combine(dest, Content.NameOf(p)));
@@ -289,7 +338,9 @@ namespace DropDeck
                         string baseDir = dest.Length > 0 ? dest : Path.GetDirectoryName(p);
                         string baseName = Template.Expand(a.outName ?? "{stem}", v, null);
                         Func<string, string> outFn = suffix => { string o = Template.Unique(Path.Combine(baseDir, baseName), suffix, reserved); outputs.Add(o); return o; };
-                        steps.Add(new Step { Exe = exe, Args = Template.Expand(args, v, outFn), Dir = Path.GetDirectoryName(p), Visible = a.showWindow });
+                        int o0 = outputs.Count;
+                        string sa = Template.Expand(args, v, outFn);
+                        steps.Add(new Step { Exe = exe, Args = sa, Dir = Path.GetDirectoryName(p), Visible = a.showWindow, Outs = outputs.Skip(o0).ToList() });
                     }
                 }
                 else
@@ -314,7 +365,9 @@ namespace DropDeck
                         outputs.Add(o);
                         return o;
                     };
-                    steps.Add(new Step { Exe = exe, Args = Template.Expand(args, v, outFn), Dir = v["firstdir"], Visible = a.showWindow });
+                    int b0 = outputs.Count;
+                    string ba = Template.Expand(args, v, outFn);
+                    steps.Add(new Step { Exe = exe, Args = ba, Dir = v["firstdir"], Visible = a.showWindow, Outs = outputs.Skip(b0).ToList() });
                     if (outputs.Count == 0 && dest.Length > 0) outputs.Add(dest);   // e.g. extract into a folder
                 }
             }
@@ -385,23 +438,28 @@ namespace DropDeck
         }
 
         /// <summary>Sizes of what goes in (files, and everything inside folders), by file name too (robocopy prints names).</summary>
-        static long Measure(IEnumerable<string> inputs, Dictionary<string, long> byName)
+        static long Measure(IEnumerable<string> inputs, Dictionary<string, long> byName, Job job)
         {
             long total = 0;
             foreach (var p in inputs)
             {
+                if (job != null && job.CancelRequested) break;
                 try
                 {
                     if (File.Exists(p)) { long l = new FileInfo(p).Length; total += l; byName[Path.GetFileName(p)] = l; }
                     else if (Directory.Exists(p))
-                        foreach (var f in new DirectoryInfo(p).EnumerateFiles("*", SearchOption.AllDirectories)) { total += f.Length; byName[f.Name] = f.Length; }
+                        foreach (var f in new DirectoryInfo(p).EnumerateFiles("*", SearchOption.AllDirectories))
+                        {
+                            if (job != null && job.CancelRequested) break;
+                            total += f.Length; byName[f.Name] = f.Length;
+                        }
                 }
                 catch { }
             }
             return total;
         }
 
-        void Execute(Job job, List<Step> steps, string mkdir)
+        internal void Execute(Job job, List<Step> steps, string mkdir)
         {
             var log = new StringBuilder();
             object logLock = new object();
@@ -411,22 +469,38 @@ namespace DropDeck
             try
             {
                 // what goes in, for speed and time left (not for downloads: their size comes from the tool)
-                if (job.Inputs.Count > 0 && steps.Any(s => s.Robocopy || !s.ParseOutputs)) job.TotalBytes = Measure(job.Inputs, sizes);
+                if (job.Inputs.Count > 0 && steps.Any(s => s.Robocopy || !s.ParseOutputs)) job.TotalBytes = Measure(job.Inputs, sizes, job);
                 if (job.TotalBytes == 0) job.TotalBytes = -1;
-                if (mkdir != null) Directory.CreateDirectory(mkdir);
+                // files a step will write that are already there (a "save as" that replaces one): never removed on cancel
+                var existed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var o in steps.SelectMany(x => x.Outs))
+                    foreach (var f in new[] { o, o + ".tmp" }) { try { if (File.Exists(f) || Directory.Exists(f)) existed.Add(f); } catch { } }
+                if (mkdir != null && !job.CancelRequested) Directory.CreateDirectory(mkdir);
                 for (int i = 0; i < steps.Count; i++)
                 {
                     var s = steps[i];
+                    if (job.CancelRequested)
+                    {
+                        lock (logLock) log.AppendLine("Cancelled before \"" + s.Exe + "\" started.").AppendLine();
+                        job.CancelNote = i == 0 ? "nothing was started" : "stopped after step " + i + " of " + steps.Count;
+                        job.State = JobState.Cancelled;
+                        break;
+                    }
                     lock (logLock) log.AppendLine("> " + s.Exe + " " + s.Args).AppendLine();
                     if (s.Mkdir != null) Directory.CreateDirectory(s.Mkdir);
                     var before = s.ParseOutputs && s.Mkdir != null ? Snapshot(s.Mkdir) : null;
+                    if (s.Robocopy && s.Names != null && s.Dst != null)
+                    {
+                        s.DstHad = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var n in s.Names) { try { if (File.Exists(Path.Combine(s.Dst, n))) s.DstHad.Add(n); } catch { } }
+                    }
                     var psi = new ProcessStartInfo(s.Exe, s.Args) { UseShellExecute = false };
                     if (!string.IsNullOrEmpty(s.Dir) && Directory.Exists(s.Dir)) psi.WorkingDirectory = s.Dir;
                     int code;
                     if (s.Visible)
                     {
                         psi.CreateNoWindow = false;
-                        using (var p = Process.Start(psi)) { p.WaitForExit(); code = p.ExitCode; }
+                        using (var p = Process.Start(psi)) { Started(job, p); p.WaitForExit(); code = p.ExitCode; Ended(job); }
                     }
                     else
                     {
@@ -534,14 +608,25 @@ namespace DropDeck
                         };
                         using (var p = Process.Start(psi))
                         {
+                            Started(job, p);
                             var t1 = Pump(p.StandardOutput, onChunk);
                             var t2 = Pump(p.StandardError, onChunk);
                             p.WaitForExit();
-                            t1.Join(); t2.Join();
+                            // a program it started can keep the output open after it's ended: don't wait on that once cancelled
+                            if (job.CancelRequested) { t1.Join(3000); t2.Join(3000); } else { t1.Join(); t2.Join(); }
                             code = p.ExitCode;
+                            Ended(job);
                         }
                     }
                     lock (logLock) log.AppendLine().AppendLine("[exit code " + code + "]").AppendLine();
+                    if (job.CancelRequested)
+                    {
+                        string note = TidyAfterCancel(job, s, before, existed, sizes);
+                        job.CancelNote = (steps.Count > 1 ? "step " + (i + 1) + " of " + steps.Count + ": " : "") + note;
+                        lock (logLock) log.AppendLine("CANCELLED: " + job.CancelNote).AppendLine();
+                        job.State = JobState.Cancelled;
+                        break;
+                    }
                     if (s.Robocopy && job.TotalBytes > 0) { copied = Math.Min(job.TotalBytes, copied); }
                     bool ok = s.Robocopy ? code < 8 : code == 0;
                     if (!ok && s.FallbackArgs != null)
@@ -575,10 +660,89 @@ namespace DropDeck
             {
                 lock (logLock) log.AppendLine().AppendLine("ERROR: " + ex);
                 job.Error = ex.Message;
-                job.State = JobState.Failed;
+                job.State = job.CancelRequested ? JobState.Cancelled : JobState.Failed;
             }
             try { lock (logLock) File.WriteAllText(job.LogPath, log.ToString(), Encoding.UTF8); } catch { }
             Notify(job);
+        }
+
+        void Started(Job job, Process p)
+        {
+            bool kill;
+            lock (job) { job.Proc = p; kill = job.CancelRequested; }
+            if (kill) KillTree(p);   // cancel came while it was starting
+        }
+
+        static void Ended(Job job) { lock (job) job.Proc = null; }
+
+        /// <summary>
+        /// After a cancelled step: removes what it left half-written, never anything that was there before the job.
+        /// Robocopy dates a file it's still copying 1980-01-01 until it's finished, so a file with that date is the
+        /// unfinished one (finished copies stay; a move leaves the not-yet-moved files where they were).
+        /// A program's {out:…} files didn't exist before (their names are made unique), so they go.
+        /// </summary>
+        internal static string TidyAfterCancel(Job job, Step s, Dictionary<string, DateTime> before, HashSet<string> existed, Dictionary<string, long> sizes)
+        {
+            var removed = new List<string>();
+            if (s.Robocopy && s.Dst != null)
+            {
+                try
+                {
+                    IEnumerable<string> cands;
+                    if (s.Names != null) cands = s.Names.Select(n => Path.Combine(s.Dst, n));
+                    else if (Directory.Exists(s.Dst))
+                        cands = Directory.EnumerateFiles(s.Dst, "*", SearchOption.AllDirectories).Where(f => sizes == null || sizes.Count == 0 || sizes.ContainsKey(Path.GetFileName(f)));
+                    else cands = new string[0];
+                    foreach (var f in cands)
+                    {
+                        try
+                        {
+                            if (!File.Exists(f)) continue;
+                            string n = Path.GetFileName(f);
+                            long want;
+                            // also a file this job created that isn't the size of its source yet (in case the date mark is missing)
+                            bool half = s.Names != null && s.DstHad != null && !s.DstHad.Contains(n) && sizes != null && sizes.TryGetValue(n, out want) && new FileInfo(f).Length != want;
+                            if (RobocopyUnfinished(f) || half) { File.Delete(f); removed.Add(f); }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+                bool moving = s.Args.IndexOf(" /MOV", StringComparison.OrdinalIgnoreCase) >= 0;
+                return (moving ? "files already moved stay moved, the rest are still where they were" : "files already copied stay")
+                       + (removed.Count > 0 ? "; removed the unfinished " + string.Join(", ", removed.Select(Path.GetFileName)) : "");
+            }
+            foreach (var o in s.Outs)
+                foreach (var f in new[] { o, o + ".tmp" })
+                {
+                    try { if (!existed.Contains(f) && File.Exists(f)) { File.Delete(f); removed.Add(f); } } catch { }
+                }
+            if (before != null && s.Mkdir != null)
+            {
+                // a download: the parts it had fetched so far
+                foreach (var f in Snapshot(s.Mkdir).Keys.Where(k => !before.ContainsKey(k) && IsPartialDownload(k)))
+                {
+                    try { if (File.Exists(f)) { File.Delete(f); removed.Add(f); } } catch { }
+                }
+            }
+            lock (job.Outputs) job.Outputs.RemoveAll(x => removed.Contains(x, StringComparer.OrdinalIgnoreCase));
+            return removed.Count > 0 ? "removed the unfinished " + string.Join(", ", removed.Select(Path.GetFileName)) : "nothing unfinished was left";
+        }
+
+        /// <summary>Robocopy's mark on a file it hasn't finished: dated 1 January 1980.</summary>
+        internal static bool RobocopyUnfinished(string f)
+        {
+            var t = File.GetLastWriteTimeUtc(f);
+            return t.Year <= 1980 && t.Year >= 1979;
+        }
+
+        static readonly Regex FormatPartRx = new Regex(@"\.f\d+\.\w+$", RegexOptions.Compiled);
+
+        internal static bool IsPartialDownload(string p)
+        {
+            string n = Path.GetFileName(p);
+            return IsTempDownload(p) || n.IndexOf(".part-Frag", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf(".temp.", StringComparison.OrdinalIgnoreCase) >= 0
+                   || FormatPartRx.IsMatch(n);
         }
 
         static readonly Regex AriaResultRx = new Regex(@"^[0-9a-f]{6}\|OK\s*\|[^|]*\|(.+)$", RegexOptions.Compiled);
@@ -624,7 +788,7 @@ namespace DropDeck
             return d;
         }
 
-        static bool IsTempDownload(string p)
+        internal static bool IsTempDownload(string p)
         {
             string e = Path.GetExtension(p).ToLowerInvariant();
             return e == ".aria2" || e == ".part" || e == ".ytdl" || e == ".temp" || e == ".tmp" || p.EndsWith(".part-Frag", StringComparison.OrdinalIgnoreCase);
