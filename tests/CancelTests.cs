@@ -2,14 +2,15 @@ using System; using System.Collections.Generic; using System.Diagnostics; using 
 namespace DropDeck {
 // Cancelling running jobs: the program (and what it started) ends, half-written output goes, nothing that was there before does.
 static class CancelTests {
-  const long Big = 3L * 1024 * 1024 * 1024;   // big enough that copying it takes seconds even on a fast disk
-  static Job RunAndCancel(JobManager jm, List<Step> steps, List<string> inputs, Func<bool> ready, string log) {
+  const long Big = 1536L * 1024 * 1024;   // real data, big enough that copying it takes a while even on a fast disk
+  static Job RunAndCancel(JobManager jm, List<Step> steps, List<string> inputs, Func<bool> ready, string log, Action atCancel = null) {
     var job = new Job { Id = 1, Title = "test", Inputs = inputs ?? new List<string>(), LogPath = log };
     var t = new Thread(() => jm.Execute(job, steps, null)) { IsBackground = true };
     t.Start();
     var sw = Stopwatch.StartNew();
     while (sw.ElapsedMilliseconds < 20000 && !ready()) Thread.Sleep(50);
     Thread.Sleep(300);
+    if (atCancel != null) atCancel();
     jm.Cancel(job);
     bool ended = t.Join(20000);
     Console.WriteLine("  cancelled after " + sw.ElapsedMilliseconds + " ms, state " + job.State + ": " + job.CancelNote);
@@ -40,19 +41,24 @@ static class CancelTests {
       string src = Path.Combine(d, "src"), dst = Path.Combine(d, "dst"); Directory.CreateDirectory(src); Directory.CreateDirectory(dst);
       string small = Path.Combine(src, "a_small.txt"), big = Path.Combine(src, "b_big.bin");
       File.WriteAllText(small, "small file");
-      using (var fs = new FileStream(big, FileMode.Create)) { fs.SetLength(Big); fs.Position = 1; fs.WriteByte(7); }
+      using (var fs = new FileStream(big, FileMode.Create)) {   // not zeros: Windows copies empty space without moving data
+        var buf = new byte[4 * 1024 * 1024]; new Random(1).NextBytes(buf);
+        for (long w = 0; w < Big; w += buf.Length) { buf[0]++; fs.Write(buf, 0, buf.Length); }
+      }
+      File.SetLastWriteTimeUtc(big, new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc));
       File.WriteAllText(Path.Combine(dst, "mine.txt"), "mine");
       Func<bool, Step> robo = move => new Step { Exe = "robocopy.exe", Robocopy = true, Src = src, Dst = dst, Names = new List<string> { "a_small.txt", "b_big.bin" },
         Args = "\"" + src + "\" \"" + dst + "\" a_small.txt b_big.bin /R:1 /W:1 /IPG:20 /NJH /NDL /NC /NS" + (move ? " /MOV" : "") };
       string dBig = Path.Combine(dst, "b_big.bin");
-      var j2 = RunAndCancel(jm, new List<Step> { robo(false) }, new List<string> { small, big }, () => File.Exists(dBig), log);
+      Action peek = () => { try { var fi = new FileInfo(dBig); Console.WriteLine("  half copy when cancelled: " + fi.Length + " bytes, dated " + fi.LastWriteTimeUtc.ToString("u")); } catch { } };
+      var j2 = RunAndCancel(jm, new List<Step> { robo(false) }, new List<string> { small, big }, () => File.Exists(dBig), log, peek);
       check(j2.State == JobState.Cancelled, "cancel: robocopy copy ends as Cancelled");
       check(File.Exists(Path.Combine(dst, "a_small.txt")) && !File.Exists(dBig), "cancel: copied file stays, half-copied one removed (" + (File.Exists(dBig) ? new FileInfo(dBig).Length + " bytes, " + File.GetLastWriteTimeUtc(dBig).ToString("u") : "gone") + ")");
       check(File.Exists(small) && File.Exists(big) && new FileInfo(big).Length == Big && File.Exists(Path.Combine(dst, "mine.txt")), "cancel: source and the destination's own files untouched");
 
       // robocopy move: the moved file is moved, the half-moved one is still in its place
-      File.Delete(Path.Combine(dst, "a_small.txt"));
-      var j3 = RunAndCancel(jm, new List<Step> { robo(true) }, new List<string> { small, big }, () => File.Exists(dBig), log);
+      File.Delete(Path.Combine(dst, "a_small.txt")); try { File.Delete(dBig); } catch { }
+      var j3 = RunAndCancel(jm, new List<Step> { robo(true) }, new List<string> { small, big }, () => File.Exists(dBig), log, peek);
       check(j3.State == JobState.Cancelled && !File.Exists(small) && File.Exists(Path.Combine(dst, "a_small.txt")), "cancel: robocopy move keeps what it already moved");
       check(File.Exists(big) && new FileInfo(big).Length == Big && !File.Exists(dBig), "cancel: the file being moved is still in its place, its half copy removed");
 

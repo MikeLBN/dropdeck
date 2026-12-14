@@ -699,9 +699,15 @@ namespace DropDeck
                         {
                             if (!File.Exists(f)) continue;
                             string n = Path.GetFileName(f);
-                            long want;
-                            // also a file this job created that isn't the size of its source yet (in case the date mark is missing)
-                            bool half = s.Names != null && s.DstHad != null && !s.DstHad.Contains(n) && sizes != null && sizes.TryGetValue(n, out want) && new FileInfo(f).Length != want;
+                            // also a file this job created that doesn't match its source yet: robocopy may set the full size first,
+                            // and gives the copy its source's date only when it's finished
+                            bool half = false;
+                            if (s.Names != null && s.DstHad != null && !s.DstHad.Contains(n) && s.Src != null)
+                            {
+                                var from = new FileInfo(Path.Combine(s.Src, n));
+                                var to = new FileInfo(f);
+                                half = from.Exists && (to.Length != from.Length || Math.Abs((to.LastWriteTimeUtc - from.LastWriteTimeUtc).TotalSeconds) > 2);
+                            }
                             if (RobocopyUnfinished(f) || half) { File.Delete(f); removed.Add(f); }
                         }
                         catch { }
