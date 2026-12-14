@@ -2,6 +2,7 @@ using System; using System.Collections.Generic; using System.Diagnostics; using 
 namespace DropDeck {
 // Cancelling running jobs: the program (and what it started) ends, half-written output goes, nothing that was there before does.
 static class CancelTests {
+  const long Big = 3L * 1024 * 1024 * 1024;   // big enough that copying it takes seconds even on a fast disk
   static Job RunAndCancel(JobManager jm, List<Step> steps, List<string> inputs, Func<bool> ready, string log) {
     var job = new Job { Id = 1, Title = "test", Inputs = inputs ?? new List<string>(), LogPath = log };
     var t = new Thread(() => jm.Execute(job, steps, null)) { IsBackground = true };
@@ -39,21 +40,21 @@ static class CancelTests {
       string src = Path.Combine(d, "src"), dst = Path.Combine(d, "dst"); Directory.CreateDirectory(src); Directory.CreateDirectory(dst);
       string small = Path.Combine(src, "a_small.txt"), big = Path.Combine(src, "b_big.bin");
       File.WriteAllText(small, "small file");
-      using (var fs = new FileStream(big, FileMode.Create)) { fs.SetLength(24L * 1024 * 1024); fs.Position = 1; fs.WriteByte(7); }
+      using (var fs = new FileStream(big, FileMode.Create)) { fs.SetLength(Big); fs.Position = 1; fs.WriteByte(7); }
       File.WriteAllText(Path.Combine(dst, "mine.txt"), "mine");
       Func<bool, Step> robo = move => new Step { Exe = "robocopy.exe", Robocopy = true, Src = src, Dst = dst, Names = new List<string> { "a_small.txt", "b_big.bin" },
-        Args = "\"" + src + "\" \"" + dst + "\" a_small.txt b_big.bin /R:1 /W:1 /IPG:60 /NJH /NDL /NC /NS" + (move ? " /MOV" : "") };
+        Args = "\"" + src + "\" \"" + dst + "\" a_small.txt b_big.bin /R:1 /W:1 /IPG:20 /NJH /NDL /NC /NS" + (move ? " /MOV" : "") };
       string dBig = Path.Combine(dst, "b_big.bin");
       var j2 = RunAndCancel(jm, new List<Step> { robo(false) }, new List<string> { small, big }, () => File.Exists(dBig), log);
       check(j2.State == JobState.Cancelled, "cancel: robocopy copy ends as Cancelled");
       check(File.Exists(Path.Combine(dst, "a_small.txt")) && !File.Exists(dBig), "cancel: copied file stays, half-copied one removed (" + (File.Exists(dBig) ? new FileInfo(dBig).Length + " bytes, " + File.GetLastWriteTimeUtc(dBig).ToString("u") : "gone") + ")");
-      check(File.Exists(small) && File.Exists(big) && new FileInfo(big).Length == 24L * 1024 * 1024 && File.Exists(Path.Combine(dst, "mine.txt")), "cancel: source and the destination's own files untouched");
+      check(File.Exists(small) && File.Exists(big) && new FileInfo(big).Length == Big && File.Exists(Path.Combine(dst, "mine.txt")), "cancel: source and the destination's own files untouched");
 
       // robocopy move: the moved file is moved, the half-moved one is still in its place
       File.Delete(Path.Combine(dst, "a_small.txt"));
       var j3 = RunAndCancel(jm, new List<Step> { robo(true) }, new List<string> { small, big }, () => File.Exists(dBig), log);
       check(j3.State == JobState.Cancelled && !File.Exists(small) && File.Exists(Path.Combine(dst, "a_small.txt")), "cancel: robocopy move keeps what it already moved");
-      check(File.Exists(big) && new FileInfo(big).Length == 24L * 1024 * 1024 && !File.Exists(dBig), "cancel: the file being moved is still in its place, its half copy removed");
+      check(File.Exists(big) && new FileInfo(big).Length == Big && !File.Exists(dBig), "cancel: the file being moved is still in its place, its half copy removed");
 
       Check2(check);
     } finally { try { Directory.Delete(d, true); } catch { } }
