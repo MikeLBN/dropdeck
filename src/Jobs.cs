@@ -95,7 +95,7 @@ namespace DropDeck
         public string FallbackArgs; // tried once if the step fails (yt-dlp without aria2)
         public string Src, Dst;     // robocopy: from where to where
         public List<string> Names;  // robocopy: the files of this step (null = a whole folder, Src into Dst)
-        public HashSet<string> DstHad;   // robocopy with Names: which of them the destination already had
+        public HashSet<string> DstHad;   // robocopy: files (relative to Dst) the destination already had before it ran
         public List<string> Outs = new List<string>();   // files this step writes ({out:…}): removed if it's cancelled
     }
 
@@ -489,11 +489,7 @@ namespace DropDeck
                     lock (logLock) log.AppendLine("> " + s.Exe + " " + s.Args).AppendLine();
                     if (s.Mkdir != null) Directory.CreateDirectory(s.Mkdir);
                     var before = s.ParseOutputs && s.Mkdir != null ? Snapshot(s.Mkdir) : null;
-                    if (s.Robocopy && s.Names != null && s.Dst != null)
-                    {
-                        s.DstHad = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        foreach (var n in s.Names) { try { if (File.Exists(Path.Combine(s.Dst, n))) s.DstHad.Add(n); } catch { } }
-                    }
+                    if (s.Robocopy && s.Dst != null) s.DstHad = new HashSet<string>(DstFiles(s), StringComparer.OrdinalIgnoreCase);
                     var psi = new ProcessStartInfo(s.Exe, s.Args) { UseShellExecute = false };
                     if (!string.IsNullOrEmpty(s.Dir) && Directory.Exists(s.Dir)) psi.WorkingDirectory = s.Dir;
                     int code;
@@ -677,8 +673,8 @@ namespace DropDeck
 
         /// <summary>
         /// After a cancelled step: removes what it left half-written, never anything that was there before the job.
-        /// Robocopy dates a file it's still copying 1980-01-01 until it's finished, so a file with that date is the
-        /// unfinished one (finished copies stay; a move leaves the not-yet-moved files where they were).
+        /// Robocopy: a file this step created that doesn't match its source yet is the unfinished one (finished copies
+        /// stay; a move leaves the not-yet-moved files where they were). Files the destination had before are never touched.
         /// A program's {out:…} files didn't exist before (their names are made unique), so they go.
         /// </summary>
         internal static string TidyAfterCancel(Job job, Step s, Dictionary<string, DateTime> before, HashSet<string> existed, Dictionary<string, long> sizes)
@@ -688,27 +684,21 @@ namespace DropDeck
             {
                 try
                 {
-                    IEnumerable<string> cands;
-                    if (s.Names != null) cands = s.Names.Select(n => Path.Combine(s.Dst, n));
-                    else if (Directory.Exists(s.Dst))
-                        cands = Directory.EnumerateFiles(s.Dst, "*", SearchOption.AllDirectories).Where(f => sizes == null || sizes.Count == 0 || sizes.ContainsKey(Path.GetFileName(f)));
-                    else cands = new string[0];
-                    foreach (var f in cands)
+                    // copies get their source's date unless the flags say otherwise (/COPY: without T)
+                    var cm = Regex.Match(s.Args, @"/COPY:(\w+)", RegexOptions.IgnoreCase);
+                    bool keepsDates = !cm.Success || cm.Groups[1].Value.IndexOf('T') >= 0 || cm.Groups[1].Value.IndexOf('t') >= 0;
+                    foreach (var rel in DstFiles(s).ToList())
                     {
                         try
                         {
-                            if (!File.Exists(f)) continue;
-                            string n = Path.GetFileName(f);
-                            // also a file this job created that doesn't match its source yet: robocopy may set the full size first,
-                            // and gives the copy its source's date only when it's finished
-                            bool half = false;
-                            if (s.Names != null && s.DstHad != null && !s.DstHad.Contains(n) && s.Src != null)
-                            {
-                                var from = new FileInfo(Path.Combine(s.Src, n));
-                                var to = new FileInfo(f);
-                                half = from.Exists && (to.Length != from.Length || Math.Abs((to.LastWriteTimeUtc - from.LastWriteTimeUtc).TotalSeconds) > 2);
-                            }
-                            if (RobocopyUnfinished(f) || half) { File.Delete(f); removed.Add(f); }
+                            if (s.DstHad != null && s.DstHad.Contains(rel)) continue;   // it was there before: never removed
+                            string f = Path.Combine(s.Dst, rel);
+                            // robocopy gives a copy its full size up front and its source's date only once it's finished
+                            var from = new FileInfo(Path.Combine(s.Src ?? "", rel));
+                            var to = new FileInfo(f);
+                            bool half = RobocopyUnfinished(f) || (from.Exists && (to.Length != from.Length
+                                        || (keepsDates && Math.Abs((to.LastWriteTimeUtc - from.LastWriteTimeUtc).TotalSeconds) > 2)));
+                            if (half) { File.Delete(f); removed.Add(f); }
                         }
                         catch { }
                     }
@@ -735,7 +725,22 @@ namespace DropDeck
             return removed.Count > 0 ? "removed the unfinished " + string.Join(", ", removed.Select(Path.GetFileName)) : "nothing unfinished was left";
         }
 
-        /// <summary>Robocopy's mark on a file it hasn't finished: dated 1 January 1980.</summary>
+        /// <summary>The files of a robocopy step at its destination, relative to it (its named files, or the whole folder).</summary>
+        static IEnumerable<string> DstFiles(Step s)
+        {
+            if (s.Names != null)
+            {
+                foreach (var n in s.Names) { bool e = false; try { e = File.Exists(Path.Combine(s.Dst, n)); } catch { } if (e) yield return n; }
+                yield break;
+            }
+            if (!Directory.Exists(s.Dst)) yield break;
+            string root = s.Dst.TrimEnd('\\') + "\\";
+            IEnumerable<string> all;
+            try { all = Directory.EnumerateFiles(s.Dst, "*", SearchOption.AllDirectories).ToList(); } catch { yield break; }
+            foreach (var f in all) if (f.StartsWith(root, StringComparison.OrdinalIgnoreCase)) yield return f.Substring(root.Length);
+        }
+
+        /// <summary>Robocopy's mark on a file it hasn't finished in restartable mode: dated 1 January 1980.</summary>
         internal static bool RobocopyUnfinished(string f)
         {
             var t = File.GetLastWriteTimeUtc(f);

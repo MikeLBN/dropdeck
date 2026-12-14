@@ -56,6 +56,14 @@ static class CancelTests {
       check(File.Exists(Path.Combine(dst, "a_small.txt")) && !File.Exists(dBig), "cancel: copied file stays, half-copied one removed (" + (File.Exists(dBig) ? new FileInfo(dBig).Length + " bytes, " + File.GetLastWriteTimeUtc(dBig).ToString("u") : "gone") + ")");
       check(File.Exists(small) && File.Exists(big) && new FileInfo(big).Length == Big && File.Exists(Path.Combine(dst, "mine.txt")), "cancel: source and the destination's own files untouched");
 
+      // robocopy of a whole folder (/E): same, inside the copied folder
+      string tgt = Path.Combine(d, "dst2", "src"); Directory.CreateDirectory(tgt); File.WriteAllText(Path.Combine(tgt, "mine.txt"), "mine");
+      string tBig = Path.Combine(tgt, "b_big.bin");
+      var jf = RunAndCancel(jm, new List<Step> { new Step { Exe = "robocopy.exe", Robocopy = true, Src = src, Dst = tgt,
+        Args = "\"" + src + "\" \"" + tgt + "\" /E /R:1 /W:1 /NJH /NDL /NC /NS" } }, new List<string> { src }, () => File.Exists(tBig), log);
+      check(jf.State == JobState.Cancelled && File.Exists(Path.Combine(tgt, "a_small.txt")) && !File.Exists(tBig) && File.Exists(Path.Combine(tgt, "mine.txt")),
+            "cancel: folder copy keeps copied files and the folder's own, removes the half-copied one");
+
       // robocopy move: the moved file is moved, the half-moved one is still in its place
       File.Delete(Path.Combine(dst, "a_small.txt")); try { File.Delete(dBig); } catch { }
       var j3 = RunAndCancel(jm, new List<Step> { robo(true) }, new List<string> { small, big }, () => File.Exists(dBig), log, peek);
