@@ -24,7 +24,7 @@ namespace DropDeck
         Detector detector;
         ClipWatcher clip;
         NotifyIcon tray;
-        ToolStripMenuItem miPause, miStartup;
+        ToolStripMenuItem miPause, miStartup, miStealth;
         FileSystemWatcher fsw;
         readonly System.Windows.Forms.Timer reloadT = new System.Windows.Forms.Timer { Interval = 400 };
         readonly System.Windows.Forms.Timer updateT = new System.Windows.Forms.Timer { Interval = 20000 };
@@ -137,6 +137,8 @@ namespace DropDeck
             menu.Items.Add("Open island", null, delegate { Island.Peek(true); });
             miPause = new ToolStripMenuItem("Pause drag && clipboard popups", null, delegate { Paused = !Paused; miPause.Checked = Paused; });
             menu.Items.Add(miPause);
+            miStealth = new ToolStripMenuItem("Stealth (show only when the mouse is near)", null, delegate { Island.ToggleStealth(); });
+            menu.Items.Add(miStealth);
             // running copy / move / backup / archive jobs: cancel one, or all of them
             var miCancel = new ToolStripMenuItem("Cancel job");
             menu.Items.Add(miCancel);
@@ -150,6 +152,7 @@ namespace DropDeck
             menu.Opening += delegate
             {
                 miStartup.Checked = Startup.IsEnabled();
+                miStealth.Checked = Cfg.island.stealth;
                 var run = Jobs.Running().Where(j => !j.CancelRequested).ToList();
                 miCancel.DropDownItems.Clear();
                 miCancel.Visible = run.Count > 0;
@@ -167,7 +170,8 @@ namespace DropDeck
                 miCancel.Text = run.Count > 1 ? "Cancel job (" + run.Count + " running)" : "Cancel job";
             };
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Exit", null, delegate { ExitThread(); });
+            // after the menu has closed (quitting from inside its own click tears the tray icon down under it)
+            menu.Items.Add("Quit DropDeck", null, delegate { QuitSoon(); });
 
             tray = new NotifyIcon { Text = "DropDeck " + BuildInfo.Version, Icon = MakeIcon(), ContextMenuStrip = menu, Visible = true };
             tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) Island.Peek(true); };
@@ -276,6 +280,31 @@ namespace DropDeck
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
 
         volatile bool exitingForUpdate;
+        int quitting;
+        internal const int QuitForcedCode = 3;   // the process had to be ended (the tests tell it from a clean exit)
+
+        /// <summary>Quit for good (tray menu, the island's right-click menu). Whatever happens on the way out, the process
+        /// ends: if closing down gets stuck or fails, it's ended after a few seconds anyway, so the next start isn't blocked.</summary>
+        public void Quit()
+        {
+            if (Interlocked.Exchange(ref quitting, 1) == 1) return;
+            new Thread(() => { Thread.Sleep(5000); Program.Log(new Exception("Quit: closing down took too long, ending the process")); Environment.Exit(QuitForcedCode); }) { IsBackground = true, Name = "quit" }.Start();
+            try { ExitThread(); }
+            catch (Exception ex) { Program.Log(ex); Environment.Exit(0); }
+        }
+
+        /// <summary>Quit once the click that asked for it is done (the menu it came from is torn down while quitting).</summary>
+        public void QuitSoon()
+        {
+            try { if (Island != null && Island.IsHandleCreated && !Island.IsDisposed) { Island.BeginInvoke((MethodInvoker)Quit); return; } }
+            catch { }
+            Quit();
+        }
+
+        static void Safely(Action a)
+        {
+            try { a(); } catch (Exception ex) { Program.Log(ex); }
+        }
 
         protected override void ExitThreadCore()
         {
@@ -292,13 +321,16 @@ namespace DropDeck
                 }
             }
             catch { }
-            SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
-            if (tray != null) { tray.Visible = false; tray.Dispose(); }
-            if (detector != null) detector.Dispose();
-            if (clip != null) clip.Dispose();
-            if (Media != null) Media.Dispose();
-            if (fsw != null) fsw.Dispose();
-            Island.Close();
+            // each step on its own: one that fails mustn't keep the app running (it used to stop here, half closed)
+            Safely(() => SystemEvents.DisplaySettingsChanged -= OnDisplayChanged);
+            Safely(() => { updateT.Stop(); reloadT.Stop(); });
+            Safely(() => { if (tray != null) { tray.Visible = false; tray.Dispose(); } });
+            Safely(() => { if (detector != null) detector.Dispose(); });
+            Safely(() => { if (clip != null) clip.Dispose(); });
+            Safely(() => { if (Media != null) Media.Dispose(); });
+            Safely(() => { if (fsw != null) { fsw.EnableRaisingEvents = false; fsw.Dispose(); } });
+            Safely(() => Island.Close());
+            Safely(() => { if (!Island.IsDisposed) Island.Dispose(); });   // Close leaves a never-shown (stealth-hidden) form undisposed
             base.ExitThreadCore();
         }
     }
@@ -467,6 +499,8 @@ namespace DropDeck
                 }
                 Application.Run(app);
             }
+            // nothing more to do: don't wait for anything still running in the background (a job's thread, a COM callback)
+            Environment.Exit(0);
         }
 
         static int IntArg(string[] args, string name)

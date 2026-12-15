@@ -558,6 +558,7 @@ namespace DropDeck
             Row(c, "Show what's playing", "Album art, title and time left. Opens to controls, seek bar and the source app.", Toggle(i.media, v => i.media = v));
             Row(c, "Clock size", "The closed island / notch while it shows just the clock (media, timers and pop-ups keep the normal size)", SliderBox(50, 200, i.closedScale * 100, 5, v => v.ToString("0") + "%", v => i.closedScale = v / 100));
             Row(c, "Opacity under the mouse", "It fades so you can click what's underneath", SliderBox(0, 100, i.ghostOpacity * 100, 5, v => v.ToString("0") + "%", v => i.ghostOpacity = v / 100));
+            Row(c, "Stealth", "Hidden while there's nothing to show; appears when the mouse comes near. Same as Stealth in the island's right-click menu", Toggle(i.stealth, v => i.stealth = v));
 
             Caption("Opened island");
             c = Card();

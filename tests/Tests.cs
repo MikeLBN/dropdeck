@@ -6,6 +6,7 @@ static class TestMain {
   static void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
   [STAThread]
   public static int Main(string[] argv) {
+    if (argv.Length > 0 && argv[0] == "--quit-test") return StealthTests.QuitChild();
     if (argv.Length > 1 && argv[0] == "--preview") return Preview.Run(argv[1], argv.Length > 2 ? argv[2] : null);
     var cfg = Config.Parse(Config.DefaultJson());
     Check(cfg.actions.Count == 25, "actions parsed: " + cfg.actions.Count);
@@ -135,6 +136,7 @@ static class TestMain {
 
     ResourceTests.Run(Check);
     CancelTests.Run(Check);
+    StealthTests.Run(Check);
 
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;

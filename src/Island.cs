@@ -115,6 +115,7 @@ namespace DropDeck
         float mediaY = -1, jobsY, clipY;
         DateTime clipUntil, outsideSince = DateTime.MinValue, graceUntil = DateTime.MinValue, lastPlaying = DateTime.MinValue;
         bool ghost, dwellArmed, fullscreen, buttonDown;
+        bool stealthNear;   // stealth: the mouse is around the closed island (inside the area the mouse hook watches for it)
         string flashText; DateTime flashUntil; bool flashNeutral;   // neutral: a grey × (cancelled), not a green tick
         int jobCancelArm; DateTime jobCancelArmUntil;                // a job's × was clicked once: "Cancel?" for 3 s
         bool alertOn; string alertText, alertLog;
@@ -430,6 +431,29 @@ namespace DropDeck
             if (z == null || z.Move != move || z.Wheel != wheel) HookZone = new HookZone(move, wheel);
         }
 
+        /// <summary>Is the mouse around the closed island: in the area the hook watches for it (the pill, room to spare,
+        /// and the screen edge above / below it). The hook also passes on the first move after leaving it, so this ends reliably.</summary>
+        bool InHookZone(int x, int y)
+        {
+            var z = HookZone;
+            return z != null && z.Move.Contains(x, y);
+        }
+
+        /// <summary>
+        /// Stealth: the closed island is hidden while it would show just the clock and the mouse isn't around it.
+        /// Anything worth seeing still shows: jobs, pop-ups (volume, Caps Lock…), messages, timers, what's playing,
+        /// the microphone / camera in use, a drag, the clipboard, alarms, the opened or kept-open island.
+        /// </summary>
+        internal static bool StealthHides(bool stealth, bool idle, bool clockOnly, bool privacyIcons, bool near)
+        {
+            return stealth && idle && clockOnly && !privacyIcons && !near;
+        }
+
+        bool StealthHidden()
+        {
+            return StealthHides(cfg.island.stealth, Mode == Mode.Idle, ClockOnly(), PrivacyIconsW() > 0, stealthNear);
+        }
+
         // ---- giving memory back after a while of doing nothing -----------------------------------
         DateTime lastBusy = DateTime.Now;
         bool trimmed;
@@ -601,8 +625,10 @@ namespace DropDeck
         public void OnGlobalMouseMove(int x, int y)
         {
             if (Mode != Mode.Idle || scr == null) return;
+            bool near = cfg.island.stealth && InHookZone(x, y);
+            if (near != stealthNear) { stealthNear = near; UpdateAlphaTarget(); Kick(); }
             RectangleF s = ShapeScreen(false);
-            bool inside = alpha > 0.05f && s.Contains(x, y);
+            bool inside = (alpha > 0.05f || near) && s.Contains(x, y);   // stealth: it's fading in under the mouse
             if (inside != ghost) { ghost = inside; UpdateAlphaTarget(); Kick(); }
 
             bool atEdge = cfg.Bottom ? y >= scr.Bounds.Bottom - 2 : y <= scr.Bounds.Top + 1;
@@ -767,6 +793,7 @@ namespace DropDeck
             if (m != Mode.Idle) { lastBusy = DateTime.Now; trimmed = false; }
             SetClickThrough(m == Mode.Idle);
             PublishHookZone();
+            if (m == Mode.Idle) stealthNear = cfg.island.stealth && InHookZone(Cursor.Position.X, Cursor.Position.Y);   // just closed under the mouse: stays until it moves away
             Relayout();
         }
 
@@ -785,6 +812,7 @@ namespace DropDeck
             {
                 if (fullscreen && cfg.hideInFullscreen && !OsdActive()) alphaT = 0f;   // system pop-ups still show briefly
                 else if (!cfg.island.enabled && !busy) alphaT = 0f;
+                else if (StealthHidden()) alphaT = 0f;
                 else alphaT = ghost ? (float)cfg.island.ghostOpacity : 1f;
             }
             else alphaT = 1f;
@@ -4145,7 +4173,8 @@ namespace DropDeck
         }
 
         // ---- right-click: the island itself turns into the menu ----
-        static readonly string[][] MenuItems = { new[] { "m-keep", "pin", "Keep open" }, new[] { "m-cc", "settings", "Control Center" }, new[] { "m-close", "x", "Close" } };
+        // switches first, then Control Center, then Quit (right-click again or move the mouse away to just close the menu)
+        internal static readonly string[][] MenuItems = { new[] { "m-keep", "pin", "Keep open" }, new[] { "m-stealth", "eye-off", "Stealth" }, new[] { "m-cc", "settings", "Control Center" }, new[] { "m-quit", "power", "Quit DropDeck" } };
 
         void ShowMenu()
         {
@@ -4171,10 +4200,10 @@ namespace DropDeck
                 if (hi > 0.01f) Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(28 * hi), 255, 255, 255), ca));
                 Theme.GlyphAt(g, it[1], T.IconSmall, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), r.X + 20, r.Y + r.Height / 2);
                 Theme.Text(g, it[2], T.Body, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 40, r.Y, r.Width - 90, r.Height), StringAlignment.Near, false);
-                if (it[0] == "m-keep")
+                if (it[0] == "m-keep" || it[0] == "m-stealth")
                 {
                     // a switch, like everywhere else
-                    bool on = cfg.island.keepOpen;
+                    bool on = it[0] == "m-keep" ? cfg.island.keepOpen : cfg.island.stealth;
                     var sw2 = new RectangleF(r.Right - 46, r.Y + (r.Height - 20) / 2, 36, 20);
                     Theme.Fill(g, sw2, 10, Theme.A(on ? accent : Color.FromArgb(60, 255, 255, 255), ca));
                     Theme.Circle(g, on ? sw2.Right - 10 : sw2.X + 10, sw2.Y + 10, 8, Theme.A(Color.White, ca));
@@ -4191,15 +4220,28 @@ namespace DropDeck
                     app.SaveConfig();
                     Kick();   // the switch flips; the menu stays so you see it
                     return;
+                case "m-stealth":
+                    ToggleStealth();
+                    return;
                 case "m-cc":
                     SetMode(Mode.Idle);
                     App.OpenSettings();
                     return;
-                case "m-close":
-                    if (cfg.island.keepOpen) { cfg.island.keepOpen = false; app.SaveConfig(); }
-                    SetMode(Mode.Idle);
+                case "m-quit":
+                    // after this click is done with: the island closes as part of quitting
+                    app.QuitSoon();
                     return;
             }
+        }
+
+        /// <summary>Stealth on / off (island menu, tray menu). Turned on, it stays while the mouse is around it.</summary>
+        public void ToggleStealth()
+        {
+            cfg.island.stealth = !cfg.island.stealth;
+            stealthNear = cfg.island.stealth && (Mode != Mode.Idle || InHookZone(Cursor.Position.X, Cursor.Position.Y));
+            app.SaveConfig();
+            UpdateAlphaTarget();
+            Kick();
         }
 
         void KeepOnTop()

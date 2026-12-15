@@ -39,6 +39,7 @@ namespace DropDeck
         public bool showDate = false;
         public bool media = true;
         public bool keepOpen;          // pinned: the opened island stays open
+        public bool stealth;           // closed island hidden while it shows just the clock; appears when the mouse comes near
         public bool tools = true;      // stopwatch, timer, alarms (click the time in the opened island)
         public bool privacy = true;    // (old) camera / microphone switches; now the quick list
         public List<string> quick;     // quick settings under the date: mic, cam, bluetooth, hotspot, nightlight, airplane
@@ -316,7 +317,7 @@ namespace DropDeck
             var isl = new List<KeyValuePair<string, object>>();
             var i = c.island;
             Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);
-            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); Add(isl, "tileSizes", i.tileSizes); Add(isl, "order", i.order); Add(isl, "place", i.place); Add(isl, "style", i.style);
+            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "stealth", i.stealth); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); Add(isl, "tileSizes", i.tileSizes); Add(isl, "order", i.order); Add(isl, "place", i.place); Add(isl, "style", i.style);
             Add(isl, "notifyPower", i.notifyPower); Add(isl, "notifyBattery", i.notifyBattery); Add(isl, "notifyAudio", i.notifyAudio); Add(isl, "notifyLocks", i.notifyLocks); Add(isl, "notifyBluetooth", i.notifyBluetooth); Add(isl, "info", i.info);
             Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "closedScale", i.closedScale); Add(isl, "notesCollapsed", i.notesCollapsed); Add(isl, "monitor", i.monitor);
             Add(root, "island", isl);
