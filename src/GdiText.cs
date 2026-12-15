@@ -54,7 +54,25 @@ namespace DropDeck
         static IntPtr dc;
         static readonly Dictionary<string, IntPtr> fonts = new Dictionary<string, IntPtr>();
         static readonly Dictionary<string, KeyValuePair<string, int>> faces = new Dictionary<string, KeyValuePair<string, int>>();
-        static readonly Dictionary<string, Bitmap> masks = new Dictionary<string, Bitmap>();
+        static readonly Dictionary<string, MaskEntry> masks = new Dictionary<string, MaskEntry>();
+
+        /// <summary>
+        /// A drawn piece of text, cut down to where there is ink (a short number in a wide box keeps only its own few
+        /// pixels), with its tinted copies. X, Y: where the cut-out sits in the box. Bmp null: nothing to draw.
+        /// </summary>
+        sealed class MaskEntry
+        {
+            public Bitmap Bmp;
+            public int X, Y;
+            public long Used;
+            public long Bytes;
+            public Dictionary<int, Bitmap> Tinted;
+        }
+
+        // The cache is kept to a memory budget: when it's over, the texts used longest ago go first.
+        // (It used to be 400 texts at full box size, tinted copies on top, then all thrown away at once.)
+        const long Budget = 12L << 20;
+        static long cacheBytes, useClock;
 
         static IntPtr DC
         {
@@ -73,10 +91,35 @@ namespace DropDeck
             foreach (var h in fonts.Values) Native.DeleteObject(h);
             fonts.Clear();
             faces.Clear();
-            ClearTinted();
-            foreach (var b in masks.Values) b.Dispose();
+            foreach (var e in masks.Values) Free(e);
             masks.Clear();
+            cacheBytes = 0;
         }
+
+        static void Free(MaskEntry e)
+        {
+            if (e.Tinted != null) foreach (var b in e.Tinted.Values) b.Dispose();
+            if (e.Bmp != null) e.Bmp.Dispose();
+            e.Tinted = null; e.Bmp = null;
+        }
+
+        /// <summary>Over budget: drop the texts used longest ago until the cache is down to half of it.</summary>
+        static void Evict()
+        {
+            if (cacheBytes <= Budget) return;
+            foreach (var kv in masks.OrderBy(x => x.Value.Used).ToList())
+            {
+                if (cacheBytes <= Budget / 2) break;
+                if (kv.Value.Used == useClock) continue;   // the one just made, about to be drawn
+                cacheBytes -= kv.Value.Bytes;
+                Free(kv.Value);
+                masks.Remove(kv.Key);
+            }
+        }
+
+        /// <summary>Cache size in bytes (tests).</summary>
+        internal static long CacheBytes { get { return cacheBytes; } }
+        internal static int CacheCount { get { return masks.Count; } }
 
         static IntPtr Create(string face, int heightPx, int weight)
         {
@@ -234,13 +277,12 @@ namespace DropDeck
             return sz.cx / Scale;
         }
 
-        /// <summary>Premultiplied white mask (alpha = coverage), w × h device pixels.</summary>
-        public static Bitmap Mask(string s, TFont f, int w, int h, float devPx, StringAlignment align, bool wrap)
+        /// <summary>Premultiplied white mask (alpha = coverage) of text drawn in a w × h device-pixel box, cut to its ink.</summary>
+        static MaskEntry Mask(string s, TFont f, int w, int h, float devPx, StringAlignment align, bool wrap)
         {
             string key = s + "\u0001" + f.Family + "|" + f.Weight + "|" + Math.Round(devPx, 2) + "|" + w + "x" + h + "|" + (int)align + (wrap ? "w" : "");
-            Bitmap bmp;
-            if (masks.TryGetValue(key, out bmp)) return bmp;
-            if (masks.Count > 400) { ClearTinted(); foreach (var b in masks.Values) b.Dispose(); masks.Clear(); }
+            MaskEntry e;
+            if (masks.TryGetValue(key, out e)) { e.Used = ++useClock; return e; }
 
             var bi = new Native.BITMAPINFOHEADER();
             bi.biSize = Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER));
@@ -259,32 +301,52 @@ namespace DropDeck
 
             var px = new int[w * h];
             Marshal.Copy(bits, px, 0, px.Length);
-            for (int i = 0; i < px.Length; i++)
-            {
-                int v = px[i];
-                int a = Math.Max((v >> 16) & 0xFF, Math.Max((v >> 8) & 0xFF, v & 0xFF));
-                px[i] = (a << 24) | (a << 16) | (a << 8) | a;
-            }
             Native.SelectObject(DC, oldF);
             Native.SelectObject(DC, oldB);
             Native.DeleteObject(hb);
 
-            bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-            var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-            for (int y = 0; y < h; y++) Marshal.Copy(px, y * w, data.Scan0 + y * data.Stride, w);
-            bmp.UnlockBits(data);
-            masks[key] = bmp;
-            return bmp;
+            // coverage, and the box around the ink
+            int x0 = w, y0 = h, x1 = -1, y1 = -1;
+            for (int y = 0; y < h; y++)
+            {
+                int row = y * w;
+                for (int x = 0; x < w; x++)
+                {
+                    int v = px[row + x];
+                    int a = Math.Max((v >> 16) & 0xFF, Math.Max((v >> 8) & 0xFF, v & 0xFF));
+                    if (a == 0) { px[row + x] = 0; continue; }
+                    px[row + x] = (a << 24) | (a << 16) | (a << 8) | a;
+                    if (x < x0) x0 = x;
+                    if (x > x1) x1 = x;
+                    if (y < y0) y0 = y;
+                    y1 = y;
+                }
+            }
+
+            e = new MaskEntry { Used = ++useClock };
+            if (x1 >= 0)
+            {
+                int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+                var bmp = new Bitmap(cw, ch, PixelFormat.Format32bppPArgb);
+                var data = bmp.LockBits(new Rectangle(0, 0, cw, ch), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                for (int y = 0; y < ch; y++) Marshal.Copy(px, (y0 + y) * w + x0, data.Scan0 + y * data.Stride, cw);
+                bmp.UnlockBits(data);
+                e.Bmp = bmp; e.X = x0; e.Y = y0;
+                e.Bytes = (long)cw * ch * 4;
+            }
+            e.Bytes += 64;   // the entry itself, so empty texts count for something too
+            masks[key] = e;
+            cacheBytes += e.Bytes;
+            Evict();
+            return e;
         }
 
-        static readonly Dictionary<Bitmap, Dictionary<int, Bitmap>> tinted = new Dictionary<Bitmap, Dictionary<int, Bitmap>>();
-
-        static Bitmap Tinted(Bitmap mask, Color c)
+        static Bitmap Tinted(MaskEntry e, Color c)
         {
-            Dictionary<int, Bitmap> byColor;
-            if (!tinted.TryGetValue(mask, out byColor)) { byColor = new Dictionary<int, Bitmap>(); tinted[mask] = byColor; }
+            if (e.Tinted == null) e.Tinted = new Dictionary<int, Bitmap>();
             Bitmap b;
-            if (byColor.TryGetValue(c.ToArgb(), out b)) return b;
+            if (e.Tinted.TryGetValue(c.ToArgb(), out b)) return b;
+            var mask = e.Bmp;
             int w = mask.Width, h = mask.Height;
             var src = mask.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
             var px = new int[w * h];
@@ -299,14 +361,11 @@ namespace DropDeck
             var dst = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
             for (int y = 0; y < h; y++) Marshal.Copy(px, y * w, dst.Scan0 + y * dst.Stride, w);
             b.UnlockBits(dst);
-            byColor[c.ToArgb()] = b;
+            e.Tinted[c.ToArgb()] = b;
+            long add = (long)w * h * 4;
+            e.Bytes += add;
+            cacheBytes += add;
             return b;
-        }
-
-        static void ClearTinted()
-        {
-            foreach (var d in tinted.Values) foreach (var b in d.Values) b.Dispose();
-            tinted.Clear();
         }
 
         /// <summary>Draws text in logical coordinates under the Graphics' current scale/translate transform, pixel-snapped.</summary>
@@ -319,7 +378,11 @@ namespace DropDeck
             int x = (int)Math.Round(r.X * sx + e[4]), y = (int)Math.Round(r.Y * sy + e[5]);
             int w = (int)Math.Ceiling(r.Width * sx), h = (int)Math.Ceiling(r.Height * sy);
             if (w <= 0 || h <= 0) return;
-            var mask = Mask(s, f, w, h, f.Px * sy, align, wrap);
+            var me = Mask(s, f, w, h, f.Px * sy, align, wrap);
+            var mask = me.Bmp;
+            if (mask == null) return;   // nothing visible (spaces)
+            var dest = new Rectangle(x + me.X, y + me.Y, mask.Width, mask.Height);
+            int mw = mask.Width, mh = mask.Height;
             var st = g.Save();
             g.ResetTransform();
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
@@ -327,7 +390,7 @@ namespace DropDeck
             if (c.A == 255)
             {
                 // fully opaque colour (most frames): a cached pre-tinted copy, drawn on the fast path
-                g.DrawImage(Tinted(mask, c), new Rectangle(x, y, w, h), 0, 0, w, h, GraphicsUnit.Pixel);
+                g.DrawImage(Tinted(me, c), dest, 0, 0, mw, mh, GraphicsUnit.Pixel);
                 g.Restore(st);
                 return;
             }
@@ -342,7 +405,7 @@ namespace DropDeck
                     new float[] { c.R / 255f, c.G / 255f, c.B / 255f, 0, 1 }
                 });
                 ia.SetColorMatrix(cm);
-                g.DrawImage(mask, new Rectangle(x, y, w, h), 0, 0, w, h, GraphicsUnit.Pixel, ia);
+                g.DrawImage(mask, dest, 0, 0, mw, mh, GraphicsUnit.Pixel, ia);
             }
             g.Restore(st);
         }
