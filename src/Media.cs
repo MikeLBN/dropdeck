@@ -112,18 +112,41 @@ namespace DropDeck
             catch { return false; }
         }
 
+        // Reflection lookups are slow and these run for every media source every second: look each one up once.
+        // (Only the media thread uses them, but a lock keeps that from mattering.)
+        static readonly Dictionary<Type, MethodInfo> asTaskFor = new Dictionary<Type, MethodInfo>();
+        static readonly Dictionary<Type, PropertyInfo> resultOf = new Dictionary<Type, PropertyInfo>();
+        static readonly Dictionary<string, MethodInfo> methods = new Dictionary<string, MethodInfo>();
+        static readonly Dictionary<string, PropertyInfo> props = new Dictionary<string, PropertyInfo>();
+
         object Await(object op, Type opType)
         {
             if (op == null) return null;
-            Type t = opType.GetGenericArguments()[0];
-            var task = (Task)asTaskOp.MakeGenericMethod(t).Invoke(null, new[] { op });
+            MethodInfo asTask;
+            lock (asTaskFor)
+                if (!asTaskFor.TryGetValue(opType, out asTask)) asTaskFor[opType] = asTask = asTaskOp.MakeGenericMethod(opType.GetGenericArguments()[0]);
+            var task = (Task)asTask.Invoke(null, new[] { op });
             if (!task.Wait(3000)) return null;
-            return task.GetType().GetProperty("Result").GetValue(task, null);
+            PropertyInfo res;
+            var tt = task.GetType();
+            lock (resultOf)
+                if (!resultOf.TryGetValue(tt, out res)) resultOf[tt] = res = tt.GetProperty("Result");
+            return res.GetValue(task, null);
+        }
+
+        static MethodInfo Method(Type type, string name, int argc)
+        {
+            string key = type.FullName + "." + name + "/" + argc;
+            MethodInfo mi;
+            lock (methods)
+                if (!methods.TryGetValue(key, out mi))
+                    methods[key] = mi = argc < 0 ? type.GetMethod(name) : type.GetMethods().First(m => m.Name == name && m.GetParameters().Length == argc);
+            return mi;
         }
 
         object CallAsync(object target, Type type, string method, params object[] args)
         {
-            var mi = type.GetMethods().First(m => m.Name == method && m.GetParameters().Length == args.Length);
+            var mi = Method(type, method, args.Length);
             for (int i = 0; i < args.Length; i++)
             {
                 var pt = mi.GetParameters()[i].ParameterType;
@@ -135,7 +158,7 @@ namespace DropDeck
         static object PropOf(Type t, object o, string name)
         {
             if (o == null) return null;
-            var p = t.GetProperty(name);
+            var p = Prop(t, name);
             return p == null ? null : p.GetValue(o, null);
         }
 
@@ -157,7 +180,7 @@ namespace DropDeck
         {
             var list = new List<KeyValuePair<object, MediaInfo>>();
             var seen = new Dictionary<string, int>();
-            var sessions = tMgr.GetMethod("GetSessions").Invoke(manager, null) as System.Collections.IEnumerable;
+            var sessions = Method(tMgr, "GetSessions", -1).Invoke(manager, null) as System.Collections.IEnumerable;
             if (sessions != null)
                 foreach (var sObj in sessions)
                 {
@@ -198,7 +221,7 @@ namespace DropDeck
             if (idx < 0)
             {
                 pinned = null;
-                object cur = tMgr.GetMethod("GetCurrentSession").Invoke(manager, null);
+                object cur = Method(tMgr, "GetCurrentSession", -1).Invoke(manager, null);
                 string curId = cur == null ? null : PropOf(tSession, cur, "SourceAppUserModelId") as string;
                 idx = list.FindIndex(x => x.Value.AppId == curId);
                 if (idx < 0) idx = list.FindIndex(x => x.Value.Playing);
@@ -232,14 +255,14 @@ namespace DropDeck
             }
             if (string.IsNullOrEmpty(info.Title) && string.IsNullOrEmpty(info.Artist)) return null;
 
-            var miPb = tSession.GetMethod("GetPlaybackInfo");
+            var miPb = Method(tSession, "GetPlaybackInfo", -1);
             object pb = miPb.Invoke(sess, null);
             if (pb != null)
             {
                 Type tPb = miPb.ReturnType;
                 object st = PropOf(tPb, pb, "PlaybackStatus");
                 info.Playing = st != null && Convert.ToInt32(st) == 4;
-                var pCtl = tPb.GetProperty("Controls");
+                var pCtl = Prop(tPb, "Controls");
                 object ctl = pCtl.GetValue(pb, null);
                 Type tCtl = pCtl.PropertyType;
                 info.CanPlayPause = B(PropOf(tCtl, ctl, "IsPlayPauseToggleEnabled")) || B(PropOf(tCtl, ctl, "IsPlayEnabled")) || B(PropOf(tCtl, ctl, "IsPauseEnabled"));
@@ -254,7 +277,7 @@ namespace DropDeck
                 info.Repeat = rep == null ? -1 : Convert.ToInt32(rep);
             }
 
-            var miTl = tSession.GetMethod("GetTimelineProperties");
+            var miTl = Method(tSession, "GetTimelineProperties", -1);
             object tl = miTl.Invoke(sess, null);
             if (tl != null)
             {
@@ -307,8 +330,18 @@ namespace DropDeck
             catch { return null; }
         }
 
+        static PropertyInfo Prop(Type t, string name)
+        {
+            PropertyInfo p;
+            string key = t.FullName + "." + name;
+            lock (props)
+                if (!props.TryGetValue(key, out p)) props[key] = p = t.GetProperty(name);
+            return p;
+        }
+
         void Publish(MediaInfo m)
         {
+            if (m == null && Current == null) return;   // still nothing: don't wake the UI thread every second for it
             Current = m;
             var h = Changed;
             if (h == null) return;

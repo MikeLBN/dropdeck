@@ -1,6 +1,9 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Collections.Generic;
+using System.Threading;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace DropDeck
 {
@@ -16,7 +19,30 @@ namespace DropDeck
 
         // ---- camera -------------------------------------------------------------------------------
 
-        public static bool CameraBlocked()
+        // The island asks about the camera and microphone every second. Their registry keys hold an entry for every app
+        // that ever used them, so reading them each time adds up: watch the keys and read them again only after a change.
+        static readonly object gate = new object();
+        static readonly Dictionary<string, RegWatch> watches = new Dictionary<string, RegWatch>();
+        static readonly Dictionary<string, KeyValuePair<int, bool>> known = new Dictionary<string, KeyValuePair<int, bool>>();
+
+        static bool Cached(string capability, string what, Func<bool> read)
+        {
+            lock (gate)
+            {
+                RegWatch w;
+                if (!watches.TryGetValue(capability, out w)) watches[capability] = w = new RegWatch(Registry.CurrentUser, Store + capability);
+                int ver = w.Version;
+                KeyValuePair<int, bool> k;
+                if (known.TryGetValue(what, out k) && k.Key == ver) return k.Value;
+                bool v = read();
+                known[what] = new KeyValuePair<int, bool>(ver, v);
+                return v;
+            }
+        }
+
+        public static bool CameraBlocked() { return Cached("webcam", "blocked", ReadCameraBlocked); }
+
+        static bool ReadCameraBlocked()
         {
             try
             {
@@ -32,13 +58,16 @@ namespace DropDeck
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(Store + "webcam"))
                     k.SetValue("Value", block ? "Deny" : "Allow", RegistryValueKind.String);
+                lock (gate) known.Remove("blocked");   // read it again straight away, not when Windows' change notice arrives
                 return true;
             }
             catch { return false; }
         }
 
         /// <summary>Any app (Store or desktop) currently using the device: a start time logged and no stop time yet.</summary>
-        public static bool InUse(string capability)
+        public static bool InUse(string capability) { return Cached(capability, "use:" + capability, () => ReadInUse(capability)); }
+
+        static bool ReadInUse(string capability)
         {
             try
             {
@@ -104,6 +133,58 @@ namespace DropDeck
                 }
             }
             catch { CoreAudio.Reset(); }
+        }
+    }
+
+    /// <summary>
+    /// Watches a registry key and everything under it. <see cref="Version"/> goes up whenever something there may have
+    /// changed (and on every read while the key can't be watched, so callers then simply read it each time).
+    /// </summary>
+    sealed class RegWatch : IDisposable
+    {
+        [DllImport("advapi32.dll")] static extern int RegNotifyChangeKeyValue(SafeRegistryHandle key, bool subtree, uint filter, SafeWaitHandle ev, bool async);
+        const uint REG_NOTIFY_CHANGE_NAME = 1, REG_NOTIFY_CHANGE_LAST_SET = 4, REG_NOTIFY_THREAD_AGNOSTIC = 0x10000000;
+
+        readonly RegistryKey root;
+        readonly string path;
+        RegistryKey key;
+        readonly AutoResetEvent changed = new AutoResetEvent(false);
+        bool armed;
+        int version;
+
+        public RegWatch(RegistryKey root, string path) { this.root = root; this.path = path; }
+
+        public int Version
+        {
+            get
+            {
+                if (armed && !changed.WaitOne(0)) return version;   // nothing new: the usual case, and nearly free
+                version++;
+                Arm();   // before the caller reads, so a change during the read isn't missed
+                return version;
+            }
+        }
+
+        void Arm()
+        {
+            armed = false;
+            try
+            {
+                if (key == null) key = root.OpenSubKey(path);   // may not exist yet (no app has asked for it)
+                if (key == null) return;
+                // thread-agnostic: the watch outlives the thread that set it up (Windows 8 and later); without it, plain
+                armed = RegNotifyChangeKeyValue(key.Handle, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, changed.SafeWaitHandle, true) == 0
+                     || RegNotifyChangeKeyValue(key.Handle, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, changed.SafeWaitHandle, true) == 0;
+            }
+            catch { armed = false; }
+            if (!armed && key != null) { try { key.Dispose(); } catch { } key = null; }   // deleted, say: open it afresh next time
+        }
+
+        public void Dispose()
+        {
+            armed = false;
+            if (key != null) { key.Dispose(); key = null; }
+            changed.Dispose();
         }
     }
 }
