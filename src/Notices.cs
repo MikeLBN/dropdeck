@@ -22,6 +22,8 @@ namespace DropDeck
         {
             this.island = island;
             keyT.Tick += delegate { keyT.Stop(); OnLockKeys(); };
+            capsPressed = delegate { pendCaps = true; keyT.Stop(); keyT.Start(); };
+            numPressed = delegate { pendNum = true; keyT.Stop(); keyT.Start(); };
             InitAudio();
         }
 
@@ -88,7 +90,7 @@ namespace DropDeck
         {
             if (cfg == null) return;
             try { PollPower(); } catch { }
-            if (tick % 2 == 0) try { PollAudio(); } catch { }
+            if (tick % 10 == 0) try { PollAudio(); } catch { }   // Windows tells us about changes; this is only the fallback
         }
 
         // ---- power -----------------------------------------------------------------------------
@@ -136,7 +138,7 @@ namespace DropDeck
         readonly Timer audioT = new Timer { Interval = 300 };
         readonly HashSet<string> logged = new HashSet<string>();
 
-        /// <summary>Windows tells us when the default output changes (one call per role, hence the short debounce); the 2-second poll stays as a fallback.</summary>
+        /// <summary>Windows tells us when the default output changes (one call per role, hence the short debounce); a 10-second poll stays as a fallback.</summary>
         void InitAudio()
         {
             audioT.Tick += delegate { audioT.Stop(); CheckAudio(); };
@@ -208,27 +210,63 @@ namespace DropDeck
         [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] static extern short GetKeyState(int vk);
         [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern bool PeekMessage(out KMSG m, IntPtr hwnd, uint min, uint max, uint remove);
+        [DllImport("user32.dll")] static extern int GetMessage(out KMSG m, IntPtr hwnd, uint min, uint max);
+        [DllImport("user32.dll")] static extern bool TranslateMessage(ref KMSG m);
+        [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref KMSG m);
+        [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, int msg, IntPtr w, IntPtr l);
+        [StructLayout(LayoutKind.Sequential)] struct KMSG { public IntPtr hwnd; public int message; public IntPtr wParam, lParam; public uint time; public int x, y; }
 
         const int VK_CAPITAL = 0x14, VK_NUMLOCK = 0x90;
         KeyboardProc kproc;
-        IntPtr kbHook;
+        IntPtr kbHook;                 // owned by the hook thread
+        Thread kbThread;
+        volatile uint kbThreadId;
         readonly Timer keyT = new Timer { Interval = 60 };
-        bool capsDown, numDown, caps, num, pendCaps, pendNum;
+        bool capsDown, numDown;        // hook thread
+        bool caps, num, pendCaps, pendNum;   // UI thread
+        readonly MethodInvoker capsPressed, numPressed;
 
+        /// <summary>
+        /// The keyboard hook sees every key press on the system, so it gets a thread of its own that does nothing else:
+        /// typing anywhere never waits for the island to finish drawing a frame, and a busy moment on the UI thread
+        /// can't make Windows drop the hook.
+        /// </summary>
         void InstallHook()
         {
-            if (kbHook != IntPtr.Zero) return;
+            if (kbThread != null) return;
             caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
             num = (GetKeyState(VK_NUMLOCK) & 1) != 0;
             kproc = KeyProc;
-            kbHook = SetWindowsHookEx(13, kproc, GetModuleHandle(null), 0);   // WH_KEYBOARD_LL
+            var ready = new ManualResetEvent(false);
+            kbThread = new Thread(delegate ()
+            {
+                kbThreadId = GetCurrentThreadId();
+                KMSG m;
+                PeekMessage(out m, IntPtr.Zero, 0, 0, 0);   // a message queue before anyone posts to it
+                kbHook = SetWindowsHookEx(13, kproc, GetModuleHandle(null), 0);   // WH_KEYBOARD_LL
+                ready.Set();
+                while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
+                if (kbHook != IntPtr.Zero) { UnhookWindowsHookEx(kbHook); kbHook = IntPtr.Zero; }
+            }) { IsBackground = true, Name = "keyboard hook", Priority = ThreadPriority.Highest };
+            kbThread.Start();
+            ready.WaitOne(2000);
         }
 
         void RemoveHook()
         {
-            if (kbHook == IntPtr.Zero) return;
-            UnhookWindowsHookEx(kbHook);
-            kbHook = IntPtr.Zero;
+            if (kbThread == null) return;
+            uint tid = kbThreadId;
+            if (tid != 0) PostThreadMessage(tid, 0x0012, IntPtr.Zero, IntPtr.Zero);   // WM_QUIT
+            try { kbThread.Join(1000); } catch { }
+            kbThread = null;
+            kbThreadId = 0;
+        }
+
+        void Pressed(MethodInvoker what)
+        {
+            try { if (island.IsHandleCreated && !island.IsDisposed) island.BeginInvoke(what); } catch { }
         }
 
         IntPtr KeyProc(int code, IntPtr wParam, IntPtr lParam)
@@ -242,12 +280,12 @@ namespace DropDeck
                     bool down = msg == 0x100 || msg == 0x104, up = msg == 0x101 || msg == 0x105;
                     if (vk == VK_CAPITAL)
                     {
-                        if (down && !capsDown) { capsDown = true; pendCaps = true; keyT.Stop(); keyT.Start(); }   // ignore auto-repeat
+                        if (down && !capsDown) { capsDown = true; Pressed(capsPressed); }   // ignore auto-repeat
                         else if (up) capsDown = false;
                     }
                     else
                     {
-                        if (down && !numDown) { numDown = true; pendNum = true; keyT.Stop(); keyT.Start(); }
+                        if (down && !numDown) { numDown = true; Pressed(numPressed); }
                         else if (up) numDown = false;
                     }
                 }

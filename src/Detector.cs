@@ -37,8 +37,11 @@ namespace DropDeck
 
         // hook thread -> UI thread
         struct Ev { public int Msg; public Native.POINT Pt; }
-        readonly Queue<Ev> queue = new Queue<Ev>();
+        readonly List<Ev> queue = new List<Ev>();
+        readonly List<Ev> batch = new List<Ev>();     // UI thread only
+        readonly MethodInvoker drain;
         bool drainPosted;
+        bool hookDown, wasInZone = true;               // hook thread only
         long hookCalls;                                // every hook call, read by the watchdog
         long seenCalls = -1;
         Point lastCursor;
@@ -54,6 +57,7 @@ namespace DropDeck
             threshold = Math.Max(4, SystemInformation.DragSize.Width) * 2;
             curNo = Native.LoadCursor(IntPtr.Zero, new IntPtr(Native.IDC_NO));
             proc = HookProc;
+            drain = Drain;
             poll.Tick += delegate { Poll(); };
             watchdog.Tick += delegate { Watchdog(); };
             hookThread = new System.Threading.Thread(HookThread) { IsBackground = true, Name = "mouse hook", Priority = System.Threading.ThreadPriority.Highest };
@@ -92,7 +96,12 @@ namespace DropDeck
             if (hook != IntPtr.Zero) { Native.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
         }
 
-        /// <summary>Runs on the hook thread: must answer quickly, so it only queues the event for the UI thread.</summary>
+        /// <summary>
+        /// Runs on the hook thread for every mouse event on the whole desktop: must answer quickly, so it only queues
+        /// the event for the UI thread, and only the ones the island can use. Buttons always; moves while the button
+        /// is held (drag detection) or near the island (hover, opening on the screen edge), plus the first one after
+        /// leaving it; wheel turns only over the opened island. Everything else never wakes DropDeck up.
+        /// </summary>
         IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam)
         {
             if (code >= 0)
@@ -100,21 +109,48 @@ namespace DropDeck
                 try
                 {
                     System.Threading.Interlocked.Increment(ref hookCalls);
-                    var m = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
                     int msg = wParam.ToInt32();
-                    if (msg == WM_MOUSEWHEEL)
+                    if (msg == Native.WM_MOUSEMOVE)
                     {
-                        // the island may want this wheel turn (timer, calendar …): ask the UI thread, but never wait long
-                        int delta = (short)((m.mouseData >> 16) & 0xFFFF);
-                        if (AskWheel(m.pt, delta)) return new IntPtr(1);
+                        int x = Marshal.ReadInt32(lParam, 0), y = Marshal.ReadInt32(lParam, 4);
+                        if (WantMove(Zone, x, y, hookDown, ref wasInZone)) Enqueue(new Ev { Msg = msg, Pt = new Native.POINT(x, y) });
                     }
-                    else if (msg == Native.WM_MOUSEMOVE || msg == Native.WM_LBUTTONDOWN || msg == Native.WM_LBUTTONUP)
-                        Enqueue(new Ev { Msg = msg, Pt = m.pt });
+                    else if (msg == Native.WM_LBUTTONDOWN || msg == Native.WM_LBUTTONUP)
+                    {
+                        hookDown = msg == Native.WM_LBUTTONDOWN;
+                        Enqueue(new Ev { Msg = msg, Pt = new Native.POINT(Marshal.ReadInt32(lParam, 0), Marshal.ReadInt32(lParam, 4)) });
+                    }
+                    else if (msg == WM_MOUSEWHEEL)
+                    {
+                        // the opened island may want this wheel turn (timer, calendar, volume …): ask the UI thread, but never wait long
+                        int x = Marshal.ReadInt32(lParam, 0), y = Marshal.ReadInt32(lParam, 4);
+                        var z = Zone;
+                        if (z == null || z.Wheel.Contains(x, y))
+                        {
+                            int delta = (short)((Marshal.ReadInt32(lParam, 8) >> 16) & 0xFFFF);
+                            if (AskWheel(new Native.POINT(x, y), delta)) return new IntPtr(1);
+                        }
+                    }
                 }
                 catch { }
             }
             return Native.CallNextHookEx(hook, code, wParam, lParam);
         }
+
+        /// <summary>
+        /// Should this move reach the UI thread: while the button is held, inside the zone, or the first one after
+        /// leaving it (so hover and ghosting can end). No zone yet: all of them.
+        /// </summary>
+        internal static bool WantMove(HookZone z, int x, int y, bool buttonDown, ref bool wasInZone)
+        {
+            bool inZone = z == null || z.Move.Contains(x, y);
+            bool want = buttonDown || inZone || wasInZone;
+            wasInZone = inZone;
+            return want;
+        }
+
+        /// <summary>Where the island wants mouse events right now (published by the UI thread); null: everywhere.</summary>
+        HookZone Zone { get { var isl = app.Island; return isl == null ? null : isl.HookZone; } }
 
         void Enqueue(Ev e)
         {
@@ -122,22 +158,13 @@ namespace DropDeck
             lock (queue)
             {
                 // a run of moves only needs the latest position (the UI thread may be busy for a moment)
-                if (e.Msg == Native.WM_MOUSEMOVE && queue.Count > 0)
-                {
-                    var arr = queue.ToArray();
-                    if (arr[arr.Length - 1].Msg == Native.WM_MOUSEMOVE)
-                    {
-                        arr[arr.Length - 1] = e;
-                        queue.Clear();
-                        foreach (var x in arr) queue.Enqueue(x);
-                        return;
-                    }
-                }
-                queue.Enqueue(e);
+                int n = queue.Count;
+                if (e.Msg == Native.WM_MOUSEMOVE && n > 0 && queue[n - 1].Msg == Native.WM_MOUSEMOVE) { queue[n - 1] = e; return; }
+                queue.Add(e);
                 post = !drainPosted;
                 drainPosted = true;
             }
-            if (post) Post(Drain);
+            if (post) Post(drain);
         }
 
         bool AskWheel(Native.POINT pt, int delta)
@@ -177,13 +204,15 @@ namespace DropDeck
         {
             while (true)
             {
-                Ev e;
                 lock (queue)
                 {
                     if (queue.Count == 0) { drainPosted = false; return; }
-                    e = queue.Dequeue();
+                    batch.AddRange(queue);
+                    queue.Clear();
                 }
-                try { Handle(e); } catch (Exception ex) { Program.Log(ex); }
+                foreach (var e in batch)
+                    try { Handle(e); } catch (Exception ex) { Program.Log(ex); }
+                batch.Clear();
             }
         }
 
@@ -326,6 +355,16 @@ namespace DropDeck
         [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
         [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    }
+
+    /// <summary>
+    /// Where the mouse hook should bother the UI thread, in screen pixels: moves inside <see cref="Move"/>, wheel turns
+    /// inside <see cref="Wheel"/>. Immutable, swapped whole by the UI thread and read by the hook thread.
+    /// </summary>
+    sealed class HookZone
+    {
+        public readonly Rectangle Move, Wheel;
+        public HookZone(Rectangle move, Rectangle wheel) { Move = move; Wheel = wheel; }
     }
 
     /// <summary>Message-only window that receives WM_CLIPBOARDUPDATE.</summary>
