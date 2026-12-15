@@ -133,6 +133,7 @@ static class TestMain {
       Check(Startup.RunValue() == null, "startup: repair doesn't turn it on");
     } finally { Startup.Set(false, here); Startup.Name = "DropDeck"; }
 
+    ResourceTests.Run(Check);
     CancelTests.Run(Check);
 
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
