@@ -400,6 +400,67 @@ namespace DropDeck
 
         // ---- public entry points -------------------------------------------------------------
 
+        /// <summary>Where the mouse hook should pass events on (read by the hook thread); null until the island has a screen.</summary>
+        internal volatile HookZone HookZone;
+
+        /// <summary>
+        /// Tells the mouse hook what the island can use. Closed: moves over the pill and along the screen edge it hangs from
+        /// (hover, ghosting, opening on the edge), with room to spare. Opened: wheel turns over it. Anything else is
+        /// ignored on the hook thread, so moving the mouse or scrolling elsewhere on the desktop doesn't wake DropDeck up.
+        /// </summary>
+        void PublishHookZone()
+        {
+            if (scr == null) return;
+            Rectangle move = Rectangle.Empty, wheel = Rectangle.Empty;
+            RectangleF u = RectangleF.Union(ShapeScreen(false), ShapeScreen(true));
+            if (Mode == Mode.Idle)
+            {
+                float m = 48 * scale, edge = 40 + m;
+                Rectangle b = scr.Bounds;
+                float top = cfg.Bottom ? u.Top - m : Math.Min(b.Top, u.Top) - 4;
+                float bottom = cfg.Bottom ? Math.Max(b.Bottom, u.Bottom) + 4 : u.Bottom + m;
+                move = Rectangle.FromLTRB((int)Math.Floor(u.Left - edge), (int)Math.Floor(top), (int)Math.Ceiling(u.Right + edge), (int)Math.Ceiling(bottom));
+            }
+            else if (Mode == Mode.Peek)
+            {
+                float m = 8 * scale;
+                wheel = Rectangle.FromLTRB((int)Math.Floor(u.Left - m), (int)Math.Floor(u.Top - m), (int)Math.Ceiling(u.Right + m), (int)Math.Ceiling(u.Bottom + m));
+            }
+            var z = HookZone;
+            if (z == null || z.Move != move || z.Wheel != wheel) HookZone = new HookZone(move, wheel);
+        }
+
+        // ---- giving memory back after a while of doing nothing -----------------------------------
+        DateTime lastBusy = DateTime.Now;
+        bool trimmed;
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr proc, IntPtr min, IntPtr max);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+
+        /// <summary>
+        /// Closed and quiet for 90 seconds: free what the opened island, a drop or a job left behind and hand the
+        /// unused pages back to Windows, once (until the island is used again). Windows keeps those pages on its standby
+        /// list, so the next hover brings them back in a few milliseconds without reading the disk.
+        /// </summary>
+        void MaybeTrim()
+        {
+            if (trimmed || Mode != Mode.Idle || animOn || buttonDown) return;
+            if (app.Jobs.AnyRunning()) { lastBusy = DateTime.Now; return; }
+            if ((DateTime.Now - lastBusy).TotalSeconds < 90) return;
+            trimmed = true;
+            TrimMemory();
+        }
+
+        internal static void TrimMemory()
+        {
+            try
+            {
+                System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect();   // no waiting for finalizers on the UI thread: what they free goes with the next collection
+                SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+            }
+            catch { }
+        }
+
         public bool HotZoneContains(Point p)
         {
             if (scr == null) return false;
@@ -669,10 +730,11 @@ namespace DropDeck
             media = m;
             if (m != null && m.Line != marqueeLine) { marqueeLine = m.Line; marqueeStart = watch.Elapsed.TotalSeconds; }   // new track: start from the beginning
             if (m != null && m.Playing) lastPlaying = DateTime.Now;
-            bool same = old != null && m != null && old.Line == m.Line && old.Playing == m.Playing && old.Art == m.Art && old.App == m.App;
+            bool same = (old == null && m == null)   // still nothing playing: nothing to redraw
+                        || (old != null && m != null && old.Line == m.Line && old.Playing == m.Playing && old.Art == m.Art && old.App == m.App);
             if (Mode == Mode.Idle) { if (!same) Relayout(); }   // compact pill shows nothing time-based
             else if (Mode == Mode.Peek) Relayout();             // seek bar moves
-            else if (old != null || m != null) Kick();
+            else if (!same) Kick();
         }
 
         bool ShowMediaCompact()
@@ -698,9 +760,13 @@ namespace DropDeck
                 EnsureScreen(HomeScreen(), false);
                 if (m == Mode.Idle) { acts = new List<ActionDef>(); content = null; }
             }
-            bool interactive = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Alert || m == Mode.Done || m == Mode.Ring || m == Mode.Soon || m == Mode.Menu;
-            if (interactive) poll.Start(); else poll.Stop();
+            // the 50 ms cursor check (hover, leaving closes it) only where it does something; Alert, Ring and Soon
+            // take clicks through the window itself, so they needn't wake up 20 times a second for as long as they show
+            bool tracks = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Done || m == Mode.Menu;
+            if (tracks) poll.Start(); else poll.Stop();
+            if (m != Mode.Idle) { lastBusy = DateTime.Now; trimmed = false; }
             SetClickThrough(m == Mode.Idle);
+            PublishHookZone();
             Relayout();
         }
 
@@ -1394,7 +1460,6 @@ namespace DropDeck
         [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
         [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmFlush();
-        bool hiRes;
 
         // Frames are paced by the display itself: a background thread waits for the next screen refresh (DwmFlush),
         // then has the UI thread draw one frame, and waits again. Evenly spaced at the screen's own rate (60, 120, 144 Hz…),
@@ -1404,18 +1469,13 @@ namespace DropDeck
         System.Threading.Thread pacer;
         bool AnimRunning { get { return animOn; } }
 
-        void StopAnim()
-        {
-            animOn = false;
-            if (hiRes) { timeEndPeriod(1); hiRes = false; }
-        }
+        void StopAnim() { animOn = false; }
 
         void Kick()
         {
             // never draw inline: Kick can be called from the low-level mouse hook, which must return fast
             if (animOn) return;
             lastT = watch.Elapsed.TotalSeconds;
-            if (!hiRes) { try { timeBeginPeriod(1); hiRes = true; } catch { } }
             animOn = true;
             if (pacer == null)
             {
@@ -1431,11 +1491,17 @@ namespace DropDeck
             while (true)
             {
                 animWake.WaitOne();
+                bool hiRes = false;   // 1 ms timer only while DwmFlush isn't pacing the frames (it normally is): saves power
                 while (animOn)
                 {
                     double t0 = watch.Elapsed.TotalMilliseconds;
                     try { DwmFlush(); } catch { }
-                    if (watch.Elapsed.TotalMilliseconds - t0 < 1) System.Threading.Thread.Sleep(4);   // no composition to wait for: don't spin
+                    if (watch.Elapsed.TotalMilliseconds - t0 < 1)
+                    {
+                        // no composition to wait for: don't spin
+                        if (!hiRes) { try { timeBeginPeriod(1); hiRes = true; } catch { } }
+                        System.Threading.Thread.Sleep(4);
+                    }
                     if (!animOn) break;
                     try
                     {
@@ -1444,6 +1510,7 @@ namespace DropDeck
                     }
                     catch { animOn = false; }
                 }
+                if (hiRes) { try { timeEndPeriod(1); } catch { } }
             }
         }
 
@@ -1571,6 +1638,7 @@ namespace DropDeck
         void Render()
         {
             if (surf == null || !IsHandleCreated) return;
+            PublishHookZone();
             if (alpha <= 0.004f && alphaT <= 0f)
             {
                 if (shown) { Hide(); shown = false; }
@@ -1640,49 +1708,69 @@ namespace DropDeck
         /// Draws into a small off-screen layer and fades the text itself out at the edges (true transparency),
         /// so it looks right on any background: solid, tiles, or see-through.
         /// </summary>
+        Bitmap fadeLayer;   // reused by FadeEdges (the playing title scrolls at 30 fps: no new bitmap every frame)
+
         void FadeEdges(Graphics g, RectangleF r, bool left, Action<Graphics> draw)
         {
             int W = Math.Max(1, (int)Math.Ceiling(r.Width * scale)), H = Math.Max(1, (int)Math.Ceiling(r.Height * scale));
-            using (var bmp = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+            if (fadeLayer == null || fadeLayer.Width != W || fadeLayer.Height != H)
             {
-                using (var gb = Graphics.FromImage(bmp))
-                {
-                    gb.SmoothingMode = SmoothingMode.AntiAlias;
-                    gb.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    gb.TextRenderingHint = TextRenderingHint.AntiAlias;
-                    gb.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    gb.ScaleTransform(scale, scale);
-                    gb.TranslateTransform(-r.X, -r.Y);
-                    draw(gb);
-                }
-                int fe = Math.Max(1, (int)(Math.Min(12f, r.Width / 5) * scale));
-                var d = bmp.LockBits(new Rectangle(0, 0, W, H), System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-                try
-                {
-                    var row = new byte[W * 4];
-                    for (int y = 0; y < H; y++)
-                    {
-                        IntPtr p = d.Scan0 + y * d.Stride;
-                        System.Runtime.InteropServices.Marshal.Copy(p, row, 0, row.Length);
-                        for (int x = 0; x < W; x++)
-                        {
-                            float k = 1f;
-                            if (left && x < fe) k = (x + 0.5f) / fe;
-                            if (x >= W - fe) k = Math.Min(k, (W - x - 0.5f) / fe);
-                            if (k >= 1f) continue;
-                            int o = x * 4;   // premultiplied: scale all four channels
-                            row[o] = (byte)(row[o] * k); row[o + 1] = (byte)(row[o + 1] * k); row[o + 2] = (byte)(row[o + 2] * k); row[o + 3] = (byte)(row[o + 3] * k);
-                        }
-                        System.Runtime.InteropServices.Marshal.Copy(row, 0, p, row.Length);
-                    }
-                }
-                finally { bmp.UnlockBits(d); }
-                var st = g.Save();
-                g.InterpolationMode = InterpolationMode.NearestNeighbor;
-                g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(bmp, new RectangleF(r.X, r.Y, W / scale, H / scale));
-                g.Restore(st);
+                if (fadeLayer != null) fadeLayer.Dispose();
+                fadeLayer = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             }
+            var bmp = fadeLayer;
+            using (var gb = Graphics.FromImage(bmp))
+            {
+                gb.Clear(Color.Transparent);
+                gb.SmoothingMode = SmoothingMode.AntiAlias;
+                gb.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                gb.TextRenderingHint = TextRenderingHint.AntiAlias;
+                gb.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                gb.ScaleTransform(scale, scale);
+                gb.TranslateTransform(-r.X, -r.Y);
+                draw(gb);
+            }
+            int fe = Math.Min(W, Math.Max(1, (int)(Math.Min(12f, r.Width / 5) * scale)));
+            var d = bmp.LockBits(new Rectangle(0, 0, W, H), System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            try
+            {
+                // only the faded columns at each end are read and written, not whole rows
+                bool whole = left && fe * 2 > W;   // tiny layer: the two fades meet, do the row in one go
+                var seg = new byte[(whole ? W : fe) * 4];
+                for (int y = 0; y < H; y++)
+                {
+                    IntPtr p = d.Scan0 + y * d.Stride;
+                    if (whole) { FadeSpan(p, seg, 0, W, W, fe, true); continue; }
+                    if (left) FadeSpan(p, seg, 0, fe, W, fe, true);
+                    FadeSpan(p, seg, W - fe, fe, W, fe, left);
+                }
+            }
+            finally { bmp.UnlockBits(d); }
+            var st = g.Save();
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(bmp, new RectangleF(r.X, r.Y, W / scale, H / scale));
+            g.Restore(st);
+        }
+
+        /// <summary>Scales the premultiplied pixels [x0, x0+n) of one row by the edge fade (left fade too when <paramref name="left"/>).</summary>
+        static void FadeSpan(IntPtr row, byte[] seg, int x0, int n, int W, int fe, bool left)
+        {
+            System.Runtime.InteropServices.Marshal.Copy(row + x0 * 4, seg, 0, n * 4);
+            bool any = false;
+            for (int i = 0; i < n; i++)
+            {
+                int x = x0 + i;
+                float k = 1f;
+                if (left && x < fe) k = (x + 0.5f) / fe;
+                if (x >= W - fe) k = Math.Min(k, (W - x - 0.5f) / fe);
+                if (k >= 1f) continue;
+                int o = i * 4;
+                if ((seg[o] | seg[o + 1] | seg[o + 2] | seg[o + 3]) == 0) continue;
+                seg[o] = (byte)(seg[o] * k); seg[o + 1] = (byte)(seg[o + 1] * k); seg[o + 2] = (byte)(seg[o + 2] * k); seg[o + 3] = (byte)(seg[o + 3] * k);
+                any = true;
+            }
+            if (any) System.Runtime.InteropServices.Marshal.Copy(seg, 0, row + x0 * 4, n * 4);
         }
 
         void Marquee(Graphics g, string s, TFont f, Color c, RectangleF r, Color bg)
@@ -4034,6 +4122,7 @@ namespace DropDeck
             else if (Mode == Mode.Peek || relayout) Kick();
             else if (Mode == Mode.Idle && media != null && media.Playing && ShowMediaCompact()) Kick();   // remaining time ticks
             else if (Mode == Mode.Idle && (clocks.TmRunning || clocks.Sw.IsRunning)) Kick();
+            MaybeTrim();
         }
 
         // ---- staying on top -------------------------------------------------------------------------
@@ -4131,6 +4220,7 @@ namespace DropDeck
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
                 if (surf != null) surf.Dispose();
+                if (fadeLayer != null) fadeLayer.Dispose();
                 T.Dispose();
             }
             base.Dispose(disposing);
