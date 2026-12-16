@@ -137,6 +137,7 @@ static class TestMain {
     ResourceTests.Run(Check);
     CancelTests.Run(Check);
     StealthTests.Run(Check);
+    UptimeTests.Run(Check);
 
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;

@@ -1630,11 +1630,21 @@ namespace DropDeck
                 case "cam": return camUse ? "In use" : camOff ? "Click to allow" : "Click to block";
                 case "uptime":
                 {
-                    var boot = DateTime.Now - TimeSpan.FromMilliseconds(stats.UptimeMs);
-                    return "since " + boot.ToString(boot.Date == DateTime.Today ? "HH:mm" : "ddd HH:mm", culture);
+                    var now = DateTime.Now;
+                    return UptimeSince(now - TimeSpan.FromMilliseconds(stats.UptimeMs), now, culture);
                 }
             }
             return null;
+        }
+
+        /// <summary>When the PC started, for the uptime tile: "since 08:15" today, "since Mon 08:15" within the last week,
+        /// then the date, "since 7 Dec 08:15" (with the year when it isn't this year), since a weekday alone would be ambiguous.</summary>
+        public static string UptimeSince(DateTime boot, DateTime now, CultureInfo culture)
+        {
+            string fmt = boot.Date == now.Date ? "HH:mm"
+                       : boot.Date > now.Date.AddDays(-7) ? "ddd HH:mm"
+                       : boot.Year == now.Year ? "d MMM HH:mm" : "d MMM yyyy HH:mm";
+            return "since " + boot.ToString(fmt, culture ?? CultureInfo.InvariantCulture);
         }
 
         /// <summary>The icon button a hovered tile offers (null: none).</summary>
