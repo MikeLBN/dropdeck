@@ -48,7 +48,7 @@ namespace DropDeck
                 bmp.Render(root);
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(bmp));
-                using (var f = File.Create(Path.Combine(outDir, "settings-" + p.ToLowerInvariant() + (shot[1] == "light" ? "-light" : "") + ".png"))) enc.Save(f);
+                using (var f = File.Create(Path.Combine(outDir, "settings-" + p.ToLowerInvariant().Replace(' ', '-') + (shot[1] == "light" ? "-light" : "") + ".png"))) enc.Save(f);
             }
         }
     }
@@ -56,8 +56,8 @@ namespace DropDeck
     sealed class SettingsWindow : Window
     {
         // controls (things you use) first, then settings (how DropDeck behaves)
-        public static readonly string[] Pages = { "Calendar", "Alarms", "General", "Island", "Notifications", "Clipboard", "Folders", "Actions", "Tools", "About" };
-        static readonly string[] PageGlyphs = { "calendar", "alarm-clock", "settings", "monitor", "bell-ring", "clipboard", "folder", "zap", "wrench", "info" };
+        public static readonly string[] Pages = { "Calendar", "Alarms", "General", "Island", "Notifications", "Clipboard", "Clipboard history", "Folders", "Actions", "Tools", "About" };
+        static readonly string[] PageGlyphs = { "calendar", "alarm-clock", "settings", "monitor", "bell-ring", "clipboard", "history", "folder", "zap", "wrench", "info" };
         const int FirstSettingsPage = 2;
 
         readonly string path;
@@ -474,6 +474,7 @@ namespace DropDeck
                 case "General": PageGeneral(); break;
                 case "Island": PageIsland(); break;
                 case "Clipboard": PageClipboard(); break;
+                case "Clipboard history": PageClipHistory(); break;
                 case "Folders": PageFolders(); break;
                 case "Actions": PageActions(); break;
                 case "Tools": PageTools(); break;
@@ -518,7 +519,7 @@ namespace DropDeck
                 ApplyLook();
                 Dispatcher.BeginInvoke(new Action(() => ShowPage("General")));
             }));
-            Row(c, "Accent colour", "Drop zone, progress and highlights", AccentPicker());
+            Row(c, "Accent color", "Drop zone, progress and highlights", AccentPicker());
 
             Caption("Position");
             c = Card();
@@ -533,7 +534,7 @@ namespace DropDeck
             for (int i = 1; i <= Math.Max(1, n); i++) { labels.Add(i.ToString()); values.Add(i.ToString()); }
             Row(c, "Screen", "Where the island lives when idle", Seg(labels.ToArray(), values.ToArray(), cfg.island.monitor, v => cfg.island.monitor = v));
 
-            Caption("Behaviour");
+            Caption("Behavior");
             c = Card();
             var startup = ToggleDirect(Startup.IsEnabled(), Startup.Set);
             startup.Click += delegate { startup.IsChecked = Startup.IsEnabled(); };   // show what Windows will really do
@@ -660,6 +661,52 @@ namespace DropDeck
                 Changed();
             };
             WideRow(c, "Never react to copies from these programs", "One per line, e.g. KeePass.exe. Password managers that mark their copies are ignored automatically.", box);
+        }
+
+        static readonly string[] Shortcuts = { "off", "Win+Alt+V", "Ctrl+Shift+V", "Ctrl+Alt+V" };
+
+        void PageClipHistory()
+        {
+            var h = cfg.clipHistory;
+            Para("DropDeck can remember what you copy, so you can pick it again later. It stays on this PC and is never sent anywhere.");
+            var c = Card();
+            Row(c, "Keep a clipboard history", "Off: nothing is remembered, and switching it off forgets everything in it", Toggle(h.enabled, v => h.enabled = v));
+            var labels = Shortcuts.Select(x => x == "off" ? "None" : x).ToList();
+            var values = Shortcuts.ToList();
+            if (!values.Any(x => string.Equals(x, h.shortcut, StringComparison.OrdinalIgnoreCase))) { labels.Add(h.shortcut); values.Add(h.shortcut); }   // one typed into the settings file
+            Row(c, "Shortcut", "Opens the history from any app. It's also in the island's right-click menu and the tray menu.",
+                Seg(labels.ToArray(), values.ToArray(), h.shortcut, v => h.shortcut = v));
+            Row(c, "Clicking an entry", "Paste: puts it back on the clipboard and pastes it into the window you were in. Enter does the same; right-click or Shift+Enter does the other.",
+                Seg(new[] { "Pastes it", "Copies it" }, new[] { "paste", "copy" }, h.click, v => h.click = v));
+            Row(c, "Entries to keep", "The oldest go first", SliderBox(10, 500, h.max, 10, v => v.ToString("0"), v => h.max = (int)v));
+            var chips = new WrapPanel();
+            foreach (var kv in new[] { new[] { "text", "Text & links" }, new[] { "image", "Pictures" }, new[] { "files", "Files" } })
+            {
+                string key = kv[0];
+                var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = cfg.HistType(key) };
+                cb.Click += delegate
+                {
+                    h.types.RemoveAll(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase));
+                    if (cb.IsChecked == true) h.types.Add(key);
+                    Changed();
+                };
+                chips.Children.Add(cb);
+            }
+            WideRow(c, "Remember", "Files are kept as their paths, not copies of the files", chips);
+            Row(c, "Keep it after a restart", "Saved in your user folder (AppData\\Roaming\\DropDeck). Off: forgotten when DropDeck or Windows restarts.", Toggle(h.keep, v => h.keep = v));
+
+            Caption("Privacy");
+            c = Card();
+            Row(c, "Never kept", "Anything a password manager marks as private, and copies from the apps on the Clipboard page's ignore list", null);
+            var clear = Btn("Clear history", false, null);
+            clear.Margin = new Thickness(0);
+            clear.Click += delegate
+            {
+                ClipHistoryManager.RequestClear();
+                clear.Content = "Cleared";
+                clear.IsEnabled = false;
+            };
+            Row(c, "Clear history", "Forgets everything in it now", clear);
         }
 
         static bool HasFolder(ActionDef a)
@@ -921,7 +968,7 @@ namespace DropDeck
             paint();
             colRow.Children.Add(sw);
             colRow.Children.Add(Field(a.color, 110, v => { a.color = string.IsNullOrWhiteSpace(v) ? null : v.Trim(); paint(); refresh(); }));
-            Row(c, "Colour", "#RRGGBB (empty = accent colour)", colRow);
+            Row(c, "Color", "#RRGGBB (empty = accent color)", colRow);
             stacked = false;
             loading = false;
         }
@@ -1378,7 +1425,7 @@ namespace DropDeck
             c = Card();
             int known = 0;
             try { known = YtdlpSites.Count; } catch { }
-            Para(known + " supported sites are recognised from yt-dlp's own list.", c);
+            Para(known + " supported sites are recognized from yt-dlp's own list.", c);
             Row(c, "Download through aria2", "Faster, many connections per file. Needs aria2 (above).", Toggle(cfg.ytdlp.useAria2, v => cfg.ytdlp.useAria2 = v));
             var upd = new StackPanel { Orientation = Orientation.Horizontal };
             var updStatus = new TextBlock { Foreground = P("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -1544,7 +1591,7 @@ namespace DropDeck
 
             Caption("Credits");
             c = Card();
-            Para("Icons: Lucide (lucide.dev), ISC licence. Video sites: yt-dlp's extractor list (Unlicense). Downloads and conversions use yt-dlp, aria2, ffmpeg, 7-Zip and robocopy, which you install separately.", c);
+            Para("Icons: Lucide (lucide.dev), ISC license. Video sites: yt-dlp's extractor list (Unlicense). Downloads and conversions use yt-dlp, aria2, ffmpeg, 7-Zip and robocopy, which you install separately.", c);
         }
 
         Button LinkBtn(string text, string url)

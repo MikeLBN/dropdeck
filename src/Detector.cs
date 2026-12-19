@@ -367,13 +367,17 @@ namespace DropDeck
         public HookZone(Rectangle move, Rectangle wheel) { Move = move; Wheel = wheel; }
     }
 
-    /// <summary>Message-only window that receives WM_CLIPBOARDUPDATE.</summary>
+    /// <summary>Message-only window that receives WM_CLIPBOARDUPDATE (and the clipboard history's shortcut).</summary>
     sealed class ClipWatcher : NativeWindow, IDisposable
     {
         readonly App app;
         readonly Timer debounce = new Timer { Interval = 120 };
         DateTime suppressUntil = DateTime.MinValue;
+        bool fromUs;   // a copy DropDeck made itself is in this batch: no "Copied" pill for it (the history still keeps it)
         readonly uint fmtExclude, fmtViewerIgnore;
+        const int WM_HOTKEY = 0x0312, HotkeyId = 0xDD01;
+        string hotkey;
+        bool hotkeyOn, hotkeyOk = true;
 
         public ClipWatcher(App app)
         {
@@ -387,24 +391,45 @@ namespace DropDeck
 
         public void Suppress() { suppressUntil = DateTime.Now.AddMilliseconds(600); }
 
+        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+
+        /// <summary>The shortcut that opens the clipboard history (null or "off": none). False when another app already has it.</summary>
+        public bool SetHotkey(string s)
+        {
+            if (s == hotkey) return hotkeyOk;
+            if (hotkeyOn) { UnregisterHotKey(Handle, HotkeyId); hotkeyOn = false; }
+            hotkey = s;
+            uint mods, vk;
+            if (!Shortcut.Parse(s, out mods, out vk)) { hotkeyOk = true; return true; }
+            hotkeyOn = RegisterHotKey(Handle, HotkeyId, mods | Shortcut.MOD_NOREPEAT, vk);
+            hotkeyOk = hotkeyOn;
+            return hotkeyOk;
+        }
+
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == Native.WM_CLIPBOARDUPDATE)
             {
-                if (DateTime.Now >= suppressUntil) { debounce.Stop(); debounce.Start(); }
+                if (DateTime.Now < suppressUntil) fromUs = true;
+                debounce.Stop(); debounce.Start();
+                return;
+            }
+            if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HotkeyId)
+            {
+                if (app.History != null) app.History.Show();
                 return;
             }
             base.WndProc(ref m);
         }
 
-        void Fire()
+        /// <summary>Password managers' copies and copies from ignored apps: no pill, and never kept in the history.</summary>
+        bool Excluded(Config cfg)
         {
-            var cfg = app.Cfg;
-            if (!cfg.clipboard.enabled || app.Paused) return;
             try
             {
                 // password managers mark secrets with these formats
-                if (Native.IsClipboardFormatAvailable(fmtExclude) || Native.IsClipboardFormatAvailable(fmtViewerIgnore)) return;
+                if (Native.IsClipboardFormatAvailable(fmtExclude) || Native.IsClipboardFormatAvailable(fmtViewerIgnore)) return true;
                 IntPtr owner = Native.GetClipboardOwner();
                 if (owner != IntPtr.Zero)
                 {
@@ -414,11 +439,25 @@ namespace DropDeck
                     {
                         string exe = Process.GetProcessById((int)pid).ProcessName + ".exe";
                         foreach (var ig in cfg.clipboard.ignoreProcesses)
-                            if (string.Equals(ig, exe, StringComparison.OrdinalIgnoreCase)) return;
+                            if (string.Equals(ig, exe, StringComparison.OrdinalIgnoreCase)) return true;
                     }
                 }
             }
             catch { }
+            return false;
+        }
+
+        void Fire()
+        {
+            bool ours = fromUs;
+            fromUs = false;
+            var cfg = app.Cfg;
+            bool pill = cfg.clipboard.enabled && !app.Paused && !ours;
+            bool keep = app.History != null && app.History.Enabled;
+            if (!pill && !keep) return;
+            if (Excluded(cfg)) return;
+            if (keep) app.History.Capture();
+            if (!pill) return;
             var c = Content.FromClipboard(cfg);
             if (c != null) app.Island.ShowClipboard(c);
         }
@@ -426,6 +465,7 @@ namespace DropDeck
         public void Dispose()
         {
             debounce.Stop();
+            try { if (hotkeyOn) UnregisterHotKey(Handle, HotkeyId); } catch { }
             try { Native.RemoveClipboardFormatListener(Handle); } catch { }
             DestroyHandle();
         }

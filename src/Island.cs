@@ -4178,13 +4178,19 @@ namespace DropDeck
         void HookForeground()
         {
             if (fgHook != IntPtr.Zero) return;
-            fgProc = delegate { KeepOnTop(); };
+            fgProc = (hook, ev, hwnd, obj, child, thread, time) => { KeepOnTop(); ClipHistoryManager.NoteForeground(hwnd); };   // where a pick from the clipboard history pastes
             fgHook = SetWinEventHook(3, 3, IntPtr.Zero, fgProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context (delivered on this thread)
         }
 
         // ---- right-click: the island itself turns into the menu ----
         // switches first, then Control Center, then Quit (right-click again or move the mouse away to just close the menu)
-        internal static readonly string[][] MenuItems = { new[] { "m-keep", "pin", "Keep open" }, new[] { "m-stealth", "eye-off", "Stealth" }, new[] { "m-cc", "settings", "Control Center" }, new[] { "m-quit", "power", "Quit DropDeck" } };
+        internal static readonly string[][] MenuItems = { new[] { "m-keep", "pin", "Keep open" }, new[] { "m-stealth", "eye-off", "Stealth" }, new[] { "m-hist", "history", "Clipboard history" }, new[] { "m-cc", "settings", "Control Center" }, new[] { "m-quit", "power", "Quit DropDeck" } };
+
+        /// <summary>The menu as it shows: Clipboard history only while it's switched on.</summary>
+        internal static List<string[]> MenuShown(Config c)
+        {
+            return MenuItems.Where(m => m[0] != "m-hist" || (c.clipHistory != null && c.clipHistory.enabled)).ToList();
+        }
 
         void ShowMenu()
         {
@@ -4195,8 +4201,9 @@ namespace DropDeck
         void LayoutMenu()
         {
             tw = Math.Min(280, MaxW); tr = 24;
-            for (int i = 0; i < MenuItems.Length; i++) hits.Add(new Hit { Id = MenuItems[i][0], R = new RectangleF(8, 8 + i * 38, tw - 16, 36) });
-            th = 16 + MenuItems.Length * 38 - 2;
+            var items = MenuShown(cfg);
+            for (int i = 0; i < items.Count; i++) hits.Add(new Hit { Id = items[i][0], R = new RectangleF(8, 8 + i * 38, tw - 16, 36) });
+            th = 16 + items.Count * 38 - 2;
         }
 
         void DrawMenu(Graphics g, RectangleF Tg, float ca, Color accent)
@@ -4210,6 +4217,9 @@ namespace DropDeck
                 if (hi > 0.01f) Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(28 * hi), 255, 255, 255), ca));
                 Theme.GlyphAt(g, it[1], T.IconSmall, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), r.X + 20, r.Y + r.Height / 2);
                 Theme.Text(g, it[2], T.Body, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 40, r.Y, r.Width - 90, r.Height), StringAlignment.Near, false);
+                uint hm, hv;
+                if (it[0] == "m-hist" && Shortcut.Parse(cfg.clipHistory.shortcut, out hm, out hv))
+                    Theme.Text(g, cfg.clipHistory.shortcut, T.Small, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 40, r.Y, r.Width - 52, r.Height), StringAlignment.Far, false);
                 if (it[0] == "m-keep" || it[0] == "m-stealth")
                 {
                     // a switch, like everywhere else
@@ -4232,6 +4242,10 @@ namespace DropDeck
                     return;
                 case "m-stealth":
                     ToggleStealth();
+                    return;
+                case "m-hist":
+                    SetMode(Mode.Idle);
+                    app.ShowClipHistory();
                     return;
                 case "m-cc":
                     SetMode(Mode.Idle);

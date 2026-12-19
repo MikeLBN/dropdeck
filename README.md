@@ -18,6 +18,7 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 | You want quick settings | Control Center → Island → Quick settings: microphone, camera, Bluetooth, mobile hotspot, night light (DropDeck's warm screen), airplane mode, as round buttons under the date. Hover one to see its name and state. |
 | You want the island to stay open | Right-click it → **Keep open** (a small pin shows after the date). The menu also has Stealth, Control Center and **Quit DropDeck**. |
 | You want the island out of sight | Right-click it (or the tray icon) → **Stealth**. The closed island hides while it would show just the clock and appears when the mouse comes near. Jobs, pop-ups, timers, what's playing, the mic / camera in use, drags and the clipboard still show. |
+| You want something you copied earlier | Switch on **Clipboard history** in Control Center (it's off until you do). Press **Win+Alt+V** (or right-click the island / the tray icon → Clipboard history): search, then click an entry to paste it into the window you were in, or right-click to only put it back on the clipboard. Del removes one, Clear all empties it. Text, pictures and files (as paths), newest first, 50 by default. Password managers' copies and apps on the Clipboard ignore list are never kept. It's forgotten at restart unless you switch on **Keep it after a restart**. |
 | You want a calendar | Click the **date** in the opened island: month view with ISO week numbers, arrows or scroll to change month. Days with events have a dot; click a day for its events, **+ Event** to add one. Events are edited in Control Center → Calendar, each with as many notifications as you like (at the start, minutes, hours, days or weeks before); they pop up in the island with a chime and can be snoozed. |
 | A Bluetooth device connects | The island shows its name and battery level, when the device reports one. |
 | Several jobs run at once | The island takes turns showing each one (1/3, 2/3 …) with a short crossfade. |
@@ -42,8 +43,8 @@ You also need **7-Zip** (at the default install location), **ffmpeg** (`winget i
 
 Tray menu → **Control Center…** opens the Control Center (DropDeck's settings). Changes apply instantly, with no Save button. It covers:
 
-* size, font, accent colour, position, screen and behaviour
-* the island, media and clipboard
+* size, font, accent color, position, screen and behavior
+* the island, media, clipboard and clipboard history
 * **Folders:** every copy/move/backup/download destination, with a folder picker, plus buttons to add new copy, move or 7-Zip backup targets
 * a full **Actions** editor
 * **Tools:** the paths to 7-Zip, ffmpeg and yt-dlp
@@ -59,6 +60,11 @@ The settings window runs as its own small process, so the island stays light. Ev
 | `clipboard.seconds` | how long the "Copied" pill stays; `0` = never pop up (clipboard still shows in the opened island) |
 | `clipboard.types` | any of `files`, `image`, `text` |
 | `clipboard.ignoreProcesses` | never react to copies from these apps (password managers also hide themselves automatically) |
+| `clipHistory.enabled` | `true` = keep a clipboard history (off by default) |
+| `clipHistory.max`, `clipHistory.types` | how many entries (10–500) and which kinds: `text`, `image`, `files` |
+| `clipHistory.shortcut` | opens it: `Win+Alt+V` (default), `Ctrl+Shift+V`, any `Ctrl`/`Alt`/`Win`/`Shift` + key, or `off` |
+| `clipHistory.click` | `paste` (default: paste into the window you were in) or `copy` (only put it back on the clipboard) |
+| `clipHistory.keep` | `true` = keep it after a restart, in `%APPDATA%\DropDeck\clipboard-history` |
 | `island.enabled` | `false` = no clock; the island only appears for drags, copies and jobs |
 | `island.info` | chips in the opened island: `cpu`, `ram`, `disk`, `battery`, `uptime` |
 | `island.peekDwellMs` | how long to rest the mouse before it opens |

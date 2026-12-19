@@ -47,6 +47,15 @@
     "ignoreProcesses": ["KeePass.exe", "KeePassXC.exe", "1Password.exe", "Bitwarden.exe"]
   },
 
+  "clipHistory": {
+    "enabled": false,
+    "max": 50,
+    "types": ["text", "image", "files"],
+    "shortcut": "Win+Alt+V",
+    "click": "paste",
+    "keep": false
+  },
+
   "actions": [
     {
       "name": "Play in MPC-HC",

@@ -18,13 +18,14 @@ namespace DropDeck
         public Island Island;
         public JobManager Jobs;
         public MediaWatcher Media;
+        public ClipHistoryManager History;
         public bool Paused;
         public readonly string DataDir, LogDir, ConfigPath;
 
         Detector detector;
         ClipWatcher clip;
         NotifyIcon tray;
-        ToolStripMenuItem miPause, miStartup, miStealth;
+        ToolStripMenuItem miPause, miStartup, miStealth, miHistory;
         FileSystemWatcher fsw;
         readonly System.Windows.Forms.Timer reloadT = new System.Windows.Forms.Timer { Interval = 400 };
         readonly System.Windows.Forms.Timer updateT = new System.Windows.Forms.Timer { Interval = 20000 };
@@ -74,6 +75,8 @@ namespace DropDeck
 
             detector = new Detector(this);
             clip = new ClipWatcher(this);
+            History = new ClipHistoryManager(this);
+            ApplyHistory();
             BuildTray();
             WatchConfig();
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
@@ -129,6 +132,35 @@ namespace DropDeck
             }
         }
 
+        /// <summary>Puts something on the clipboard without the "Copied" pill reacting to it.</summary>
+        public bool SetClipboardObject(DataObject d)
+        {
+            clip.Suppress();
+            for (int i = 0; i < 4; i++)
+            {
+                try { Clipboard.SetDataObject(d, true, 3, 40); return true; }
+                catch (System.Runtime.InteropServices.ExternalException) { Thread.Sleep(40); }
+                catch (Exception ex) { Program.Log(ex); return false; }
+            }
+            return false;
+        }
+
+        string hotkeyTaken;
+
+        /// <summary>Clipboard history settings: on / off, what's kept, and its shortcut.</summary>
+        void ApplyHistory()
+        {
+            History.ApplyConfig();
+            var h = Cfg.clipHistory;
+            string want = h.enabled ? h.shortcut : null;
+            if (clip.SetHotkey(want)) { hotkeyTaken = null; return; }
+            if (want == hotkeyTaken) return;   // said once
+            hotkeyTaken = want;
+            Island.Flash(want + " is taken by another app · pick another shortcut in Control Center → Clipboard history", false, null);
+        }
+
+        public void ShowClipHistory() { if (History != null) History.Show(); }
+
         // ---- tray ------------------------------------------------------------------------------
 
         void BuildTray()
@@ -139,6 +171,8 @@ namespace DropDeck
             menu.Items.Add(miPause);
             miStealth = new ToolStripMenuItem("Stealth (show only when the mouse is near)", null, delegate { Island.ToggleStealth(); });
             menu.Items.Add(miStealth);
+            miHistory = new ToolStripMenuItem("Clipboard history", null, delegate { ShowClipHistory(); });
+            menu.Items.Add(miHistory);
             // running copy / move / backup / archive jobs: cancel one, or all of them
             var miCancel = new ToolStripMenuItem("Cancel job");
             menu.Items.Add(miCancel);
@@ -149,10 +183,13 @@ namespace DropDeck
             menu.Items.Add("Open logs folder", null, delegate { Start("explorer.exe", "\"" + LogDir + "\""); });
             miStartup = new ToolStripMenuItem("Start with Windows", null, delegate { Startup.Set(!Startup.IsEnabled()); miStartup.Checked = Startup.IsEnabled(); }) { Checked = Startup.IsEnabled() };
             menu.Items.Add(miStartup);
+            uint sm, sv;
             menu.Opening += delegate
             {
                 miStartup.Checked = Startup.IsEnabled();
                 miStealth.Checked = Cfg.island.stealth;
+                miHistory.Visible = Cfg.clipHistory.enabled;
+                miHistory.ShortcutKeyDisplayString = Shortcut.Parse(Cfg.clipHistory.shortcut, out sm, out sv) ? Cfg.clipHistory.shortcut : null;
                 var run = Jobs.Running().Where(j => !j.CancelRequested).ToList();
                 miCancel.DropDownItems.Clear();
                 miCancel.Visible = run.Count > 0;
@@ -255,6 +292,7 @@ namespace DropDeck
                 }
                 Cfg = Config.Parse(json ?? "");
                 Island.ApplyConfig();
+                ApplyHistory();
                 if (announce) Island.Flash("Settings reloaded", true, null);
             }
             catch (Exception ex)
@@ -326,6 +364,7 @@ namespace DropDeck
             Safely(() => { updateT.Stop(); reloadT.Stop(); });
             Safely(() => { if (tray != null) { tray.Visible = false; tray.Dispose(); } });
             Safely(() => { if (detector != null) detector.Dispose(); });
+            Safely(() => { if (History != null) History.Dispose(); });
             Safely(() => { if (clip != null) clip.Dispose(); });
             Safely(() => { if (Media != null) Media.Dispose(); });
             Safely(() => { if (fsw != null) { fsw.EnableRaisingEvents = false; fsw.Dispose(); } });

@@ -72,6 +72,17 @@ namespace DropDeck
         public List<string> ignoreProcesses;
     }
 
+    /// <summary>Clipboard history: what you copied, kept to pick again (off until switched on).</summary>
+    public class ClipHistCfg
+    {
+        public bool enabled;                    // off until switched on in Control Center
+        public int max = 50;                    // entries kept (10–500); the oldest go first
+        public List<string> types;              // text, image, files
+        public string shortcut = "Win+Alt+V";   // opens the history from anywhere; "off" = none
+        public string click = "paste";          // paste: put it back and paste into the window you were in | copy: only put it back
+        public bool keep;                       // keep the history after DropDeck or Windows restarts (%APPDATA%\DropDeck\clipboard-history)
+    }
+
     public class YtdlpCfg
     {
         public List<string> extraDomains;    // always treat links from these sites as downloadable
@@ -102,6 +113,7 @@ namespace DropDeck
         public Dictionary<string, string> tools;
         public IslandCfg island;
         public ClipCfg clipboard;
+        public ClipHistCfg clipHistory;
         public SoundsCfg sounds;
         public YtdlpCfg ytdlp;
         public List<ActionDef> actions;
@@ -144,6 +156,11 @@ namespace DropDeck
             if (island.order == null) island.order = new List<string>();
             if (island.place == null) island.place = new List<string>();
             if (clipboard == null) clipboard = new ClipCfg();
+            if (clipHistory == null) clipHistory = new ClipHistCfg();
+            if (clipHistory.types == null) clipHistory.types = new List<string> { "text", "image", "files" };
+            clipHistory.max = Math.Max(10, Math.Min(500, clipHistory.max));
+            if (string.IsNullOrWhiteSpace(clipHistory.shortcut)) clipHistory.shortcut = "off";
+            clipHistory.click = string.Equals(clipHistory.click, "copy", StringComparison.OrdinalIgnoreCase) ? "copy" : "paste";
             if (sounds == null) sounds = new SoundsCfg();
             bgOpacity = Math.Max(0.2, Math.Min(1.0, bgOpacity));
             fontWeight = Math.Max(100, Math.Min(900, fontWeight));
@@ -269,6 +286,12 @@ namespace DropDeck
             else File.Move(tmp, path);
         }
 
+        public bool HistType(string t)
+        {
+            foreach (var s in clipHistory.types) if (string.Equals(s, t, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         public bool ClipType(string t)
         {
             foreach (var s in clipboard.types) if (string.Equals(s, t, StringComparison.OrdinalIgnoreCase)) return true;
@@ -325,6 +348,10 @@ namespace DropDeck
             Add(cl, "enabled", c.clipboard.enabled); Add(cl, "seconds", c.clipboard.seconds);
             Add(cl, "types", c.clipboard.types); Add(cl, "ignoreProcesses", c.clipboard.ignoreProcesses);
             Add(root, "clipboard", cl);
+            var ch = new List<KeyValuePair<string, object>>();
+            Add(ch, "enabled", c.clipHistory.enabled); Add(ch, "max", c.clipHistory.max); Add(ch, "types", c.clipHistory.types);
+            Add(ch, "shortcut", c.clipHistory.shortcut ?? "off"); Add(ch, "click", c.clipHistory.click ?? "paste"); Add(ch, "keep", c.clipHistory.keep);
+            Add(root, "clipHistory", ch);
             var so = new List<KeyValuePair<string, object>>();
             Add(so, "timer", c.sounds.timer ?? ""); Add(so, "alarm", c.sounds.alarm ?? ""); Add(so, "calendar", c.sounds.calendar ?? "");
             Add(so, "volume", c.sounds.volume); Add(so, "ringSeconds", c.sounds.ringSeconds);
