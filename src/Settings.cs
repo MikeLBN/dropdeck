@@ -1421,6 +1421,46 @@ namespace DropDeck
             c = Card();
             WideRow(c, "Extra robocopy options", "Added to every copy/move", Field(cfg.robocopyFlags, double.NaN, v => cfg.robocopyFlags = v));
 
+            Caption("Video (To MP4)");
+            c = Card();
+            var vStatus = new TextBlock { Foreground = P("Faint"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), MaxWidth = 440 };
+            Action showVideo = delegate
+            {
+                string ff;
+                try { ff = Tools.Resolve("ffmpeg", cfg); } catch (Exception ex) { vStatus.Text = ex.Message; return; }
+                string codec = VideoEncoders.Codec(cfg);
+                var r = VideoProbe.Peek(ff, codec);
+                vStatus.Text = r != null ? VideoProbe.Describe(r, codec, cfg.video.cpuOnly)
+                             : cfg.video.cpuOnly ? "Using the CPU (" + VideoEncoders.Cpu(codec).Encoder + ")"
+                             : "Not checked yet: DropDeck tests the graphics card the first time you use To MP4, or now with Check now.";
+            };
+            Row(c, "Codec", "HEVC: about half the size at the same quality. H.264: plays on everything, older TVs and phones too.",
+                Seg(new[] { "HEVC (H.265)", "H.264" }, new[] { "hevc", "h264" }, cfg.video.codec, v => { cfg.video.codec = v; showVideo(); }));
+            Row(c, "Encode on the CPU only", "Off: the graphics card encodes and decodes when it can (Intel Quick Sync, NVIDIA or AMD, found by itself), with the CPU as the fallback. On: always the CPU, slower.",
+                Toggle(cfg.video.cpuOnly, v => { cfg.video.cpuOnly = v; showVideo(); }));
+            var vRow = new StackPanel { Orientation = Orientation.Horizontal };
+            Button vBtn = null;
+            vBtn = Btn("Check now", false, delegate
+            {
+                string ff;
+                try { ff = Tools.Resolve("ffmpeg", cfg); } catch (Exception ex) { vStatus.Text = ex.Message; return; }
+                string codec = VideoEncoders.Codec(cfg);
+                vBtn.IsEnabled = false;
+                vStatus.Text = "Testing the graphics card…";
+                var th = new System.Threading.Thread(() =>
+                {
+                    VideoProbe.Forget();
+                    try { VideoProbe.Get(ff, codec, false, null); } catch { }
+                    Dispatcher.BeginInvoke(new Action(() => { vBtn.IsEnabled = true; showVideo(); }));
+                }) { IsBackground = true };
+                th.Start();
+            });
+            vBtn.Margin = new Thickness(0);
+            vRow.Children.Add(vBtn);
+            vRow.Children.Add(vStatus);
+            WideRow(c, "What this PC uses", "Tested with a tiny encode, then remembered; tested again when ffmpeg updates or a graphics card encode fails.", vRow);
+            showVideo();
+
             Caption("Video links (yt-dlp)");
             c = Card();
             int known = 0;

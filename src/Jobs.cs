@@ -97,6 +97,9 @@ namespace DropDeck
         public List<string> Names;  // robocopy: the files of this step (null = a whole folder, Src into Dst)
         public HashSet<string> DstHad;   // robocopy: files (relative to Dst) the destination already had before it ran
         public List<string> Outs = new List<string>();   // files this step writes ({out:…}): removed if it's cancelled
+        public string Video;                     // To MP4: arguments with {venc} / {hwdec} still to fill; filled when the step starts
+        public VideoAttempt VideoNow;            // the encoder this try uses
+        public Queue<VideoAttempt> VideoNext;    // tried in turn if it fails (graphics card → CPU)
     }
 
     class JobManager
@@ -107,6 +110,9 @@ namespace DropDeck
         public event Action<Job> Changed;
 
         public JobManager(App app) { this.app = app; }
+
+        internal Config CfgOverride;   // tests
+        Config Cfg { get { return CfgOverride ?? (app != null ? app.Cfg : null); } }
 
         public List<Job> Running()
         {
@@ -320,6 +326,12 @@ namespace DropDeck
                 }
                 if (aria && args.IndexOf("--disable-ipv6", StringComparison.OrdinalIgnoreCase) < 0) args += " --disable-ipv6=true";
                 if (ytdlp || aria) doneLabel = "Downloaded";
+                if (args.IndexOf("{venc}", StringComparison.OrdinalIgnoreCase) >= 0 || args.IndexOf("{hwdec}", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    // To MP4: which encoder is only known when the job runs (it may test the graphics card first), so mark the spots
+                    vars["venc"] = VideoAttempt.VencMark;
+                    vars["hwdec"] = VideoAttempt.HwdecMark;
+                }
                 if (urlAction)
                 {
                     string dir = dest.Length > 0 ? dest : Template.Folder("downloads");
@@ -374,6 +386,7 @@ namespace DropDeck
             else throw new Exception("unknown action type '" + a.type + "'");
 
             if (steps.Count == 0) throw new Exception("nothing to do");
+            MarkVideo(steps, app.Cfg);
 
             Job job;
             lock (jobs)
@@ -389,6 +402,53 @@ namespace DropDeck
             t.Start();
             Notify(job);
         }
+
+        /// <summary>Steps with {venc} / {hwdec}: kept to fill when they start; until then they read as a plain CPU encode.</summary>
+        internal static void MarkVideo(List<Step> steps, Config cfg)
+        {
+            foreach (var s in steps)
+            {
+                if (s.Args == null || s.Args.IndexOf('\u0001') < 0) continue;
+                s.Video = s.Args;
+                s.Args = new VideoAttempt { Enc = VideoEncoders.Cpu(VideoEncoders.Codec(cfg)) }.Fill(s.Video);
+            }
+        }
+
+        /// <summary>
+        /// Picks the encoder for a To MP4 step when it starts: the graphics card when this PC's ffmpeg can use it (tested once,
+        /// remembered), the CPU otherwise. Returns lines for the log.
+        /// </summary>
+        internal static List<string> StartVideo(Step s, Config cfg, ref List<VideoAttempt> plan)
+        {
+            var log = new List<string>();
+            if (plan == null)
+            {
+                string codec = VideoEncoders.Codec(cfg);
+                bool cpuOnly = cfg != null && cfg.video != null && cfg.video.cpuOnly;
+                var r = VideoProbe.Get(s.Exe, codec, cpuOnly, log);
+                plan = VideoEncoders.Plan(r, cpuOnly);
+                if (cpuOnly) log.Add("CPU only is on (Control Center > Tools).");
+            }
+            s.VideoNext = new Queue<VideoAttempt>(plan.Skip(1));
+            s.VideoNow = plan[0];
+            s.Args = s.VideoNow.Fill(s.Video);
+            log.Add("Encoder: " + s.VideoNow.Describe());
+            return log;
+        }
+
+        /// <summary>A To MP4 try failed: forget what the graphics card was trusted with, move to the next try. False: none left.</summary>
+        internal static bool NextVideo(Step s, List<string> log)
+        {
+            if (s.Video == null || s.VideoNext == null || s.VideoNext.Count == 0) return false;
+            var failed = s.VideoNow;
+            if (failed != null && (failed.Enc.Gpu || failed.HwDec)) VideoProbe.Failed(s.Exe, failed);
+            s.VideoNow = s.VideoNext.Dequeue();
+            s.Args = s.VideoNow.Fill(s.Video);
+            log.Add((failed != null ? failed.Describe() : "That") + " didn't work for this file; trying " + s.VideoNow.Describe() + "…");
+            return true;
+        }
+
+        static string ShortName(VideoAttempt a) { return a.Enc.Gpu ? a.Enc.Vendor : "CPU"; }
 
         void Notify(Job j)
         {
@@ -466,6 +526,8 @@ namespace DropDeck
             DateTime lastNotify = DateTime.MinValue;
             var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             long copied = 0;   // robocopy: bytes of finished files
+            List<VideoAttempt> videoPlan = null;
+            string baseTitle = job.Title;
             try
             {
                 // what goes in, for speed and time left (not for downloads: their size comes from the tool)
@@ -485,6 +547,16 @@ namespace DropDeck
                         job.CancelNote = i == 0 ? "nothing was started" : "stopped after step " + i + " of " + steps.Count;
                         job.State = JobState.Cancelled;
                         break;
+                    }
+                    if (s.Video != null && s.VideoNow == null)
+                    {
+                        if (videoPlan == null && !(Cfg != null && Cfg.video.cpuOnly)) { job.Speed = "Checking the graphics card…"; Notify(job); }
+                        var vlog = StartVideo(s, Cfg, ref videoPlan);
+                        job.Speed = null;
+                        job.Title = baseTitle + " · " + ShortName(s.VideoNow);
+                        Notify(job);
+                        lock (logLock) foreach (var l in vlog) log.AppendLine(l);
+                        lock (logLock) log.AppendLine();
                     }
                     lock (logLock) log.AppendLine("> " + s.Exe + " " + s.Args).AppendLine();
                     if (s.Mkdir != null) Directory.CreateDirectory(s.Mkdir);
@@ -625,6 +697,16 @@ namespace DropDeck
                     }
                     if (s.Robocopy && job.TotalBytes > 0) { copied = Math.Min(job.TotalBytes, copied); }
                     bool ok = s.Robocopy ? code < 8 : code == 0;
+                    var vnote = new List<string>();
+                    if (!ok && NextVideo(s, vnote))
+                    {
+                        lock (logLock) { foreach (var l in vnote) log.AppendLine(l); log.AppendLine(); }
+                        job.Title = baseTitle + " · " + ShortName(s.VideoNow);
+                        job.Speed = null; job.Eta = null;
+                        Notify(job);
+                        i--;
+                        continue;
+                    }
                     if (!ok && s.FallbackArgs != null)
                     {
                         lock (logLock) log.AppendLine("Retrying with yt-dlp's own downloader (without aria2)…").AppendLine();

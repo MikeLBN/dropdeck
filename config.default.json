@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -17,6 +17,11 @@
     "yt-dlp": "",
     "aria2c": "",
     "mpc-hc": ""
+  },
+
+  "video": {
+    "codec": "hevc",
+    "cpuOnly": false
   },
 
   "ytdlp": {
@@ -173,8 +178,8 @@
       "exe": "ffmpeg",
       "match": ["video"],
       "perFile": true,
-      "args": "-hide_banner -nostdin -y -i {file} -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 160k -movflags +faststart {out:.mp4}",
-      "hint": "H.264 · ffmpeg",
+      "args": "-hide_banner -nostdin -y {hwdec} -i {file} {venc} -c:a aac -b:a 160k -movflags +faststart {out:.mp4}",
+      "hint": "HEVC or H.264 · GPU if it can",
       "color": "#64D2FF"
     },
     {

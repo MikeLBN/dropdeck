@@ -83,6 +83,13 @@ namespace DropDeck
         public bool keep;                       // keep the history after DropDeck or Windows restarts (%APPDATA%\DropDeck\clipboard-history)
     }
 
+    /// <summary>To MP4: which codec, and whether the graphics card may help (it's found by itself).</summary>
+    public class VideoCfg
+    {
+        public string codec = "hevc";   // hevc (smaller files) | h264 (plays everywhere)
+        public bool cpuOnly;            // never use the graphics card for To MP4
+    }
+
     public class YtdlpCfg
     {
         public List<string> extraDomains;    // always treat links from these sites as downloadable
@@ -92,7 +99,7 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 12;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 13;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
@@ -116,6 +123,7 @@ namespace DropDeck
         public ClipHistCfg clipHistory;
         public SoundsCfg sounds;
         public YtdlpCfg ytdlp;
+        public VideoCfg video;
         public List<ActionDef> actions;
 
         public static string DefaultJson()
@@ -171,6 +179,8 @@ namespace DropDeck
             if (clipboard.ignoreProcesses == null) clipboard.ignoreProcesses = new List<string>();
             if (actions == null) actions = new List<ActionDef>();
             if (ytdlp == null) ytdlp = new YtdlpCfg();
+            if (video == null) video = new VideoCfg();
+            video.codec = string.Equals((video.codec ?? "").Trim(), "h264", StringComparison.OrdinalIgnoreCase) ? "h264" : "hevc";
             if (ytdlp.extraDomains == null) ytdlp.extraDomains = new List<string>();
             if (ytdlp.excludeDomains == null) ytdlp.excludeDomains = new List<string>();
             YtdlpSites.ExtraDomains = ytdlp.extraDomains;
@@ -263,6 +273,17 @@ namespace DropDeck
                         if (a.hint == "next to the files") a.hint = "choose where";
                     }
             }
+            if (version < 13)
+            {
+                // To MP4 got its encoder from DropDeck (graphics card when it can, HEVC or H.264): only the untouched default changes
+                var mp4 = def.actions.FirstOrDefault(d => d.name == "To MP4");
+                foreach (var a in actions)
+                    if (mp4 != null && string.Equals(a.args, OldToMp4Args, StringComparison.Ordinal))
+                    {
+                        a.args = mp4.args;
+                        if (a.hint == "H.264 · ffmpeg") a.hint = mp4.hint;
+                    }
+            }
             if (version < 9 && island.tileSizes != null)
             {
                 // tile widths went from quarters (1–4) to twelfths (so thirds fit too)
@@ -276,6 +297,9 @@ namespace DropDeck
             version = CurrentVersion;
             return true;
         }
+
+        /// <summary>To MP4's arguments before DropDeck picked the encoder (CPU, libx264 only).</summary>
+        public const string OldToMp4Args = "-hide_banner -nostdin -y -i {file} -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 160k -movflags +faststart {out:.mp4}";
 
         public void Save(string path)
         {
@@ -337,6 +361,9 @@ namespace DropDeck
             Add(yt, "excludeDomains", c.ytdlp.excludeDomains);
             Add(yt, "useAria2", c.ytdlp.useAria2);
             Add(root, "ytdlp", yt);
+            var vi = new List<KeyValuePair<string, object>>();
+            Add(vi, "codec", c.video.codec); Add(vi, "cpuOnly", c.video.cpuOnly);
+            Add(root, "video", vi);
             var isl = new List<KeyValuePair<string, object>>();
             var i = c.island;
             Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);

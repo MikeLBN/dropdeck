@@ -47,7 +47,7 @@ Tray menu → **Control Center…** opens the Control Center (DropDeck's setting
 * the island, media, clipboard and clipboard history
 * **Folders:** every copy/move/backup/download destination, with a folder picker, plus buttons to add new copy, move or 7-Zip backup targets
 * a full **Actions** editor
-* **Tools:** the paths to 7-Zip, ffmpeg and yt-dlp
+* **Tools:** the paths to 7-Zip, ffmpeg and yt-dlp, and the video codec for To MP4 (HEVC or H.264) with an "Encode on the CPU only" switch
 
 The settings window runs as its own small process, so the island stays light. Everything is stored in `%APPDATA%\DropDeck\config.json` (**Edit settings file…** opens it directly). Logs go to `%LOCALAPPDATA%\DropDeck\logs`.
 
@@ -108,9 +108,14 @@ Placeholders in `dest`, `args` and `outName`:
 | `{url}` `{site}` | copied/dragged link (quoted) and its site name, for `ytdlp` actions |
 | `{dest}` `{date}` `{time}` `{computer}` `{user}` | |
 | `{desktop}` `{downloads}` `{documents}` `{pictures}` `{videos}` `{music}` `{temp}` | |
+| `{venc}` `{hwdec}` | ffmpeg only: the video encoder DropDeck picked (graphics card when it works, else the CPU) and, when the card can, hardware decoding of the input. See To MP4 below. |
 | `%ENVVAR%` | environment variables |
 
 Copied pictures (screenshots) and pictures dragged from a browser are saved as a temporary PNG first, so every picture action works on them too.
+
+## To MP4 and the graphics card
+
+**To MP4** encodes HEVC (tagged `hvc1`) by default, or H.264 when chosen in Control Center > Tools. The first time it runs, DropDeck tests which hardware encoder this PC's ffmpeg can really use (NVIDIA `nvenc`, Intel Quick Sync `qsv`, AMD `amf`) with a tiny encode, and whether the graphics card can decode the input (`-hwaccel d3d11va`). The result is kept in `%APPDATA%\DropDeck\video-encoders.txt` and tested again when ffmpeg is updated, after 30 days, or after a graphics card encode fails. If the card fails on a file, the same file is tried with CPU decoding, then fully on the CPU (`libx265 -crf 26`, or `libx264 -crf 23` for H.264). Quality: graphics cards use constant quality 25 for HEVC and 23 for H.264.
 
 ## yt-dlp links
 

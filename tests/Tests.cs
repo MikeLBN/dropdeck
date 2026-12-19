@@ -139,6 +139,7 @@ static class TestMain {
     StealthTests.Run(Check);
     UptimeTests.Run(Check);
     ClipHistoryTests.Run(Check);
+    VideoTests.Run(Check);
 
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;
