@@ -147,3 +147,19 @@ Push a tag like `v1.0` to get a permanent, versioned release.
 * Dropping onto the island never moves your originals: it always tells Windows "copy". `move` actions do the moving themselves with robocopy `/MOV`.
 * Media control uses Windows' own media session API (the same one as the volume flyout), so it controls only players that show up there.
 * If the drop pill doesn't appear for some app, drag onto the top-centre area anyway; it opens there whatever the detection mode. You can also set `"dragDetection": "always"`.
+
+## Disclaimer
+
+**Made by Claude, Anthropic's AI model, directed by MikeLBN.** MikeLBN decided what it should do and steered the changes; Claude wrote the code.
+
+It is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement. In no event shall MikeLBN, or anyone else involved in making it, be liable for any claim, damages, loss of data or other liability arising from the software or from using it. You use it at your own risk, so keep backups of anything that matters.
+
+It is not an official product of Anthropic or of any company whose products it works with. Names and trademarks belong to their owners.
+
+## Dependencies
+
+- .NET Framework 4.8 (part of Windows)
+- robocopy (part of Windows)
+- [Lucide](https://lucide.dev) icons (ISC)
+- Optional, installed separately: [7-Zip](https://www.7-zip.org), [FFmpeg](https://ffmpeg.org), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [aria2](https://aria2.github.io)
+- Tests only: the [Source Sans](https://github.com/adobe-fonts/source-sans) font (SIL OFL 1.1), downloaded by the build
