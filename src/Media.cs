@@ -12,10 +12,26 @@ using System.Windows.Forms;
 
 namespace DropDeck
 {
+    static class VideoHint
+    {
+        static readonly string[] Players = { "mpc-hc", "mpc-be", "vlc", "potplayer", "mpv", "kmplayer", "zunevideo", "smplayer", "gom" };
+        static readonly string[] Exts = { ".mkv", ".mp4", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".ts", ".m2ts", ".mpg", ".mpeg", ".flv", ".3gp", ".vob" };
+
+        /// <summary>Players that only show video when the player doesn't say what it's playing.</summary>
+        public static bool Of(string appId, string app, string title)
+        {
+            string a = ((appId ?? "") + " " + (app ?? "")).ToLowerInvariant();
+            if (Players.Any(p => a.Contains(p))) return true;
+            string t = (title ?? "").Trim().ToLowerInvariant();
+            return Exts.Any(e => t.EndsWith(e));
+        }
+    }
+
     class MediaInfo
     {
         public string Title = "", Artist = "", Album = "", App = "", AppId = "";
         public Image Art;
+        public bool IsVideo;      // a video, not music: the player said so, or it's a video player / a video file
         public bool Playing;
         public bool CanPrev, CanNext, CanPlayPause, CanSeek, CanShuffle, CanRepeat;
         public bool Shuffle;
@@ -252,7 +268,10 @@ namespace DropDeck
                 info.Artist = (PropOf(tProps, props, "Artist") as string) ?? "";
                 info.Album = (PropOf(tProps, props, "AlbumTitle") as string) ?? "";
                 if (string.IsNullOrEmpty(info.Artist)) info.Artist = (PropOf(tProps, props, "AlbumArtist") as string) ?? "";
+                // MediaPlaybackType: 1 music, 2 video
+                try { object pt = PropOf(tProps, props, "PlaybackType"); if (pt != null && Convert.ToInt32(pt) == 2) info.IsVideo = true; } catch { }
             }
+            if (!info.IsVideo) info.IsVideo = LooksLikeVideo(info);
             if (string.IsNullOrEmpty(info.Title) && string.IsNullOrEmpty(info.Artist)) return null;
 
             var miPb = Method(tSession, "GetPlaybackInfo", -1);
@@ -416,6 +435,8 @@ namespace DropDeck
         public void SetRepeat(int mode) { Simple("TryChangeAutoRepeatModeAsync", mode); }
 
         // ---- app display name from AUMID -----------------------------------------
+
+        static bool LooksLikeVideo(MediaInfo m) { return VideoHint.Of(m.AppId, m.App, m.Title); }
 
         string AppName(string aumid)
         {

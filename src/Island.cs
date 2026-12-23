@@ -1937,20 +1937,21 @@ namespace DropDeck
         {
             object prev;
             float e = RollP(key, (object)m.Art ?? (object)"no art", 0, out prev);
-            if (e >= 1 || prev == null) { Art(g, m.Art, r, rad, ca, accent); return; }
+            string ph = m.IsVideo ? "clapperboard" : "music";   // no artwork: what kind of thing is playing
+            if (e >= 1 || prev == null) { Art(g, m.Art, r, rad, ca, accent, ph); return; }
             Func<float, RectangleF> sized = s => new RectangleF(r.X + r.Width * (1 - s) / 2, r.Y + r.Height * (1 - s) / 2, r.Width * s, r.Height * s);
-            try { Art(g, prev as Image, sized(1 - 0.08f * e), rad, ca * (1 - e), accent); } catch { }
-            Art(g, m.Art, sized(0.86f + 0.14f * e), rad, ca * e, accent);
+            try { Art(g, prev as Image, sized(1 - 0.08f * e), rad, ca * (1 - e), accent, ph); } catch { }
+            Art(g, m.Art, sized(0.86f + 0.14f * e), rad, ca * e, accent, ph);
         }
 
-        void Art(Graphics g, Image img, RectangleF r, float rad, float ca, Color accent)
+        void Art(Graphics g, Image img, RectangleF r, float rad, float ca, Color accent, string placeholder = "music")
         {
             using (var p = Theme.RR(r, rad))
             {
                 if (img == null)
                 {
                     using (var b = new SolidBrush(Theme.A(Theme.Mix(accent, Color.Black, 0.45f), ca))) g.FillPath(b, p);
-                    Theme.GlyphAt(g, Glyphs.Get("music", null), r.Height > 40 ? T.IconBig : T.IconSmall, Theme.A(Color.White, ca * 0.9f), r.X + r.Width / 2, r.Y + r.Height / 2);
+                    Theme.GlyphAt(g, Glyphs.Get(placeholder, null) ?? placeholder, r.Height > 40 ? T.IconBig : T.IconSmall, Theme.A(Color.White, ca * 0.9f), r.X + r.Width / 2, r.Y + r.Height / 2);
                     return;
                 }
                 var st = g.Save();
