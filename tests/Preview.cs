@@ -48,6 +48,10 @@ namespace DropDeck
             Save(island.Snapshot(Mode.Idle, null, longMedia, 2f), outDir, "2b-idle-media-long");
             Save(island.Snapshot(Mode.Peek, Content.FromText("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), media, 2f), outDir, "3-peek");
             Save(island.Snapshot(Mode.Peek, null, media, 2f), outDir, "3b-peek-no-clipboard");
+            int oldCols = cfg.columns;
+            cfg.columns = 5;
+            Save(island.Snapshot(Mode.ClipOpen, Content.FromText("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), null, 2f), outDir, "5c-clip-open-5-per-row");
+            cfg.columns = oldCols;
             // how long a frame takes (a busy island: media, clipboard with actions)
             island.BenchFrames = 20;
             island.Prof = new System.Collections.Generic.Dictionary<string, double>();

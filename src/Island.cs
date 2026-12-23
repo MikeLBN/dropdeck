@@ -675,8 +675,14 @@ namespace DropDeck
 
         static uint SafeSeq() { try { return Native.GetClipboardSequenceNumber(); } catch { return 0; } }
 
+        /// <summary>The ×: empties Windows' clipboard itself (clipboard history keeps what was there).</summary>
         void DismissClipboard()
         {
+            for (int i = 0; i < 3; i++)
+            {
+                try { Clipboard.Clear(); break; }
+                catch { System.Threading.Thread.Sleep(30); }   // another app has it open for a moment
+            }
             dismissedSeq = SafeSeq();
             if (dismissedSeq == 0) dismissedSeq = 1;
         }
@@ -991,7 +997,7 @@ namespace DropDeck
                 case Mode.ClipOpen:
                 {
                     int cols = Math.Max(1, Math.Min(cfg.columns, Math.Max(1, acts.Count)));
-                    while (cols > 1 && (MaxW - 32 - (cols - 1) * 8) / cols < 100) cols--;
+                    while (cols > 1 && (MaxW - 32 - (cols - 1) * 8) / cols < 64) cols--;   // only when they'd be too small to read
                     float gridW = cols * 128 + (cols - 1) * 8;
                     tw = Math.Min(MaxW, Math.Max(340, gridW + 32));
                     float gh = LayoutTiles(68, cols);
@@ -1087,7 +1093,7 @@ namespace DropDeck
             int n = acts.Count;
             if (n == 0) return 0;
             float gap = 8, tileH = 88;
-            float tileW = Math.Max(96, (tw - 32 - (cols - 1) * gap) / cols);   // tiles stretch/shrink to the panel width
+            float tileW = Math.Max(64, (tw - 32 - (cols - 1) * gap) / cols);   // tiles stretch/shrink to the panel width
             float gridW = cols * tileW + (cols - 1) * gap;
             float x0 = (tw - gridW) / 2f;
             for (int i = 0; i < n; i++)
@@ -1478,7 +1484,7 @@ namespace DropDeck
             {
                 hits.Add(new Hit { Id = "clipdismiss", R = new RectangleF(tw - 52, y + 23, 30, 30) });
                 int pc = Math.Max(1, Math.Min(cfg.columns, Math.Max(1, acts.Count)));   // same as the drop panel
-                while (pc > 1 && (tw - 32 - (pc - 1) * 8) / pc < 100) pc--;
+                while (pc > 1 && (tw - 32 - (pc - 1) * 8) / pc < 64) pc--;
                 float gh = LayoutTiles(y + 66, pc);
                 th = y + 66 + gh + (acts.Count > 0 ? 16 : 0);
             }
@@ -2204,10 +2210,21 @@ namespace DropDeck
                 if (hi > 0.01f)
                     using (var p = Theme.RR(RectangleF.Inflate(r, -0.6f, -0.6f), 17.4f))
                     using (var pen = new Pen(Theme.A(ac, ca * hi), 1.3f)) g.DrawPath(pen, p);
-                Theme.Circle(g, r.X + 28, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
-                Theme.GlyphAt(g, Glyphs.Get(a.icon, null), T.Icon, Theme.A(Color.White, ca), r.X + 28, r.Y + 28);
-                Theme.Text(g, a.name ?? a.type, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 12, r.Y + 50, r.Width - 20, 18));
-                Theme.Text(g, Hint(a), T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 12, r.Y + 67, r.Width - 20, 16));
+                if (r.Width < 96)
+                {
+                    // narrow (many per row): icon and name centered, the hint scrolls under it
+                    Theme.Circle(g, r.X + r.Width / 2, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
+                    Theme.GlyphAt(g, Glyphs.Get(a.icon, null), T.Icon, Theme.A(Color.White, ca), r.X + r.Width / 2, r.Y + 28);
+                    Theme.Text(g, a.name ?? a.type, T.Small, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 4, r.Y + 50, r.Width - 8, 17), StringAlignment.Center, false);
+                    Theme.Text(g, Hint(a), T.Tiny, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 4, r.Y + 67, r.Width - 8, 15), StringAlignment.Center, false);
+                }
+                else
+                {
+                    Theme.Circle(g, r.X + 28, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
+                    Theme.GlyphAt(g, Glyphs.Get(a.icon, null), T.Icon, Theme.A(Color.White, ca), r.X + 28, r.Y + 28);
+                    Theme.Text(g, a.name ?? a.type, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 12, r.Y + 50, r.Width - 20, 18));
+                    Theme.Text(g, Hint(a), T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 12, r.Y + 67, r.Width - 20, 16));
+                }
                 g.Restore(st);
             }
         }
