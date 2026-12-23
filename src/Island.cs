@@ -1477,7 +1477,7 @@ namespace DropDeck
             else
             {
                 hits.Add(new Hit { Id = "clipdismiss", R = new RectangleF(tw - 52, y + 23, 30, 30) });
-                int pc = 3;
+                int pc = Math.Max(1, Math.Min(cfg.columns, Math.Max(1, acts.Count)));   // same as the drop panel
                 while (pc > 1 && (tw - 32 - (pc - 1) * 8) / pc < 100) pc--;
                 float gh = LayoutTiles(y + 66, pc);
                 th = y + 66 + gh + (acts.Count > 0 ? 16 : 0);

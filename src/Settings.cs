@@ -599,7 +599,7 @@ namespace DropDeck
             Row(c, "Hide during full-screen apps", "Games, full-screen video, presentations", Toggle(cfg.hideInFullscreen, v => cfg.hideInFullscreen = v));
             Row(c, "Drag detection", "Smart: real file drags. Always: any mouse drag. Edge: only when you drag onto the island.",
                 Seg(new[] { "Smart", "Always", "Edge" }, new[] { "smart", "always", "edge" }, cfg.dragDetection, v => cfg.dragDetection = v));
-            Row(c, "Tiles per row", null, SliderBox(1, 5, cfg.columns, 1, v => v.ToString("0"), v => cfg.columns = (int)v));
+            Row(c, "Tiles per row", "Action tiles side by side when you drop files or copy something (fewer if the island is too narrow)", SliderBox(1, 5, cfg.columns, 1, v => v.ToString("0"), v => cfg.columns = (int)v));
         }
 
         void PageIsland()
