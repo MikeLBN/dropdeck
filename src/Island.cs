@@ -1950,8 +1950,8 @@ namespace DropDeck
             {
                 if (img == null)
                 {
-                    using (var b = new SolidBrush(Theme.A(Theme.Mix(accent, Color.Black, 0.45f), ca))) g.FillPath(b, p);
-                    Theme.GlyphAt(g, Glyphs.Get(placeholder, null) ?? placeholder, r.Height > 40 ? T.IconBig : T.IconSmall, Theme.A(Color.White, ca * 0.9f), r.X + r.Width / 2, r.Y + r.Height / 2);
+                    // no cover: just the icon, no tile behind it
+                    Theme.GlyphAt(g, Glyphs.Get(placeholder, null) ?? placeholder, r.Height > 40 ? T.IconBig : T.IconSmall, Theme.A(Theme.Sub, ca), r.X + r.Width / 2, r.Y + r.Height / 2);
                     return;
                 }
                 var st = g.Save();
