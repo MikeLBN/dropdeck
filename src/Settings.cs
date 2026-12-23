@@ -364,19 +364,74 @@ namespace DropDeck
             btn.Content = Ico("chevron-down", 14, null);
             btn.Margin = new Thickness(6, 0, 0, 0);
             DockPanel.SetDock(btn, Dock.Right);
-            var list = new ListBox { MaxHeight = 300, Width = 250, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = P("Text") };
+            var list = new ListBox { MaxHeight = 300, Width = 270, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = P("Text") };
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
-            list.Items.Add("SF Pro");
-            try { foreach (var ff in Fonts.SystemFontFamilies.Select(f => f.Source).Distinct().OrderBy(n => n)) list.Items.Add(ff); } catch { }
+            var all = new List<string> { "SF Pro" };
+            try { all.AddRange(Fonts.SystemFontFamilies.Select(f => f.Source).Distinct().OrderBy(n => n).Where(n => n != "SF Pro")); } catch { }
+            // a filter on top; starred fonts first (click the star to add or remove one)
+            var filter = new TextBox { Margin = new Thickness(2, 2, 2, 6), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Filter fonts" };
+            var hint = new TextBlock { Text = "Filter…", Foreground = P("Sub"), IsHitTestVisible = false, Margin = new Thickness(10, 0, 0, 4), VerticalAlignment = VerticalAlignment.Center };
+            var filterBox = new Grid();
+            filterBox.Children.Add(filter);
+            filterBox.Children.Add(hint);
+            bool building = false;
+            Action fill = null;
+            fill = () =>
+            {
+                building = true;
+                list.Items.Clear();
+                string q = filter.Text.Trim();
+                hint.Visibility = q.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                var favs = cfg.fontFavorites ?? new List<string>();
+                var shown = all.Where(n => q.Length == 0 || n.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                               .OrderBy(n => favs.Contains(n) ? 0 : 1).ThenBy(n => n == "SF Pro" ? 0 : 1).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (var n in shown)
+                {
+                    string name = n;
+                    bool fav = favs.Contains(name);
+                    var star = new Border { Width = 22, Height = 22, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = fav ? "Remove from favorites" : "Add to favorites",
+                        Child = Ico("star", 13, fav ? new SolidColorBrush(Color.FromRgb(255, 204, 0)) : P("Sub")), Opacity = fav ? 1 : 0.55 };
+                    star.PreviewMouseLeftButtonDown += (s, e) =>
+                    {
+                        e.Handled = true;   // starring doesn't pick the font
+                        if (!cfg.fontFavorites.Remove(name)) cfg.fontFavorites.Add(name);
+                        Changed();
+                        fill();
+                    };
+                    var row = new DockPanel();
+                    DockPanel.SetDock(star, Dock.Left);
+                    row.Children.Add(star);
+                    row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
+                    list.Items.Add(new ListBoxItem { Content = row, Tag = name });
+                }
+                building = false;
+            };
+            filter.TextChanged += delegate { fill(); };
+            filter.KeyDown += (s, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Enter && list.Items.Count > 0) { list.SelectedIndex = 0; }   // Enter: the first match
+                else if (e.Key == System.Windows.Input.Key.Escape) popup.IsOpen = false;
+            };
+            var stack = new DockPanel();
+            DockPanel.SetDock(filterBox, Dock.Top);
+            stack.Children.Add(filterBox);
+            stack.Children.Add(list);
             var popup = new Popup { PlacementTarget = box, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
-            var frame = new Border { Background = P("Popup"), CornerRadius = new CornerRadius(10), Padding = new Thickness(4), BorderBrush = P("Sep"), BorderThickness = new Thickness(1), Child = list };
+            var frame = new Border { Background = P("Popup"), CornerRadius = new CornerRadius(10), Padding = new Thickness(4), BorderBrush = P("Sep"), BorderThickness = new Thickness(1), Child = stack };
             TextElement.SetForeground(frame, P("Text"));
             popup.Child = frame;
-            btn.Click += delegate { list.SelectedItem = list.Items.Contains(box.Text) ? box.Text : null; if (list.SelectedItem != null) list.ScrollIntoView(list.SelectedItem); popup.IsOpen = true; };
+            btn.Click += delegate
+            {
+                filter.Text = "";
+                fill();
+                foreach (ListBoxItem it in list.Items) if ((string)it.Tag == box.Text) { building = true; list.SelectedItem = it; building = false; list.ScrollIntoView(it); break; }
+                popup.IsOpen = true;
+                Dispatcher.BeginInvoke((Action)delegate { filter.Focus(); }, DispatcherPriority.Input);
+            };
             list.SelectionChanged += delegate
             {
-                if (!popup.IsOpen || list.SelectedItem == null) return;
-                box.Text = (string)list.SelectedItem;
+                if (building || !popup.IsOpen || list.SelectedItem == null) return;
+                box.Text = (string)((ListBoxItem)list.SelectedItem).Tag;
                 popup.IsOpen = false;
                 cfg.fontWeight = 400; cfg.fontWidth = "";   // a new font: start from its regular face
                 Dispatcher.BeginInvoke((Action)delegate { ShowPage("General"); });   // show the new font's weights and widths
@@ -512,6 +567,8 @@ namespace DropDeck
                     v => FontFaces.WeightName(weights[Math.Max(0, Math.Min(weights.Count - 1, (int)Math.Round(v)))]),
                     v => cfg.fontWeight = weights[Math.Max(0, Math.Min(weights.Count - 1, (int)Math.Round(v)))]));
             }
+            Row(c, "Letter spacing", "In % of each text's size, so big and small text open up alike", SliderBox(-10, 30, cfg.fontTracking, 1,
+                v => (v > 0 ? "+" : "") + v.ToString("0") + "%", v => cfg.fontTracking = Math.Round(v)));
             Row(c, "Background opacity", "Lower = see-through", SliderBox(20, 100, cfg.bgOpacity * 100, 5, v => v.ToString("0") + "%", v => cfg.bgOpacity = v / 100));
             Row(c, "Control Center", "Light or dark look for this window", Seg(new[] { "Dark", "Light", "System" }, new[] { "dark", "light", "system" }, cfg.settingsTheme ?? "dark", v =>
             {

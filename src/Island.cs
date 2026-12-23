@@ -268,7 +268,8 @@ namespace DropDeck
         public void ApplyConfig()
         {
             try { culture = new CultureInfo(cfg.island.culture); } catch { culture = CultureInfo.InvariantCulture; }
-            string fontKey = cfg.font + "|" + cfg.fontWeight + "|" + cfg.fontWidth;
+            string fontKey = cfg.font + "|" + cfg.fontWeight + "|" + cfg.fontWidth + "|" + cfg.fontTracking;
+            GdiText.Tracking = (float)cfg.fontTracking;
             if (fontFamily != fontKey)
             {
                 fontFamily = fontKey;

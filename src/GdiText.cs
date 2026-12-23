@@ -38,6 +38,12 @@ namespace DropDeck
         [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFontIndirect(ref LOGFONT lf);
         [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern int GetTextFace(IntPtr hdc, int n, StringBuilder sb);
         [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool GetTextExtentPoint32(IntPtr hdc, string s, int c, out SIZE sz);
+        [DllImport("gdi32.dll")] static extern int SetTextCharacterExtra(IntPtr hdc, int extra);
+
+        /// <summary>Letter spacing in % of the text's own size (so a big clock and small labels open up alike).</summary>
+        public static float Tracking;
+
+        static void Spacing(float devPx) { SetTextCharacterExtra(DC, (int)Math.Round(devPx * Tracking / 100f)); }
         [DllImport("gdi32.dll")] static extern int SetTextColor(IntPtr hdc, int color);
         [DllImport("gdi32.dll")] static extern int SetBkMode(IntPtr hdc, int mode);
         [DllImport("gdi32.dll")] static extern bool GdiFlush();
@@ -271,16 +277,19 @@ namespace DropDeck
         {
             if (string.IsNullOrEmpty(s)) return 0;
             IntPtr old = Native.SelectObject(DC, Font(f, f.Px * Scale));
+            Spacing(f.Px * Scale);
             SIZE sz;
             GetTextExtentPoint32(DC, s, s.Length, out sz);
+            SetTextCharacterExtra(DC, 0);
             Native.SelectObject(DC, old);
-            return sz.cx / Scale;
+            float extra = f.Px * Scale * Tracking / 100f;
+            return (sz.cx - (extra > 0 ? (int)Math.Round(extra) : 0)) / Scale;   // no gap after the last letter
         }
 
         /// <summary>Premultiplied white mask (alpha = coverage) of text drawn in a w × h device-pixel box, cut to its ink.</summary>
         static MaskEntry Mask(string s, TFont f, int w, int h, float devPx, StringAlignment align, bool wrap)
         {
-            string key = s + "\u0001" + f.Family + "|" + f.Weight + "|" + Math.Round(devPx, 2) + "|" + w + "x" + h + "|" + (int)align + (wrap ? "w" : "");
+            string key = s + "\u0001" + f.Family + "|" + f.Weight + "|" + Math.Round(devPx, 2) + "|" + w + "x" + h + "|" + (int)align + (wrap ? "w" : "") + "|" + Tracking;
             MaskEntry e;
             if (masks.TryGetValue(key, out e)) { e.Used = ++useClock; return e; }
 
@@ -293,10 +302,12 @@ namespace DropDeck
             IntPtr oldF = Native.SelectObject(DC, Font(f, devPx));
             SetTextColor(DC, 0xFFFFFF);
             SetBkMode(DC, 1);
+            Spacing(devPx);
             var r = new RECT { Left = 0, Top = 0, Right = w, Bottom = h };
             uint fl = DT_NOPREFIX | DT_END_ELLIPSIS | (align == StringAlignment.Center ? DT_CENTER : align == StringAlignment.Far ? DT_RIGHT : 0u);
             fl |= wrap ? (DT_WORDBREAK | DT_EDITCONTROL) : (DT_SINGLELINE | DT_VCENTER);
             DrawText(DC, s, s.Length, ref r, fl);
+            SetTextCharacterExtra(DC, 0);
             GdiFlush();
 
             var px = new int[w * h];
