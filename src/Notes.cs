@@ -220,10 +220,10 @@ namespace DropDeck
                 gg.SmoothingMode = SmoothingMode.AntiAlias;
                 float w = copyBtn.Width;
                 if (copyHover) using (var hb = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) gg.FillEllipse(hb, 0, 0, w - 1, w - 1);
-                bool done = (DateTime.Now - copiedAt).TotalMilliseconds < 1200;
-                using (var pen = new Pen(done ? Color.FromArgb(48, 209, 88) : copyHover ? Color.White : Color.FromArgb(142, 142, 147), 1.6f * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                bool justCopied = (DateTime.Now - copiedAt).TotalMilliseconds < 1200;
+                using (var pen = new Pen(justCopied ? Color.FromArgb(48, 209, 88) : copyHover ? Color.White : Color.FromArgb(142, 142, 147), 1.6f * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                 {
-                    if (done) gg.DrawLines(pen, new[] { new PointF(w * 0.28f, w * 0.52f), new PointF(w * 0.44f, w * 0.68f), new PointF(w * 0.73f, w * 0.34f) });
+                    if (justCopied) gg.DrawLines(pen, new[] { new PointF(w * 0.28f, w * 0.52f), new PointF(w * 0.44f, w * 0.68f), new PointF(w * 0.73f, w * 0.34f) });
                     else
                     {
                         // two overlapping sheets
