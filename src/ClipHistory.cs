@@ -242,7 +242,7 @@ namespace DropDeck
     /// <summary>The kept history (only when "Keep after a restart" is on): %APPDATA%\DropDeck\clipboard-history.</summary>
     static class ClipHistoryFile
     {
-        internal static string DirOverride;   // tests
+        internal static string DirOverride = null;   // tests
         static readonly object gate = new object();
 
         public static string Dir

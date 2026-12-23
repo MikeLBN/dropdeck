@@ -111,7 +111,7 @@ namespace DropDeck
 
         public JobManager(App app) { this.app = app; }
 
-        internal Config CfgOverride;   // tests
+        internal Config CfgOverride = null;   // tests
         Config Cfg { get { return CfgOverride ?? (app != null ? app.Cfg : null); } }
 
         public List<Job> Running()
