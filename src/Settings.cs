@@ -406,6 +406,7 @@ namespace DropDeck
                 }
                 building = false;
             };
+            var popup = new Popup { PlacementTarget = box, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
             filter.TextChanged += delegate { fill(); };
             filter.KeyDown += (s, e) =>
             {
@@ -416,7 +417,6 @@ namespace DropDeck
             DockPanel.SetDock(filterBox, Dock.Top);
             stack.Children.Add(filterBox);
             stack.Children.Add(list);
-            var popup = new Popup { PlacementTarget = box, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
             var frame = new Border { Background = P("Popup"), CornerRadius = new CornerRadius(10), Padding = new Thickness(4), BorderBrush = P("Sep"), BorderThickness = new Thickness(1), Child = stack };
             TextElement.SetForeground(frame, P("Text"));
             popup.Child = frame;
