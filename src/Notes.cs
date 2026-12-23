@@ -207,6 +207,44 @@ namespace DropDeck
             Controls.Add(doneBtn);
             doneBtn.Location = new Point(ClientSize.Width - doneBtn.Width - (int)(6 * scale), ClientSize.Height - doneBtn.Height - (int)(6 * scale));
             doneBtn.BringToFront();
+
+            // copy the note's text (without formatting marks), just above the check
+            var copyBtn = new Panel { Size = doneBtn.Size, BackColor = BackColor, Cursor = Cursors.Hand, Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            bool copyHover = false;
+            DateTime copiedAt = DateTime.MinValue;
+            var copiedT = new Timer { Interval = 1200 };
+            copiedT.Tick += delegate { copiedT.Stop(); copyBtn.Invalidate(); };
+            copyBtn.Paint += (s, e) =>
+            {
+                var gg = e.Graphics;
+                gg.SmoothingMode = SmoothingMode.AntiAlias;
+                float w = copyBtn.Width;
+                if (copyHover) using (var hb = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) gg.FillEllipse(hb, 0, 0, w - 1, w - 1);
+                bool done = (DateTime.Now - copiedAt).TotalMilliseconds < 1200;
+                using (var pen = new Pen(done ? Color.FromArgb(48, 209, 88) : copyHover ? Color.White : Color.FromArgb(142, 142, 147), 1.6f * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                {
+                    if (done) gg.DrawLines(pen, new[] { new PointF(w * 0.28f, w * 0.52f), new PointF(w * 0.44f, w * 0.68f), new PointF(w * 0.73f, w * 0.34f) });
+                    else
+                    {
+                        // two overlapping sheets
+                        using (var back = Rounded2(new RectangleF(w * 0.36f, w * 0.26f, w * 0.38f, w * 0.38f), w * 0.07f)) gg.DrawPath(pen, back);
+                        using (var front = Rounded2(new RectangleF(w * 0.26f, w * 0.36f, w * 0.38f, w * 0.38f), w * 0.07f))
+                        using (var fill = new SolidBrush(BackColor)) { gg.FillPath(fill, front); gg.DrawPath(pen, front); }
+                    }
+                }
+            };
+            copyBtn.MouseEnter += delegate { copyHover = true; copyBtn.Invalidate(); };
+            copyBtn.MouseLeave += delegate { copyHover = false; copyBtn.Invalidate(); };
+            copyBtn.Click += delegate
+            {
+                try { if (box.TextLength > 0) Clipboard.SetText(box.Text.Replace("\n", "\r\n")); copiedAt = DateTime.Now; copiedT.Stop(); copiedT.Start(); } catch { }
+                copyBtn.Invalidate();
+                box.Focus();
+            };
+            new ToolTip().SetToolTip(copyBtn, "Copy the text");
+            Controls.Add(copyBtn);
+            copyBtn.Location = new Point(doneBtn.Left, doneBtn.Top - copyBtn.Height - (int)(4 * scale));
+            copyBtn.BringToFront();
             Padding = new Padding(pad, pad, pad + (int)(22 * scale), pad);   // text keeps clear of the button
 
             LoadNote(text);
@@ -340,6 +378,18 @@ namespace DropDeck
             }
             bar.Visible = true;
             bar.BringToFront();
+        }
+
+        static GraphicsPath Rounded2(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath();
+            float d = rad * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
         }
 
         static Region Rounded(Rectangle r, int rad)

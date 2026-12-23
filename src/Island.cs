@@ -3182,7 +3182,7 @@ namespace DropDeck
                     float cx = Tg.X + bh.R.X + bh.R.Width / 2, cy = Tg.Y + bh.R.Y + bh.R.Height / 2, hb = HL_(b[0] + k);
                     if (hb > 0.01f) Theme.Circle(g, cx, cy, 12, Theme.A(Color.FromArgb((int)(50 * hb), 255, 255, 255), ca));
                     Color gc = b[1] == "check" ? Theme.Good : Theme.Mix(Theme.Faint, Color.White, hb);
-                    Theme.GlyphAt(g, b[1], T.Tiny10, Theme.A(gc, ca * (b[1] == "check" ? 1f : 0.35f + 0.65f * hv)), cx, cy);
+                    Theme.GlyphAt(g, b[1], T.Tiny10, Theme.A(gc, ca * (b[1] == "check" ? 1f : 0.6f + 0.4f * hv)), cx, cy);
                 }
             }
             var nn = hits.FirstOrDefault(x => x.Id == "note-new");
