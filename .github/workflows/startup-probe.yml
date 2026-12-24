@@ -1,0 +1,31 @@
+name: Startup probe
+
+# Measurement only (no release): how much CPU time and disk reading a DropDeck start costs, compared with a bare WinForms app.
+on:
+  push:
+    branches: [claude/project-thread-8xgg95]
+    paths: ['tools/startup-probe/**', '.github/workflows/startup-probe.yml']
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build DropDeck.exe and the bare app
+        shell: cmd
+        run: |
+          call build.bat || exit /b 1
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /out:tools\startup-probe\bare.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll tools\startup-probe\bare.cs || exit /b 1
+          dir DropDeck.exe tools\startup-probe\bare.exe
+      - name: Measure
+        shell: pwsh
+        run: ./tools/startup-probe/measure.ps1 -Out startup-probe.md
+      - name: Summary
+        if: always()
+        shell: pwsh
+        run: if (Test-Path startup-probe.md) { Get-Content startup-probe.md | Add-Content $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: startup-probe
+          path: startup-probe.md
