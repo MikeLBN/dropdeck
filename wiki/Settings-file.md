@@ -13,6 +13,7 @@ Everything in Control Center is saved in `%APPDATA%\DropDeck\config.json`. Open 
 | `island.style` | `pill` or `notch` |
 | `island.stealth` | `true`: hidden while it would only show the clock |
 | `island.info` | tiles: `cpu`, `ram`, `drive:c`, `battery`, `volume`, `net`, `uptime` |
+| `island.quick`, `island.toggles` | round buttons that show, and your own. See [Quick toggles](https://github.com/MikeLBN/dropdeck/wiki/Quick-toggles) |
 | `island.peekDwellMs` | how long to rest the mouse before it opens |
 | `island.monitor` | `primary` or a screen's number |
 | `clipboard.seconds` | how long the pill stays. `0`: it never pops up |

@@ -64,7 +64,7 @@ shot = lambda n, box: Image.open(os.path.join(src, n + '.png')).convert('RGB').c
 save(shot('drag-open', (400, 0, 1520, 1010)), 'drag')
 save(shot('drag-convert', (400, 0, 1520, 1010)), 'convert')
 d = cut('flat-copied-download'); place('download', (1440, d.height + 92), [(d, mid(1440, d), 40)])
-save(shot('toggles-page', (360, 200, 1560, 1020)), 'toggles-page', 16)
+save(shot('toggles-page', (368, 200, 1552, 1012)), 'toggles-page', 16)
 save(shot('timer', (430, 0, 1490, 760)), 'timer')
 save(shot('calendar', (458, 0, 1462, 720)), 'calendar')
 save(Image.open(os.path.join(pages, 'settings-general.png')), 'settings', 20)

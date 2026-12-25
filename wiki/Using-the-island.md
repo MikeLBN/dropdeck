@@ -14,7 +14,7 @@ Rest the mouse on it, or at the edge of the screen above it.
 - **Drives:** click one to open it in Explorer
 - **Network:** hover it for your local IP address, with a button to copy it. Click it for Resource Monitor
 - **Media:** cover, seek bar, previous, play, next, shuffle and repeat, for every app that shows up in Windows' own media controls. Click the app's name to bring its window to the front
-- **Quick settings:** round buttons for the microphone, camera, Bluetooth, mobile hotspot, night light, airplane mode and more. Microphone and camera show a dot while something uses them
+- **Quick settings:** round buttons for the microphone, camera, Bluetooth, mobile hotspot, night light, airplane mode and more. Microphone and camera show a dot while something uses them. You can [add your own](https://github.com/MikeLBN/dropdeck/wiki/Quick-toggles)
 - **Notes:** a small shelf for text you want to keep in sight
 - **Jobs:** each running copy, conversion or download. Click **×**, then **Cancel?** to stop it
 

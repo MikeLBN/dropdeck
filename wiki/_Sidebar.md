@@ -7,6 +7,7 @@
 - [Videos and downloads](https://github.com/MikeLBN/dropdeck/wiki/Videos-and-downloads)
 - [Timers and calendar](https://github.com/MikeLBN/dropdeck/wiki/Timers-and-calendar)
 - [Clipboard history](https://github.com/MikeLBN/dropdeck/wiki/Clipboard-history)
+- [Quick toggles](https://github.com/MikeLBN/dropdeck/wiki/Quick-toggles)
 - [Control Center](https://github.com/MikeLBN/dropdeck/wiki/Control-Center)
 - [Actions](https://github.com/MikeLBN/dropdeck/wiki/Actions)
 - [Settings file](https://github.com/MikeLBN/dropdeck/wiki/Settings-file)
