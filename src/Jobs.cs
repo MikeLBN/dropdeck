@@ -97,6 +97,7 @@ namespace DropDeck
         public List<string> Names;  // robocopy: the files of this step (null = a whole folder, Src into Dst)
         public HashSet<string> DstHad;   // robocopy: files (relative to Dst) the destination already had before it ran
         public List<string> Outs = new List<string>();   // files this step writes ({out:…}): removed if it's cancelled
+        public string VideoCodec;                // "h264" / "hevc" when the action names one ({venc:h264}); null = the setting
         public string Video;                     // To MP4: arguments with {venc} / {hwdec} still to fill; filled when the step starts
         public VideoAttempt VideoNow;            // the encoder this try uses
         public Queue<VideoAttempt> VideoNext;    // tried in turn if it fails (graphics card → CPU)
@@ -179,7 +180,7 @@ namespace DropDeck
             }
             try { RunCore(a, c); }
             catch (OperationCanceledException) { }   // "where to?" cancelled: nothing happens
-            catch (Exception ex) { app.Island.Flash((a.name ?? "Action") + ": " + ex.Message, false, null); }
+            catch (Exception ex) { app.Island.Flash(Menus.FullName(a, "Action") + ": " + ex.Message, false, null); }
         }
 
         /// <summary>Copy, move and run actions that ask nothing are prepared off the UI thread.</summary>
@@ -191,12 +192,12 @@ namespace DropDeck
 
         void Fail(ActionDef a, Exception ex)
         {
-            try { app.Island.BeginInvoke((MethodInvoker)delegate { app.Island.Flash((a.name ?? "Action") + ": " + ex.Message, false, null); }); } catch { }
+            try { app.Island.BeginInvoke((MethodInvoker)delegate { app.Island.Flash(Menus.FullName(a, "Action") + ": " + ex.Message, false, null); }); } catch { }
         }
 
         string AskFolder(ActionDef a, string start)
         {
-            string f = Ask.Folder(app.Island, (a.name ?? "Action") + " — choose a folder", start);
+            string f = Ask.Folder(app.Island, Menus.FullName(a, "Action") + " — choose a folder", start);
             if (f == null) throw new OperationCanceledException();
             return f;
         }
@@ -204,7 +205,7 @@ namespace DropDeck
         void RunCore(ActionDef a, Content c)
         {
             string type = (a.type ?? "run").ToLowerInvariant();
-            string name = a.name ?? type;
+            string name = Menus.FullName(a, type);
             var vars = Template.BaseVars();
             string dest = string.IsNullOrEmpty(a.dest) ? "" : Template.Expand(a.dest, vars, null);
             vars["dest"] = dest;
@@ -279,6 +280,12 @@ namespace DropDeck
                 vars["url"] = Template.Q(c.Text.Trim());
                 vars["site"] = c.Site ?? "";
             }
+            if (type == "run" && c.Kind == Kind.Image && dest.Length == 0 && (a.args ?? "").IndexOf("{out:", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                // a copied picture has no folder of its own (it's worked on in a temporary one): results go where Save image puts them
+                dest = a.ask ? Template.Folder("pictures") : Path.Combine(Template.Folder("pictures"), "Screenshots");
+                vars["dest"] = dest;
+            }
             var paths = urlAction ? new List<string>() : c.Materialize();
             var steps = new List<Step>();
             var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -326,10 +333,11 @@ namespace DropDeck
                 }
                 if (aria && args.IndexOf("--disable-ipv6", StringComparison.OrdinalIgnoreCase) < 0) args += " --disable-ipv6=true";
                 if (ytdlp || aria) doneLabel = "Downloaded";
-                if (args.IndexOf("{venc}", StringComparison.OrdinalIgnoreCase) >= 0 || args.IndexOf("{hwdec}", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (args.IndexOf("{venc", StringComparison.OrdinalIgnoreCase) >= 0 || args.IndexOf("{hwdec}", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     // To MP4: which encoder is only known when the job runs (it may test the graphics card first), so mark the spots
                     vars["venc"] = VideoAttempt.VencMark;
+                    foreach (var vc in new[] { "h264", "hevc" }) vars["venc:" + vc] = VideoAttempt.CodecMark(vc);
                     vars["hwdec"] = VideoAttempt.HwdecMark;
                 }
                 if (urlAction)
@@ -369,7 +377,7 @@ namespace DropDeck
                         if (a.ask)
                         {
                             // "save as": where the result goes and what it's called
-                            o = Ask.SaveAs(app.Island, a.name ?? "Save as", baseDir, baseName + suffix, Path.GetExtension(suffix));
+                            o = Ask.SaveAs(app.Island, Menus.FullName(a, "Save as"), baseDir, baseName + suffix, Path.GetExtension(suffix));
                             if (o == null) throw new OperationCanceledException();
                             if (File.Exists(o)) { try { File.Delete(o); } catch { } }   // replacing it was confirmed
                         }
@@ -409,8 +417,10 @@ namespace DropDeck
             foreach (var s in steps)
             {
                 if (s.Args == null || s.Args.IndexOf('\u0001') < 0) continue;
+                foreach (var vc in new[] { "h264", "hevc" })
+                    if (s.Args.Contains(VideoAttempt.CodecMark(vc))) { s.VideoCodec = vc; s.Args = s.Args.Replace(VideoAttempt.CodecMark(vc), VideoAttempt.VencMark); }
                 s.Video = s.Args;
-                s.Args = new VideoAttempt { Enc = VideoEncoders.Cpu(VideoEncoders.Codec(cfg)) }.Fill(s.Video);
+                s.Args = new VideoAttempt { Enc = VideoEncoders.Cpu(s.VideoCodec ?? VideoEncoders.Codec(cfg)) }.Fill(s.Video);
             }
         }
 
@@ -423,7 +433,7 @@ namespace DropDeck
             var log = new List<string>();
             if (plan == null)
             {
-                string codec = VideoEncoders.Codec(cfg);
+                string codec = s.VideoCodec ?? VideoEncoders.Codec(cfg);
                 bool cpuOnly = cfg != null && cfg.video != null && cfg.video.cpuOnly;
                 var r = VideoProbe.Get(s.Exe, codec, cpuOnly, log);
                 plan = VideoEncoders.Plan(r, cpuOnly);
@@ -993,7 +1003,7 @@ namespace DropDeck
                     string val;
                     if (key.Equals("out", StringComparison.OrdinalIgnoreCase) && outFn != null)
                         sb.Append(Q(outFn(Expand(arg ?? "", vars, null))));
-                    else if (vars != null && vars.TryGetValue(key, out val))
+                    else if (vars != null && (vars.TryGetValue(inner, out val) || vars.TryGetValue(key, out val)))
                         sb.Append(val);
                     else
                         sb.Append('{').Append(inner).Append('}');

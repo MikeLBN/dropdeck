@@ -15,7 +15,7 @@ namespace DropDeck
     {
         public string name;
         public string icon;
-        public string type;          // copy | move | run | copyPath | saveText | saveImage | openUrl | openFolder | note
+        public string type;          // copy | move | run | copyPath | saveText | saveImage | openUrl | openFolder | note | menu
         public List<string> match;   // image, video, audio, archive, document, folder, file, any, text, url, .ext
         public string on;            // drag | clipboard | both (default)
         public string dest;
@@ -28,6 +28,9 @@ namespace DropDeck
         public string color;
         public string hint;          // small line under the tile name
         public int since;            // defaults only: settings version that introduced this tile
+        public List<ActionDef> sub;  // type "menu": the tiles it opens
+        [ScriptIgnore] public ActionDef up;    // the menu this tile is in (not saved)
+        [ScriptIgnore] public string inside;   // a menu shown for some content: what's in it, "JPG · PNG · WebP" (not saved)
     }
 
     public class IslandCfg
@@ -99,12 +102,12 @@ namespace DropDeck
 
     public class Config
     {
-        public const int CurrentVersion = 13;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
+        public const int CurrentVersion = 14;   // 4 was briefly used by the reverted redesign; kept so settings never go backwards
         public int version;          // 0 = settings written before versioning
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
         public string settingsTheme = "dark";
-        public string updateToken = "";      // GitHub token for the private repo's releases, DPAPI-encrypted ("dpapi:…")
+        public string updateToken = "";      // GitHub token from when the repo was private, DPAPI-encrypted ("dpapi:…"); not needed for a public one
         public bool autoUpdateCheck = true;
         public string position = "top";
         public int offset = 8;
@@ -182,6 +185,7 @@ namespace DropDeck
             if (clipboard.types == null) clipboard.types = new List<string> { "files", "image", "text" };
             if (clipboard.ignoreProcesses == null) clipboard.ignoreProcesses = new List<string>();
             if (actions == null) actions = new List<ActionDef>();
+            Menus.Link(actions);
             if (ytdlp == null) ytdlp = new YtdlpCfg();
             if (video == null) video = new VideoCfg();
             video.codec = string.Equals((video.codec ?? "").Trim(), "h264", StringComparison.OrdinalIgnoreCase) ? "h264" : "hevc";
@@ -220,7 +224,7 @@ namespace DropDeck
             for (int i = 0; i < def.actions.Count; i++)
             {
                 var d = def.actions[i];
-                if (d.since <= version) continue;
+                if (d.since <= version || Menus.IsMenu(d)) continue;
                 // same exe + same args = already there (two defaults may share a name, e.g. "Play in MPC-HC" for files and for links)
                 bool present = actions.Any(a => !string.IsNullOrEmpty(d.exe)
                                                 ? string.Equals(a.exe, d.exe, StringComparison.OrdinalIgnoreCase) && string.Equals(a.args, d.args, StringComparison.Ordinal)
@@ -280,14 +284,15 @@ namespace DropDeck
             if (version < 13)
             {
                 // To MP4 got its encoder from DropDeck (graphics card when it can, HEVC or H.264): only the untouched default changes
-                var mp4 = def.actions.FirstOrDefault(d => d.name == "To MP4");
+                var mp4 = Menus.All(def.actions).FirstOrDefault(d => d.name == "MP4");
                 foreach (var a in actions)
                     if (mp4 != null && string.Equals(a.args, OldToMp4Args, StringComparison.Ordinal))
                     {
                         a.args = mp4.args;
-                        if (a.hint == "H.264 · ffmpeg") a.hint = mp4.hint;
+                        if (a.hint == "H.264 · ffmpeg") a.hint = "HEVC or H.264 · GPU if it can";
                     }
             }
+            Menus.Fold(actions, def.actions, version);   // tiles that open more tiles take in the single ones they replace
             if (version < 9 && island.tileSizes != null)
             {
                 // tile widths went from quarters (1–4) to twelfths (so thirds fit too)
@@ -390,8 +395,17 @@ namespace DropDeck
             Add(root, "fontWeight", c.fontWeight); Add(root, "fontWidth", c.fontWidth ?? "");
             Add(root, "fontTracking", c.fontTracking); Add(root, "fontFavorites", c.fontFavorites);
             Add(root, "bgOpacity", c.bgOpacity);
+            Add(root, "actions", Actions(c.actions));
+            var sb = new StringBuilder();
+            Write(sb, root, 0);
+            sb.Append('\n');
+            return sb.ToString();
+        }
+
+        static List<object> Actions(List<ActionDef> l)
+        {
             var acts = new List<object>();
-            foreach (var a in c.actions)
+            foreach (var a in l)
             {
                 var o = new List<KeyValuePair<string, object>>();
                 Opt(o, "name", a.name); Opt(o, "icon", a.icon); Opt(o, "type", a.type);
@@ -401,13 +415,10 @@ namespace DropDeck
                 if (a.ask) Add(o, "ask", true);
                 if (a.showWindow) Add(o, "showWindow", true);
                 Opt(o, "hint", a.hint); Opt(o, "color", a.color);
+                if (a.sub != null && a.sub.Count > 0) Add(o, "sub", Actions(a.sub));
                 acts.Add(o);
             }
-            Add(root, "actions", acts);
-            var sb = new StringBuilder();
-            Write(sb, root, 0);
-            sb.Append('\n');
-            return sb.ToString();
+            return acts;
         }
 
         static void Add(List<KeyValuePair<string, object>> o, string k, object v) { o.Add(new KeyValuePair<string, object>(k, v)); }

@@ -129,6 +129,31 @@ namespace DropDeck
 
             Save(island.Snapshot(Mode.ClipOpen, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f), outDir, "7-clipopen");
 
+            // tiles that open more tiles: dragging, after dropping on one, and the clipboard
+            var pic = Content.FromPaths(new[] { files[1] }); var film = Content.FromPaths(new[] { files[0] });
+            Save(island.Snapshot(Mode.DragOver, pic, null, 2f, null, "Convert"), outDir, "16a-drag-picture");
+            Save(island.Snapshot(Mode.DragOver, pic, null, 2f, "Convert", "WebP"), outDir, "16b-drag-picture-convert");
+            Save(island.Snapshot(Mode.DragOver, film, null, 2f, "Convert", "MP4"), outDir, "16c-drag-video-convert");
+            Save(island.Snapshot(Mode.DragOver, film, null, 2f, "Resize", "back"), outDir, "16d-drag-video-resize-back");
+            Save(island.Snapshot(Mode.Pick, pic, null, 2f, "Zip", "7z"), outDir, "16e-dropped-on-zip");
+            using (var shot = new Bitmap(1280, 720))
+            {
+                using (var sg = Graphics.FromImage(shot)) { sg.Clear(Color.FromArgb(28, 60, 110)); using (var br = new SolidBrush(Color.FromArgb(240, 150, 60))) sg.FillEllipse(br, 700, 120, 420, 420); }
+                Func<Content> copied = () => new Content { Kind = Kind.Image, Img = shot, IsClipboard = true };
+                Save(island.Snapshot(Mode.ClipOpen, copied(), null, 2f, null, "Convert"), outDir, "17a-clip-picture");
+                Save(island.Snapshot(Mode.ClipOpen, copied(), null, 2f, "Convert", "PNG"), outDir, "17b-clip-picture-convert");
+                Save(island.Snapshot(Mode.Peek, copied(), media, 2f, "Convert", "JPG"), outDir, "17c-peek-picture-convert");
+            }
+            Save(island.Snapshot(Mode.ClipOpen, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f, "Download", "1080p"), outDir, "17d-clip-link-download");
+            cfg.columns = 5;
+            Save(island.Snapshot(Mode.ClipOpen, Content.FromText("https://youtu.be/dQw4w9WgXcQ"), null, 2f, "Download", "720p"), outDir, "17e-clip-link-download-5-per-row");
+            cfg.columns = oldCols;
+            cfg.island.style = "notch";
+            Save(island.Snapshot(Mode.DragOver, pic, null, 2f, "Convert", "JPG"), outDir, "16f-notch-drag-convert");
+            cfg.island.style = "pill";
+            island.AddToCollection(files, "new"); island.AddToCollection(files, "new");
+            Save(island.Snapshot(Mode.DragOver, Content.FromPaths(files), null, 2f, "Collect", "New collection"), outDir, "16g-drag-collect");
+
             var dl = Path.Combine(tmp, "Rick Astley - Never Gonna Give You Up [dQw4w9WgXcQ].mkv");
             File.WriteAllText(dl, "x");
             island.PreviewDone("Downloaded", new List<string> { dl });
@@ -145,8 +170,8 @@ namespace DropDeck
                 hist.Add(new ClipEntry { kind = "image", png = png, w = 640, h = 360, key = ClipHistory.Key("image", png), thumb = ClipHistory.MakeThumb(pb, 640, 240), at = DateTime.Now.AddHours(-3) }, 50);
             }
             hist.Add(new ClipEntry { kind = "files", files = files, key = ClipHistory.KeyForFiles(files), at = DateTime.Now.AddMinutes(-40) }, 50);
-            hist.Add(new ClipEntry { kind = "text", text = "Order #48213: 2x carp rod 3.6 m, 1x reel, ships Monday\r\nInvoice to FishHub", key = "t1", at = DateTime.Now.AddMinutes(-12) }, 50);
-            hist.Add(new ClipEntry { kind = "text", text = "https://fishhub.pl/wedki/karpiowe", key = "t2", at = DateTime.Now.AddMinutes(-2) }, 50);
+            hist.Add(new ClipEntry { kind = "text", text = "Order #48213: 2x carp rod 3.6 m, 1x reel, ships Monday\r\nInvoice to AcmeShop", key = "t1", at = DateTime.Now.AddMinutes(-12) }, 50);
+            hist.Add(new ClipEntry { kind = "text", text = "https://shop.example.com/wedki/karpiowe", key = "t2", at = DateTime.Now.AddMinutes(-2) }, 50);
             hist.Add(new ClipEntry { kind = "text", text = "See you at 3", key = "t3", at = DateTime.Now }, 50);
             using (var hw = new ClipHistoryWindow(null, cfg, hist))
             {
