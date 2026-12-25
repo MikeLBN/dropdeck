@@ -10,12 +10,12 @@ public static class M { [DllImport("user32.dll")] public static extern bool SetP
 $script:bad = 0
 function Ok($c, $t) { if ($c) { "PASS [$Name] $t" } else { "FAIL [$Name] $t"; $script:bad++ } }
 $exe = Join-Path $Folder 'DropDeck.exe'; $data = "$env:APPDATA\DropDeck"; $cfg = "$data\config.json"; $local = "$env:LOCALAPPDATA\DropDeck"
-$A = [Windows.Automation.AutomationElement]; $T = [Windows.Automation.TreeScope]
+$A = [Windows.Automation.AutomationElement]; $Scope = [Windows.Automation.TreeScope]
 $raw = New-Object Windows.Automation.CacheRequest; $raw.TreeFilter = [Windows.Automation.Automation]::RawViewCondition; [void]$raw.Activate()
-function Win { $A::RootElement.FindFirst($T::Children, (New-Object Windows.Automation.PropertyCondition($A::NameProperty, 'DropDeck Control Center'))) }
-function Texts { $w = Win; if (!$w) { return @() }; @($w.FindAll($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::Text))) | % { $_.Current.Name }) }
+function Win { $A::RootElement.FindFirst($Scope::Children, (New-Object Windows.Automation.PropertyCondition($A::NameProperty, 'DropDeck Control Center'))) }
+function Texts { $w = Win; if (!$w) { return @() }; @($w.FindAll($Scope::Descendants, (New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::Text))) | % { $_.Current.Name }) }
 function Click($text) {
-  $w = Win; $e = $w.FindFirst($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::NameProperty, $text))); if (!$e) { throw "no '$text' in the window: $((Texts) -join ' | ')" }
+  $w = Win; $e = $w.FindFirst($Scope::Descendants, (New-Object Windows.Automation.PropertyCondition($A::NameProperty, $text))); if (!$e) { throw "no '$text' in the window: $((Texts) -join ' | ')" }
   $r = $e.Current.BoundingRectangle; [void][M]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2); Start-Sleep -m 200
   [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 60; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 500
 }

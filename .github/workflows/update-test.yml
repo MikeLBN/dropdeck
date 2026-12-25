@@ -7,16 +7,34 @@ permissions:
 jobs:
   update:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'new', tag: '', token: 'fake', expect: 'offline' }
+          - { name: 'v156-token', tag: 'v1.0.156', token: 'real', expect: 'update' }
+          - { name: 'v156-plain', tag: 'v1.0.156', token: '', expect: 'message' }
+          - { name: 'v156-expired', tag: 'v1.0.156', token: 'fake', expect: 'message' }
     steps:
       - uses: actions/checkout@v4
       - name: Build this code as an old version
+        if: matrix.tag == ''
         shell: cmd
         env: { DD_VERSION: 1.0.1, DD_REPO: '${{ github.repository }}' }
         run: build.bat
-      - name: This code updates itself from the public release
+      - name: Update
         shell: powershell
+        env:
+          TOKEN_GONE_AFTER: 'no'
+          RUN_TOKEN: ${{ github.token }}
         run: |
-          mkdir C:\dd\new | Out-Null; copy DropDeck.exe C:\dd\new
-          tools\updatetest\update.ps1 -Name new -Folder C:\dd\new -Token 'made-up-token-123' -Expect offline
+          mkdir C:\dd\app | Out-Null
+          if ('${{ matrix.tag }}') {
+            [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+            Invoke-WebRequest 'https://github.com/${{ github.repository }}/releases/download/${{ matrix.tag }}/DropDeck.zip' -OutFile C:\dd\old.zip -UseBasicParsing
+            Expand-Archive C:\dd\old.zip C:\dd\app
+          } else { copy DropDeck.exe C:\dd\app }
+          $token = @{ fake = 'made-up-token-123'; real = $env:RUN_TOKEN }['${{ matrix.token }}']
+          tools\updatetest\update.ps1 -Name '${{ matrix.name }}' -Folder C:\dd\app -Token "$token" -Expect '${{ matrix.expect }}'
