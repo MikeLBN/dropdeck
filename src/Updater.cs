@@ -5,7 +5,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -16,13 +15,11 @@ namespace DropDeck
     {
         public Version Latest;
         public string Tag, PageUrl, AssetUrl;
-        public string Token;   // what the release was found with: a token, or "" for the public way
         public bool IsNewer;
     }
 
     /// <summary>
-    /// Update check and self-update from GitHub releases. A public repository needs no token. A token saved from when
-    /// the repository was private (DPAPI-encrypted for the current Windows user) is tried first, then no token.
+    /// Update check and self-update from the public GitHub releases, without signing in.
     /// </summary>
     static class Updater
     {
@@ -36,68 +33,53 @@ namespace DropDeck
 
         public static string CommitShort { get { return BuildInfo.Commit.Length > 7 ? BuildInfo.Commit.Substring(0, 7) : BuildInfo.Commit; } }
 
-        // ---- token (DPAPI, current user) ------------------------------------------------------
-
-        public static string Protect(string token)
-        {
-            if (string.IsNullOrEmpty(token)) return "";
-            var b = ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser);
-            return "dpapi:" + Convert.ToBase64String(b);
-        }
-
-        public static string Unprotect(string stored)
-        {
-            if (string.IsNullOrEmpty(stored)) return "";
-            try
-            {
-                if (!stored.StartsWith("dpapi:")) return stored;
-                var b = ProtectedData.Unprotect(Convert.FromBase64String(stored.Substring(6)), null, DataProtectionScope.CurrentUser);
-                return Encoding.UTF8.GetString(b);
-            }
-            catch { return ""; }
-        }
-
         // ---- check -------------------------------------------------------------------------------
 
-        static HttpWebRequest Request(string url, string token, string accept)
+        internal static HttpWebRequest Request(string url, string accept)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var r = (HttpWebRequest)WebRequest.Create(url);
             r.UserAgent = "DropDeck/" + BuildInfo.Version;
             r.Accept = accept;
             r.Timeout = 20000;
-            if (!string.IsNullOrEmpty(token)) r.Headers["Authorization"] = "Bearer " + token;
             return r;
         }
 
         /// <summary>Latest release. Throws with a readable message on failure.</summary>
-        public static UpdateInfo Check(string token)
+        public static UpdateInfo Check()
         {
-            token = token ?? "";
-            string json;
             try
             {
-                using (var resp = (HttpWebResponse)Request("https://api.github.com/repos/" + BuildInfo.Repo + "/releases/latest", token, "application/vnd.github+json").GetResponse())
+                using (var resp = Request("https://api.github.com/repos/" + BuildInfo.Repo + "/releases/latest", "application/vnd.github+json").GetResponse())
                 using (var rd = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                    json = rd.ReadToEnd();
+                    return Read(rd.ReadToEnd());
             }
             catch (WebException ex)
             {
-                var hr = ex.Response as HttpWebResponse;
-                bool refused = hr != null && (hr.StatusCode == HttpStatusCode.Unauthorized || hr.StatusCode == HttpStatusCode.NotFound || hr.StatusCode == HttpStatusCode.Forbidden);
-                if (refused && token.Length > 0) return Check("");   // an expired token must not stop a public check
-                if (refused && hr.StatusCode == HttpStatusCode.Forbidden) throw new Exception("GitHub is limiting requests from this network. Try again in an hour.");
-                if (refused) throw new Exception("GitHub shows no releases for " + BuildInfo.Repo + " (" + (int)hr.StatusCode + ").");
-                throw new Exception("Couldn't reach GitHub: " + ex.Message);
+                using (var hr = ex.Response as HttpWebResponse)
+                    throw new Exception(hr == null ? Why(0, false) : Why((int)hr.StatusCode, hr.Headers["X-RateLimit-Remaining"] == "0" || hr.Headers["Retry-After"] != null));
             }
+        }
+
+        /// <summary>One line for a check that failed. GitHub allows 60 requests an hour per network without signing in. status 0: no answer.</summary>
+        internal static string Why(int status, bool limited)
+        {
+            if (status == 429 || (status == 403 && limited)) return "GitHub's hourly limit is reached. Try again later.";
+            if (status == 0) return "Couldn't reach GitHub.";
+            return "GitHub answered with error " + status + ".";
+        }
+
+        /// <summary>GitHub's answer about a release.</summary>
+        internal static UpdateInfo Read(string json)
+        {
             var o = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
-            var info = new UpdateInfo { Tag = o["tag_name"] as string, PageUrl = o["html_url"] as string, Token = token };
+            var info = new UpdateInfo { Tag = o["tag_name"] as string, PageUrl = o["html_url"] as string };
             Version v;
             info.Latest = Version.TryParse((info.Tag ?? "").TrimStart('v', 'V'), out v) ? v : new Version(0, 0, 0);
             var assets = o["assets"] as System.Collections.ArrayList;
             if (assets != null)
                 foreach (Dictionary<string, object> a in assets)
-                    if (((string)a["name"]).EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { info.AssetUrl = a["url"] as string; break; }
+                    if (((string)a["name"]).EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { info.AssetUrl = a["browser_download_url"] as string; break; }
             info.IsNewer = info.Latest > Current;
             return info;
         }
@@ -116,21 +98,8 @@ namespace DropDeck
             string zip = Path.Combine(dir, "DropDeck.zip");
 
             status("Downloading " + u.Tag + "…");
-            // GitHub answers with a redirect to storage that must NOT get the token, so follow it by hand
-            var r = Request(u.AssetUrl, u.Token, "application/octet-stream");
-            r.AllowAutoRedirect = false;
-            string location = null;
-            using (var resp = (HttpWebResponse)r.GetResponse())
-            {
-                if ((int)resp.StatusCode >= 300 && (int)resp.StatusCode < 400) location = resp.Headers["Location"];
-                else using (var f = File.Create(zip)) resp.GetResponseStream().CopyTo(f);
-            }
-            if (location != null)
-            {
-                var r2 = Request(location, null, "application/octet-stream");
-                using (var resp = r2.GetResponse())
-                using (var f = File.Create(zip)) resp.GetResponseStream().CopyTo(f);
-            }
+            using (var resp = Request(u.AssetUrl, "application/octet-stream").GetResponse())
+            using (var f = File.Create(zip)) resp.GetResponseStream().CopyTo(f);
 
             status("Installing…");
             string newExe = Path.Combine(dir, "DropDeck.exe");

@@ -8,7 +8,8 @@ NAMES = """copy folder-input folder package archive image video clapperboard aud
 upload download arrow-right-left globe clipboard terminal server history type scaling check circle-alert x refresh-cw
 share-2 mail printer pencil trash-2 hard-drive camera star chevron-down arrow-down-to-line package-open external-link
 shuffle skip-back skip-forward play pause repeat repeat-1 settings monitor zap wrench volume-2 volume-x volume-1 file pin pin-off info timer hourglass flag rotate-ccw plus minus bell-ring
-battery-charging battery-low battery-warning plug-zap unplug headphones speaker arrow-big-up arrow-big-up-dash lock lock-open hash alarm-clock alarm-clock-off calendar chevron-left chevron-right bluetooth bluetooth-connected bluetooth-off wifi ethernet-port usb chevron-up mic mic-off video video-off sliders-horizontal radio-tower moon plane map-pin map-pin-off leaf sticky-note layers eye-off power search""".split()
+battery-charging battery-low battery-warning plug-zap unplug headphones speaker arrow-big-up arrow-big-up-dash lock lock-open hash alarm-clock alarm-clock-off calendar chevron-left chevron-right bluetooth bluetooth-connected bluetooth-off wifi ethernet-port usb chevron-up mic mic-off video video-off sliders-horizontal radio-tower moon plane map-pin map-pin-off leaf sticky-note layers eye-off power search
+toggle-right toggle-left sun lightbulb lightbulb-off shield eye tv gamepad-2 coffee keyboard mouse mouse-off fan bell bell-off app-window wifi-off router""".split()
 FILLED = {"play", "pause", "skip-back", "skip-forward"}
 
 def f(v): return float(v or 0)

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Linq;
 using System.Web.Script.Serialization;
@@ -46,6 +47,7 @@ namespace DropDeck
         public bool tools = true;      // stopwatch, timer, alarms (click the time in the opened island)
         public bool privacy = true;    // (old) camera / microphone switches; now the quick list
         public List<string> quick;     // quick settings under the date: mic, cam, bluetooth, hotspot, nightlight, airplane
+        public List<ToggleDef> toggles;   // quick settings of your own; "t." + id in the lists above and below
         public List<string> tileSizes; // "key:twelfths" (3 quarter, 4 third, 6 half … 12 full), e.g. "volume:6"
         public List<string> place;     // where each tile / quick setting sits: "key@row,column" (12 columns)
         public List<string> order;     // where everything sits in the opened island: tile keys and quick settings ("q:mic"), in one order
@@ -107,7 +109,6 @@ namespace DropDeck
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
         public string settingsTheme = "dark";
-        public string updateToken = "";      // GitHub token from when the repo was private, DPAPI-encrypted ("dpapi:…"); not needed for a public one
         public bool autoUpdateCheck = true;
         public string position = "top";
         public int offset = 8;
@@ -157,6 +158,31 @@ namespace DropDeck
             }
         }
 
+        /// <summary>
+        /// Updates needed a GitHub token while the repository was private. One that's still in the settings file is deleted;
+        /// the rest of the file stays as it is.
+        /// </summary>
+        public static void ForgetToken(string path)
+        {
+            try
+            {
+                string json = File.ReadAllText(path, Encoding.UTF8), rest = WithoutToken(json);
+                if (rest == json) return;
+                var ser = new JavaScriptSerializer();
+                ser.DeserializeObject(json); ser.DeserializeObject(rest);   // only a file that reads fine, before and after
+                Write(path, rest);
+            }
+            catch { }   // in use or not readable: next time
+        }
+
+        internal static string WithoutToken(string json)
+        {
+            const string entry = @"""updateToken""\s*:\s*(""([^""\\]|\\.)*""|null)";
+            // its whole line, or the entry with the comma after it, or (as the last one) with the comma before it
+            return Regex.Replace(json, @"^[ \t]*" + entry + @"[ \t]*,[ \t]*\r?\n|" + entry + @"\s*,[ \t]*|,\s*" + entry + "|" + entry, "",
+                                 RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        }
+
         public void Normalize()
         {
             tools = tools == null
@@ -165,6 +191,7 @@ namespace DropDeck
             if (island == null) island = new IslandCfg();
             if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "volume", "net" };
             if (island.quick == null) island.quick = new List<string> { "mic", "cam" };
+            island.toggles = Toggles.Normalize(island.toggles);
             if (island.tileSizes == null) island.tileSizes = new List<string> { "volume:6", "net:6" };
             if (island.order == null) island.order = new List<string>();
             if (island.place == null) island.place = new List<string>();
@@ -312,7 +339,11 @@ namespace DropDeck
 
         public void Save(string path)
         {
-            string json = ConfigWriter.ToJson(this);
+            Write(path, ConfigWriter.ToJson(this));
+        }
+
+        static void Write(string path, string json)
+        {
             string tmp = path + ".tmp";
             File.WriteAllText(tmp, json, new UTF8Encoding(false));
             if (File.Exists(path)) File.Replace(tmp, path, null);
@@ -350,7 +381,6 @@ namespace DropDeck
             Add(root, "accent", c.accent);
             Add(root, "font", c.font);
             Add(root, "settingsTheme", c.settingsTheme);
-            Add(root, "updateToken", c.updateToken ?? "");
             Add(root, "autoUpdateCheck", c.autoUpdateCheck);
             Add(root, "position", c.position);
             Add(root, "offset", c.offset);
@@ -376,7 +406,7 @@ namespace DropDeck
             var isl = new List<KeyValuePair<string, object>>();
             var i = c.island;
             Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);
-            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "stealth", i.stealth); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); Add(isl, "tileSizes", i.tileSizes); Add(isl, "order", i.order); Add(isl, "place", i.place); Add(isl, "style", i.style);
+            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "stealth", i.stealth); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); if (i.toggles.Count > 0) Add(isl, "toggles", ToggleList(i.toggles)); Add(isl, "tileSizes", i.tileSizes); Add(isl, "order", i.order); Add(isl, "place", i.place); Add(isl, "style", i.style);
             Add(isl, "notifyPower", i.notifyPower); Add(isl, "notifyBattery", i.notifyBattery); Add(isl, "notifyAudio", i.notifyAudio); Add(isl, "notifyLocks", i.notifyLocks); Add(isl, "notifyBluetooth", i.notifyBluetooth); Add(isl, "info", i.info);
             Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "closedScale", i.closedScale); Add(isl, "notesCollapsed", i.notesCollapsed); Add(isl, "monitor", i.monitor);
             Add(root, "island", isl);
@@ -400,6 +430,21 @@ namespace DropDeck
             Write(sb, root, 0);
             sb.Append('\n');
             return sb.ToString();
+        }
+
+        static List<object> ToggleList(List<ToggleDef> l)
+        {
+            var r = new List<object>();
+            foreach (var t in l)
+            {
+                var o = new List<KeyValuePair<string, object>>();
+                Add(o, "id", t.id); Add(o, "name", t.name ?? "");
+                Opt(o, "icon", t.icon); Opt(o, "iconOff", t.iconOff);
+                Opt(o, "on", t.on); Opt(o, "off", t.off); Opt(o, "state", t.state); Opt(o, "stateText", t.stateText);
+                Opt(o, "textOn", t.textOn); Opt(o, "textOff", t.textOff);
+                r.Add(o);
+            }
+            return r;
         }
 
         static List<object> Actions(List<ActionDef> l)
