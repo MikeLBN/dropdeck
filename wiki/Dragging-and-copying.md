@@ -4,6 +4,8 @@
 2. Move onto it. It opens into tiles that fit what you're dragging.
 3. Drop on a tile.
 
+<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/drag.webp" width="560" alt="Dragging a picture from a folder onto the tile To WebP">
+
 Your originals stay where they are, except with **Move to…** and move tiles that you make yourself.
 
 ## Copying

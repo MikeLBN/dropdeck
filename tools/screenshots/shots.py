@@ -150,7 +150,7 @@ def history():
     keys(0x5B, 0x12, 0x56); time.sleep(1.5); shot('flat-history'); keys(0x1B)
 
 minimize()
-for f in (opened, flat, music, drag, history):
+for f in (opened, music, flat, drag, history):
     if scene(f.__name__): guard(f)
 log = os.path.join(os.environ['LOCALAPPDATA'], 'DropDeck', 'logs')
 for n in os.listdir(log) if os.path.isdir(log) else []: print('LOG', n, open(os.path.join(log, n), encoding='utf-8', errors='replace').read()[:1500])

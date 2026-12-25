@@ -1,4 +1,4 @@
-<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/closed.webp" width="560" alt="The closed island as a clock, after copying a link and while dragging">
+<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/closed.webp" width="560" alt="The closed island as a clock, with a song, after copying a link and while dragging">
 
 ## Closed
 
@@ -20,7 +20,7 @@ Rest the mouse on it, or at the edge of the screen above it.
 
 Drag a tile to move it. Drag its right edge to make it wider or narrower.
 
-<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/timer.webp" width="480" alt="The open island with system tiles, the timer and a collection of files">
+<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/timer.webp" width="480" alt="The open island with system tiles and the timer">
 
 ## The menu
 

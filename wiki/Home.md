@@ -22,4 +22,4 @@
 - [Problems](https://github.com/MikeLBN/dropdeck/wiki/Problems)
 - [Building](https://github.com/MikeLBN/dropdeck/wiki/Building)
 
-The pictures here were drawn by DropDeck itself on GitHub's Windows build machine, with a test font and that machine's readings, then put on a plain background.
+The pictures show DropDeck on a test PC, GitHub's Windows machine, with that machine's own readings. Some are cut out and put on a plain background.

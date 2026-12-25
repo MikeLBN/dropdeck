@@ -86,8 +86,14 @@
 </div></header>
 
 <section id="tiles" style="border:0"><div class="wrap">
-  <h2>Only the tiles that fit</h2>
-  <p class="soft">The island looks at what you drag or copy and shows what makes sense for it. Drop on a tile or click it, and the work runs in the background with its progress in the island.</p>
+  <div class="split">
+    <div>
+      <h2>Only the tiles that fit</h2>
+      <p class="soft">The island looks at what you drag or copy and shows what makes sense for it.</p>
+      <p class="soft">Drop on a tile or click it, and the work runs in the background with its progress in the island.</p>
+    </div>
+    <img src="img/drag.webp" width="1120" height="1030" loading="lazy" alt="Dragging a picture from a folder onto the island, with the tile To WebP under the mouse">
+  </div>
   <div class="deck">
     <div><h3>Pictures</h3><ul><li>To JPG</li><li>To WebP</li><li>To PNG</li><li>Half size</li></ul></div>
     <div><h3>Videos and sound</h3><ul><li>To MP4, on the graphics card</li><li>Extract MP3</li><li>Play in MPC-HC</li></ul></div>
@@ -111,11 +117,14 @@
       <dt>Notes and collections</dt><dd>Text and files you want to keep in reach.</dd>
     </dl>
   </div>
-  <img src="img/timer.webp" width="1120" height="1400" loading="lazy" alt="The open island with the clock, system readings, the timer and a collection of files">
+  <div style="display:grid;gap:20px">
+    <img src="img/timer.webp" width="1060" height="760" loading="lazy" alt="The open island with clock, system readings and the timer">
+    <img src="img/calendar.webp" width="1004" height="720" loading="lazy" alt="The open island with the calendar">
+  </div>
 </div></section>
 
 <section><div class="wrap split">
-  <img src="img/closed.webp" width="1000" height="620" loading="lazy" alt="Three states of the closed island: the clock, the pill after copying a link, and the pill while dragging">
+  <img src="img/closed.webp" width="1000" height="610" loading="lazy" alt="The closed island in four states: the clock, a song, a copied link, and files being dragged">
   <div>
     <h2>Out of your way</h2>
     <p class="soft">It fades when your mouse is over it, and you click what's behind it. It hides during games and full-screen video. With <b>Stealth</b>, even the clock is gone until your mouse comes near.</p>
@@ -129,11 +138,11 @@
   <div class="cc">
     <figure><img src="img/settings.webp" width="1380" height="1650" loading="lazy" alt="Control Center, the page General"><figcaption>Control Center has every setting.</figcaption></figure>
     <div style="display:grid;gap:26px;align-content:start">
-      <figure><img src="img/notch.webp" width="1120" height="694" loading="lazy" alt="The island's menu in its notch shape: Keep open, Stealth, Control Center, Quit DropDeck"><figcaption>The notch, with the menu from a right-click.</figcaption></figure>
-      <figure><img src="img/history.webp" width="1380" height="1150" loading="lazy" alt="Control Center, the page Clipboard history"><figcaption>Clipboard history is off until you want it. It skips what password managers copy.</figcaption></figure>
+      <figure><img src="img/notch.webp" width="1120" height="683" loading="lazy" alt="The island's menu in its notch shape: Keep open, Stealth, Control Center, Quit DropDeck"><figcaption>The notch, with the menu from a right-click.</figcaption></figure>
+      <figure><img src="img/history.webp" width="760" height="560" loading="lazy" alt="The clipboard history with links, a file, a picture and text"><figcaption>Clipboard history. It's off until you want it, and it skips what password managers copy.</figcaption></figure>
     </div>
   </div>
-  <p class="small" style="margin-top:26px">The pictures were drawn by DropDeck 1.0.156 itself on GitHub's Windows build machine, with that machine's readings and a test font, then put on a plain background.</p>
+  <p class="small" style="margin-top:26px">The pictures show DropDeck on a test PC, GitHub's Windows machine, with that machine's own readings. Some are cut out and put on a plain background.</p>
 </div></section>
 
 <section id="install"><div class="wrap split" style="align-items:start">

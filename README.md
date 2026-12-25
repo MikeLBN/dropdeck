@@ -30,9 +30,11 @@ The rest of the time it's a small clock at the top of the screen that fades when
 
 It also shows when the charger, sound output, Caps Lock or a Bluetooth device changes. Every one of these can be turned off.
 
+<p align="center"><img src="docs/img/drag.webp" width="66%" alt="Dragging a picture from a folder onto the island, with the tile To WebP under the mouse"></p>
+
 <p align="center">
-  <img src="docs/img/timer.webp" width="48%" alt="The open island with clock, system readings, the timer and a collection of files">
-  <img src="docs/img/settings.webp" width="50.2%" alt="Control Center, the page General">
+  <img src="docs/img/timer.webp" width="49%" alt="The open island with clock, system readings and the timer">
+  <img src="docs/img/calendar.webp" width="49%" alt="The open island with the calendar">
 </p>
 
 ## Install
@@ -66,9 +68,10 @@ Right-click the island or the tray icon and open **Control Center**. Changes app
 - **Stealth:** hides the clock until your mouse comes near
 
 <p align="center">
-  <img src="docs/img/closed.webp" width="49%" alt="Three states of the closed island: the clock, the pill after copying a link, and the pill while dragging">
+  <img src="docs/img/closed.webp" width="49%" alt="The closed island in four states: the clock, a song, a copied link, and files being dragged">
   <img src="docs/img/notch.webp" width="49%" alt="The menu of the island in its notch shape, with Keep open, Stealth, Control Center and Quit DropDeck">
 </p>
+<p align="center"><img src="docs/img/settings.webp" width="46%" alt="Control Center, the page General"></p>
 
 ## Light and private
 
@@ -77,7 +80,7 @@ Right-click the island or the tray icon and open **Control Center**. Changes app
 - No account and no tracking. By itself it only goes online to look for a new version, and you can turn that off. Downloads you start go to the sites you picked.
 - Settings are in `%APPDATA%\DropDeck`, logs in `%LOCALAPPDATA%\DropDeck\logs`.
 
-<sub>The pictures were drawn by DropDeck 1.0.156 itself on GitHub's Windows build machine, with that machine's readings and a test font, then put on a plain background. On your PC it uses SF Pro if you have it, otherwise Segoe UI.</sub>
+<sub>The pictures show DropDeck on a test PC, GitHub's Windows machine, with that machine's own readings. Some are cut out and put on a plain background. On your PC it uses the font SF Pro if you have it, otherwise Segoe UI.</sub>
 
 ## Build it yourself
 
