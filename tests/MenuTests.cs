@@ -2,7 +2,7 @@ using System; using System.Collections.Generic; using System.Diagnostics; using 
 namespace DropDeck {
 // Tiles that open more tiles: what's in them, settings from before there were any, editing them, and picking one in the middle of a drag.
 static class MenuTests {
-  internal static bool Local; internal static string Only;   // run the drags without Windows (a stand-in for its functions)
+  internal static bool Local = false; internal static string Only = null;   // run the drags without Windows (a stand-in for its functions)
   static string Names(IEnumerable<ActionDef> l) { return string.Join(", ", l.Select(a => a.name)); }
 
   /// <summary>The settings DropDeck came with before (version 13), as a user's file.</summary>

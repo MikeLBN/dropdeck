@@ -820,7 +820,7 @@ namespace DropDeck
         bool subGuard; Point subGuardAt; DateTime subGuardUntil;        // the tiles changed under the mouse: it has to move before one of the new ones counts
         const int SubDwellMs = 400;
         readonly Timer subT = new Timer { Interval = SubDwellMs };
-        internal Action<ActionDef, Content> RunHook;                    // tests
+        internal Action<ActionDef, Content> RunHook = null;                   // tests
 
         void SetActs(List<ActionDef> l, string source)
         {
