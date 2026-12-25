@@ -36,6 +36,7 @@ For a plain folder you don't need more than **Control Center › Folders › Cop
 - `copy`, `move`: to `dest`, with robocopy
 - `run`: runs the program, with progress
 - `launch`: starts the program and leaves it alone
+- `menu`: opens the tiles in `sub`, see below
 - `copyPath`, `saveText`, `saveImage`, `openUrl`, `openFolder`, `note`, `collect`
 
 **Match**
@@ -47,6 +48,22 @@ For a plain folder you don't need more than **Control Center › Folders › Cop
 **Icons**
 
 `copy` `move` `folder` `zip` `image` `video` `movie` `audio` `music` `link` `save` `doc` `cloud` `upload` `download` `convert` `globe` `paste` `terminal` `server` `backup` `text` `resize` `sync` `share` `mail` `print` `edit` `drive` `camera` `star` `open`
+
+## Tiles that open more tiles
+
+**Convert**, **Resize**, **Zip** and **Download** are menus. Make your own with **Add menu** in **Control Center › Actions**. **Inside** puts a tile into a menu or takes it out.
+
+```json
+{
+  "name": "Send to", "icon": "folder", "type": "menu", "match": ["any"],
+  "sub": [
+    { "name": "Photos", "type": "copy", "dest": "D:\\Photos" },
+    { "name": "Desktop", "type": "copy", "dest": "{desktop}" }
+  ]
+}
+```
+
+A tile inside takes `match`, `color` and `icon` from the menu when it has none. Only the ones that fit are shown.
 
 ## Placeholders
 
@@ -61,5 +78,5 @@ They work in `dest`, `args` and `outName`.
 | `{url}` `{site}` | the link in quotes, and the name of its site |
 | `{dest}` `{date}` `{time}` `{computer}` `{user}` | |
 | `{desktop}` `{downloads}` `{documents}` `{pictures}` `{videos}` `{music}` `{temp}` | your folders |
-| `{hwdec}` `{venc}` | for FFmpeg: decoding and encoding with what your PC has, as in **To MP4** |
+| `{hwdec}` `{venc}` | for FFmpeg: decoding and encoding with what your PC has. `{venc:h264}` and `{venc:hevc}` ask for that codec |
 | `%NAME%` | an environment variable |

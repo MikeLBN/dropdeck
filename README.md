@@ -12,7 +12,7 @@ Drag a file, copy a link or play a song, and it opens into what you can do with 
   <a href="https://github.com/MikeLBN/dropdeck/releases">All releases</a>
 </p>
 
-<p align="center"><img src="docs/img/tiles.webp" width="82%" alt="The island after copying a YouTube link, open with tiles: Play in MPC-HC, Best quality, 720p, Audio only, Save as .txt, Note and Open link"></p>
+<p align="center"><img src="docs/img/tiles.webp" width="82%" alt="The island after copying a YouTube link, open with tiles: Play in MPC-HC, Download, Save as .txt, Note and Open link"></p>
 
 The rest of the time it's a small clock at the top of the screen that fades when your mouse is over it, so you can click what's behind it.
 
@@ -20,9 +20,9 @@ The rest of the time it's a small clock at the top of the screen that fades when
 
 | You | The island |
 |---|---|
-| **Drag files** | Opens into tiles that fit them: convert, zip, back up, copy or move to a folder, collect for later |
+| **Drag files** | Opens into tiles that fit them: convert, resize, zip, back up, copy or move to a folder, collect for later. A tile with a › opens its choices, like the formats to convert to |
 | **Copy something** | Shows a short "Copied" pill. Hover it for the same kind of tiles |
-| **Copy a video link** | Downloads it with yt-dlp (best quality, 720p or audio only) or plays it in MPC-HC |
+| **Copy a video link** | Downloads it with yt-dlp (best quality to 480p, or only the sound) or plays it in MPC-HC |
 | **Play music or a video** | Shows the cover, title and time left, with controls and a seek bar when you open it |
 | **Rest the mouse on it** | Opens: clock, processor, memory, drives, battery, volume, network, running jobs, notes |
 | **Click the time or the date** | Stopwatch, timer and alarms, or a calendar with events and notifications |
@@ -30,7 +30,10 @@ The rest of the time it's a small clock at the top of the screen that fades when
 
 It also shows when the charger, sound output, Caps Lock or a Bluetooth device changes. Every one of these can be turned off.
 
-<p align="center"><img src="docs/img/drag.webp" width="66%" alt="Dragging a picture from a folder onto the island, with the tile To WebP under the mouse"></p>
+<p align="center">
+  <img src="docs/img/drag.webp" width="49%" alt="Dragging a picture from a folder onto the island, with the tile Convert under the mouse">
+  <img src="docs/img/convert.webp" width="49%" alt="A moment later, Convert has opened: JPG, PNG, WebP, AVIF and ICO">
+</p>
 
 <p align="center">
   <img src="docs/img/timer.webp" width="49%" alt="The open island with clock, system readings and the timer">

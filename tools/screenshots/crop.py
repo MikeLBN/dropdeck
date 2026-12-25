@@ -59,7 +59,9 @@ def corners(im, r):
     im = im.convert('RGBA'); im.putalpha(m.resize(im.size, Image.LANCZOS)); return im
 def save(im, name, r=28): corners(im, r).save(os.path.join(dst, name + '.webp'), quality=90, method=6); print(name, im.size)
 shot = lambda n, box: Image.open(os.path.join(src, n + '.png')).convert('RGB').crop(box)
-save(shot('drag-open', (400, 0, 1520, 1030)), 'drag')
+save(shot('drag-open', (400, 0, 1520, 1010)), 'drag')
+save(shot('drag-convert', (400, 0, 1520, 1010)), 'convert')
+d = cut('flat-copied-download'); place('download', (1440, d.height + 92), [(d, mid(1440, d), 40)])
 save(shot('timer', (430, 0, 1490, 760)), 'timer')
 save(shot('calendar', (458, 0, 1462, 720)), 'calendar')
 save(Image.open(os.path.join(pages, 'settings-general.png')), 'settings', 20)

@@ -91,12 +91,26 @@ scale(2.0)
 move(SW * .78, SH * .7)
 
 def guard(f):
-    try: f()
+    try: close_dialogs(); f()
     except Exception as e: print('SCENE FAILED', f.__name__, repr(e), flush=True); traceback.print_exc(); shot('failed-' + f.__name__)
     mouse(4); away()
 
 LINK = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ'    # Big Buck Bunny, a free film
-def minimize(): ps('(New-Object -ComObject Shell.Application).MinimizeAll()'); time.sleep(1)
+def close_dialogs():
+    """some of GitHub's machines start with a system dialog open: close them, the inner ones first"""
+    PROC = C.WINFUNCTYPE(C.c_bool, W.HWND, W.LPARAM)
+    for _ in range(4):
+        found = []
+        def each(h, l):
+            n = C.create_unicode_buffer(64); u.GetClassNameW(h, n, 64)
+            if n.value == '#32770' and u.IsWindowVisible(h): found.append(h)
+            return True
+        u.EnumWindows(PROC(each), 0)
+        if not found: return
+        print('closing', len(found), 'dialogs')
+        for h in found: u.PostMessageW(W.HWND(h), 0x10, 0, 0)
+        time.sleep(1)
+def minimize(): close_dialogs(); ps('(New-Object -ComObject Shell.Application).MinimizeAll()'); time.sleep(1)
 
 def opened():
     scale(2.0); open_island(); shot('open'); click(*at(60, 45)); time.sleep(.6); click(*at(219, 156)); time.sleep(.8); shot('timer')
@@ -105,7 +119,7 @@ def opened():
 
 def flat():
     wallpaper(True); scale(2.0); shot('flat-idle')
-    copy_text(LINK); time.sleep(.9); shot('flat-copied'); move(SW // 2, 25 * S); time.sleep(1.8); shot('flat-copied-open'); away(); time.sleep(4)
+    copy_text(LINK); time.sleep(.9); shot('flat-copied'); move(SW // 2, 25 * S); time.sleep(1.8); shot('flat-copied-open'); click(*at(238, 125)); time.sleep(.8); shot('flat-copied-download'); away(); time.sleep(4)
     cfg['island']['style'] = 'notch'; write(); shot('flat-notch-idle'); move(SW // 2, 12); time.sleep(.5); click(SW // 2, 12, right=True); time.sleep(1); shot('flat-notch-menu'); keys(0x1B); away()
     cfg['island'].pop('style'); write()
 
@@ -123,21 +137,21 @@ for (const k of ['previoustrack','nexttrack']) navigator.mediaSession.setActionH
     edge = os.path.expandvars(r'%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe')
     subprocess.Popen([edge, '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + os.path.join(work, 'edge'), '--autoplay-policy=no-user-gesture-required',
                       '--window-position=0,800', '--window-size=500,200', '--app=file:///' + page.replace('\\', '/')])
-    time.sleep(8); cfg['island']['quick'] = ['mic']; scale(2.0); shot('music-idle'); open_island(); time.sleep(1); shot('music-open'); away()
+    time.sleep(8); cfg['island']['quick'] = ['mic']; wallpaper(True); scale(2.0); shot('music-idle'); wallpaper(); open_island(); time.sleep(1); shot('music-open'); away()
     subprocess.run(['taskkill', '/IM', 'msedge.exe', '/F'], capture_output=True); cfg['island']['quick'] = ['mic', 'cam']; write()
 
 def drag():
     pic = os.path.join(work, 'Files'); os.makedirs(pic, exist_ok=True)
     Image.open(os.path.join(work, 'Wallpaper.png')).save(os.path.join(pic, 'Wallpaper.png'))
     subprocess.Popen(['explorer.exe', pic]); time.sleep(4)
-    ps("$s=(New-Object -ComObject Shell.Application).Windows(); foreach($w in $s){ $w.Left=%d; $w.Top=%d; $w.Width=1100; $w.Height=420; $w.Document.CurrentViewMode=1; $w.Document.IconSize=96 }" % (SW // 2 - 550, SH - 480)); time.sleep(1.5)
+    ps("$s=(New-Object -ComObject Shell.Application).Windows(); foreach($w in $s){ $w.Left=%d; $w.Top=%d; $w.Width=1100; $w.Height=420; $w.Document.CurrentViewMode=1; $w.Document.IconSize=96 }" % (SW // 2 - 550, SH - 470)); time.sleep(1.5)
     r = ps("""Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;$c=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)
 $w=[Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants',$c);foreach($e in $w){$b=$e.Current.BoundingRectangle; "$($e.Current.Name)|$([int]($b.X+$b.Width/2))|$([int]($b.Y+$b.Height/3))"}""")
     hit = [l.split('|') for l in r.stdout.splitlines() if l.startswith('Wallpaper')]
     x, y = int(hit[-1][1]), int(hit[-1][2])
-    for wall, s in ((True, 2.0), (False, 1.3)):
+    for wall, s in ((True, 2.0), (False, 1.5)):
         wallpaper(wall); scale(s); move(x, y); time.sleep(.3); mouse(2); time.sleep(.2); move(x + 30, y - 30, .3); move(x + 60, y - 60, .5); time.sleep(.8); shot('flat-drag-pill' if wall else 'drag-pill')
-        if not wall: move(SW // 2, 40 * S, .7); time.sleep(1.2); move(*at(238, 215)); time.sleep(.8); shot('drag-open')
+        if not wall: move(SW // 2, 40 * S, .7); time.sleep(1.2); move(*at(90, 215)); shot('drag-open'); time.sleep(1.2); shot('drag-convert')
         keys(0x1B); mouse(4); away()
     minimize()
 
