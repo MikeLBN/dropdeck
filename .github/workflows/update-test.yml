@@ -1,0 +1,22 @@
+name: Update test
+on:
+  push:
+    branches: [claude/public-updates-i555ct]
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build this code as an old version
+        shell: cmd
+        env: { DD_VERSION: 1.0.1, DD_REPO: '${{ github.repository }}' }
+        run: build.bat
+      - name: This code updates itself from the public release
+        shell: powershell
+        run: |
+          mkdir C:\dd\new | Out-Null; copy DropDeck.exe C:\dd\new
+          tools\updatetest\update.ps1 -Name new -Folder C:\dd\new -Token 'made-up-token-123' -Expect offline
