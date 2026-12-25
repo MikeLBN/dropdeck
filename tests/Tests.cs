@@ -9,11 +9,7 @@ static class TestMain {
     if (argv.Length > 0 && argv[0] == "--quit-test") return StealthTests.QuitChild();
     if (argv.Length > 1 && argv[0] == "--preview") return Preview.Run(argv[1], argv.Length > 2 ? argv[2] : null);
     var cfg = Config.Parse(Config.DefaultJson());
-<<<<<<< HEAD
-    Check(cfg.actions.Count == 25, "actions parsed: " + cfg.actions.Count);
-=======
     Check(cfg.actions.Count == 19, "actions parsed: " + cfg.actions.Count);
->>>>>>> origin/main
     Check(cfg.actions.First(a => a.name == "Movies").dest == @"{videos}\Movies", "dest unescaped: " + cfg.actions.First(a => a.name == "Movies").dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
     Check(Menus.All(cfg.actions).First(a=>a.name=="JPG").perFile, "bool perFile");
