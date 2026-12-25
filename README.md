@@ -1,156 +1,91 @@
-# DropDeck
+<p align="center"><img src="docs/img/icon.png" width="88" alt=""></p>
 
-A "dynamic island" for Windows: a small black pill at the top of the screen. It morphs into whatever you need:
+<h1 align="center">DropDeck</h1>
 
-| When | The island shows |
+<p align="center"><b>A dynamic island for Windows.</b><br>
+Drag a file, copy a link or play a song, and it opens into what you can do with it.</p>
+
+<p align="center">
+  <a href="https://github.com/MikeLBN/dropdeck/releases/latest/download/DropDeck.zip"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="https://mikelbn.github.io/dropdeck/">Website</a> &nbsp;·&nbsp;
+  <a href="https://github.com/MikeLBN/dropdeck/wiki">Wiki</a> &nbsp;·&nbsp;
+  <a href="https://github.com/MikeLBN/dropdeck/releases">All releases</a>
+</p>
+
+<p align="center"><img src="docs/img/tiles.webp" width="82%" alt="The island after copying a YouTube link, open with tiles: Play in MPC-HC, Best quality, 720p, Audio only, Save as .txt, Note and Open link"></p>
+
+The rest of the time it's a small clock at the top of the screen that fades when your mouse is over it, so you can click what's behind it.
+
+## What it does
+
+| You | The island |
 |---|---|
-| Idle | Clock (optionally the date). It fades and lets clicks through when your mouse is over it. |
-| Media playing | Album art, title · artist, clock. Works with Spotify, Firefox, YouTube, Media Player and anything else in the Windows media flyout. |
-| Rest the mouse on it (or at the top edge) | Opens: big clock, CPU / RAM / disk / battery, a **media card** (source app, seek bar, ⏮ ⏯ ⏭, shuffle, repeat), running jobs, and clipboard actions. Click the app's name to bring its window to the front; click any system stat (CPU, RAM, disk, battery, network speed) to open Task Manager. Scroll over **VOL** to change the volume, click it to mute. |
-| You start dragging files | A drop pill. Hover it and it opens into action tiles that match what you're dragging (videos → Movies/Series, pictures → JPG/WebP/PNG/half size, archives → extract …) |
-| You copy something | A short "Copied …" pill for a few seconds. Hover it to see the same actions for the clipboard content. |
-| You copy any other link or a magnet | Hover it for **Download** (aria2: many connections, resumes, torrents/magnets too). Video links yt-dlp recognises get the yt-dlp tiles instead. |
-| You want other sounds | Control Center → Settings → **Notifications** → *Sounds*: Windows' sounds, any wav/mp3 of yours, or none; volume and how long it rings. |
-| You need a stopwatch, timer or alarm | Click the **time** in the opened island (it shows seconds there): tabs for **Stopwatch** (start/pause, laps, reset), **Timer** (any length from 1 second: scroll or click the hours, minutes or seconds; −/+ a minute; presets 10 s–1 h; pause, +1 min) and **Alarm** (click or scroll hours/minutes, once or daily, on/off, snooze 5 min). A running one shows in the island; a finished timer or alarm rings until you stop it. |
-| You want more from the system tiles | Click **disk** to list every drive (click one to open it in Explorer). Hover **network** for your local IP (the icon shows Wi-Fi or wired); click it for Resource Monitor. Hover **CPU** for the current clock speed. Every tile shows a detail on hover: RAM used/total, disk % full, battery time left (⚙ opens power settings), the output device (mixer button), boot time; the IP has a copy button. Next to the clock: **microphone** (mutes every mic) and **camera** (Windows' "let apps use the camera" switch) toggles, with an orange/green dot while in use; muted/blocked shows in the closed island too. Only the tiles you switched on are read, and only while the island is open. |
-| You want to manage events or alarms | Control Center → **Controls**: *Calendar* (events with any number of notifications) and *Alarms* (time, name, once/daily, on/off). The rest of Control Center is **Settings**. |
-| You want your tiles somewhere else | Drag any tile in the opened island onto another tile's place; drag a tile's right edge to make it 1–4 slots wide. Quick-setting buttons drag along their row too. While Control Center is open the island stays open for arranging, and tiles and buttons don't act on clicks. Saved. |
-| You want quick settings | Control Center → Island → Quick settings: microphone, camera, Bluetooth, mobile hotspot, night light (DropDeck's warm screen), airplane mode, as round buttons under the date. Hover one to see its name and state. |
-| You want the island to stay open | Right-click it → **Keep open** (a small pin shows after the date). The menu also has Stealth, Control Center and **Quit DropDeck**. |
-| You want the island out of sight | Right-click it (or the tray icon) → **Stealth**. The closed island hides while it would show just the clock and appears when the mouse comes near. Jobs, pop-ups, timers, what's playing, the mic / camera in use, drags and the clipboard still show. |
-| You want something you copied earlier | Switch on **Clipboard history** in Control Center (it's off until you do). Press **Win+Alt+V** (or right-click the island / the tray icon → Clipboard history): search, then click an entry to paste it into the window you were in, or right-click to only put it back on the clipboard. Del removes one, Clear all empties it. Text, pictures and files (as paths), newest first, 50 by default. Password managers' copies and apps on the Clipboard ignore list are never kept. It's forgotten at restart unless you switch on **Keep it after a restart**. |
-| You want a calendar | Click the **date** in the opened island: month view with ISO week numbers, arrows or scroll to change month. Days with events have a dot; click a day for its events, **+ Event** to add one. Events are edited in Control Center → Calendar, each with as many notifications as you like (at the start, minutes, hours, days or weeks before); they pop up in the island with a chime and can be snoozed. |
-| A Bluetooth device connects | The island shows its name and battery level, when the device reports one. |
-| Several jobs run at once | The island takes turns showing each one (1/3, 2/3 …) with a short crossfade. |
-| Charger, battery, sound output, Caps/Num Lock change | The island briefly shows it (each can be turned off in Control Center → Settings → Notifications). |
-| You want a different font look | Control Center → General → Font, then **Weight** (only the weights that font has, e.g. Thin…Black for SF Pro) and **Width** (shown when the font has Condensed/Expanded… variants). |
-| You prefer a notch | Control Center → General → Position → Shape: **Notch** hangs from the screen edge in the shape of a Firefox (Australis) tab. |
-| A download, conversion or archive finishes | A card names the file it produced, with **Open** and **Folder** buttons. |
-| You copy a video link | Hover it for **Play in MPC-HC** (streams it) or download it: **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. Dragged or copied video/audio files also get **Play in MPC-HC**. |
-| A job runs | Progress ring and %, then ✓ Done, or a red alert you click to open the log |
+| **Drag files** | Opens into tiles that fit them: convert, zip, back up, copy or move to a folder, collect for later |
+| **Copy something** | Shows a short "Copied" pill. Hover it for the same kind of tiles |
+| **Copy a video link** | Downloads it with yt-dlp (best quality, 720p or audio only) or plays it in MPC-HC |
+| **Play music or a video** | Shows the cover, title and time left, with controls and a seek bar when you open it |
+| **Rest the mouse on it** | Opens: clock, processor, memory, drives, battery, volume, network, running jobs, notes |
+| **Click the time or the date** | Stopwatch, timer and alarms, or a calendar with events and notifications |
+| **Press Win+Alt+V** | Clipboard history with search. Off until you switch it on |
 
-The app is written in C# for .NET Framework 4.8, which comes with Windows 10/11. It's a single exe with no runtime to install and no Node or Electron. Drawing uses one layered window with GDI+, and it only redraws while something changes (about 0% CPU at idle). Clicking a tile runs robocopy, 7-Zip or ffmpeg in the background with no console window.
+It also shows when the charger, sound output, Caps Lock or a Bluetooth device changes. Every one of these can be turned off.
+
+<p align="center">
+  <img src="docs/img/timer.webp" width="48%" alt="The open island with clock, system readings, the timer and a collection of files">
+  <img src="docs/img/settings.webp" width="50.2%" alt="Control Center, the page General">
+</p>
 
 ## Install
 
-1. Download `DropDeck.zip` from the repo's newest release (**Releases**) and unzip it anywhere, e.g. `C:\Tools\DropDeck\`.
-2. Run `DropDeck.exe`. Or, to compile it yourself, double-click `build.bat`. It uses the `csc.exe` that ships with Windows; no Visual Studio or SDK needed.
-3. In the tray icon menu, turn on **Start with Windows**.
+Windows 10 or 11. Nothing else is needed to run it.
 
-You also need **7-Zip** (at the default install location), **ffmpeg** (`winget install Gyan.FFmpeg`) and **yt-dlp** (`winget install yt-dlp.yt-dlp`). If they're installed somewhere else, set `tools.7z`, `tools.ffmpeg` and `tools.yt-dlp` in the settings. Keep yt-dlp current with `yt-dlp -U` (or `winget upgrade yt-dlp.yt-dlp`), because sites change often.
+1. Download [DropDeck.zip](https://github.com/MikeLBN/dropdeck/releases/latest/download/DropDeck.zip) and unzip it anywhere, for example `C:\Tools\DropDeck`.
+2. Run `DropDeck.exe`. It isn't signed, so Windows may warn you the first time: click **More info**, then **Run anyway**.
+3. Right-click its tray icon and turn on **Start with Windows** if you want it.
 
-## Control Center
+Some tiles use programs you install yourself. Without them, everything else still works.
 
-Tray menu → **Control Center…** opens the Control Center (DropDeck's settings). Changes apply instantly, with no Save button. It covers:
+| For | Program | Install |
+|---|---|---|
+| Archives and backups | [7-Zip](https://www.7-zip.org) | `winget install 7zip.7zip` |
+| Converting pictures, video and sound | [FFmpeg](https://ffmpeg.org) | `winget install Gyan.FFmpeg` |
+| Video links | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | `winget install yt-dlp.yt-dlp` |
+| Other downloads, magnets | [aria2](https://aria2.github.io) | `winget install aria2.aria2` |
+| Playing videos and links | [MPC-HC](https://github.com/clsid2/mpc-hc) | `winget install clsid2.mpc-hc` |
 
-* size, font, accent color, position, screen and behavior
-* the island, media, clipboard and clipboard history
-* **Folders:** every copy/move/backup/download destination, with a folder picker, plus buttons to add new copy, move or 7-Zip backup targets
-* a full **Actions** editor
-* **Tools:** the paths to 7-Zip, ffmpeg and yt-dlp, and the video codec for To MP4 (HEVC or H.264) with an "Encode on the CPU only" switch
+**Updates:** DropDeck looks for a new version when it starts and once a day. Install it in **Control Center › About**.
 
-The settings window runs as its own small process, so the island stays light. Everything is stored in `%APPDATA%\DropDeck\config.json` (**Edit settings file…** opens it directly). Logs go to `%LOCALAPPDATA%\DropDeck\logs`.
+## Make it yours
 
-**Font:** the default is `SF Pro`, Apple's system font (aka Blink / BlinkMacSystemFont), when it's installed. It picks SF Pro Text for small text and SF Pro Display for large text, with real weights. It falls back to Segoe UI if SF Pro isn't installed. The island draws text with GDI because GDI+ can't render OpenType-CFF fonts like SF Pro.
+Right-click the island or the tray icon and open **Control Center**. Changes apply right away.
 
-| Key | Meaning |
-|---|---|
-| `position` | `top`, `bottom`, `top-left`, `top-right`, `bottom-left` or `bottom-right` |
-| `dragDetection` | `smart` (default), `always` (shows for any mouse drag) or `edge` (only when you drag onto the island area) |
-| `clipboard.seconds` | how long the "Copied" pill stays; `0` = never pop up (clipboard still shows in the opened island) |
-| `clipboard.types` | any of `files`, `image`, `text` |
-| `clipboard.ignoreProcesses` | never react to copies from these apps (password managers also hide themselves automatically) |
-| `clipHistory.enabled` | `true` = keep a clipboard history (off by default) |
-| `clipHistory.max`, `clipHistory.types` | how many entries (10–500) and which kinds: `text`, `image`, `files` |
-| `clipHistory.shortcut` | opens it: `Win+Alt+V` (default), `Ctrl+Shift+V`, any `Ctrl`/`Alt`/`Win`/`Shift` + key, or `off` |
-| `clipHistory.click` | `paste` (default: paste into the window you were in) or `copy` (only put it back on the clipboard) |
-| `clipHistory.keep` | `true` = keep it after a restart, in `%APPDATA%\DropDeck\clipboard-history` |
-| `island.enabled` | `false` = no clock; the island only appears for drags, copies and jobs |
-| `island.info` | chips in the opened island: `cpu`, `ram`, `disk`, `battery`, `uptime` |
-| `island.peekDwellMs` | how long to rest the mouse before it opens |
-| `island.monitor` | `primary` or a monitor number (`1`, `2` …) |
-| `hideInFullscreen` | hide while a game or fullscreen video is in front |
-| `ytdlp.extraDomains` | sites to always offer downloads for, e.g. `["example.com"]` |
-| `ytdlp.excludeDomains` | sites to never offer downloads for (e.g. `x.com` if tweet links get annoying) |
+- **Look:** island or notch, six places on the screen, size, font, accent color, opacity
+- **Tiles:** drag them where you want them and make them wider or narrower
+- **Folders:** where copies, backups and downloads go. Set your own for **Movies**, **Series** and **Backup**
+- **Actions:** every tile can be changed, and you can add your own: any program, folder or command. See [Actions](https://github.com/MikeLBN/dropdeck/wiki/Actions)
+- **Stealth:** hides the clock until your mouse comes near
 
-### Actions
+<p align="center">
+  <img src="docs/img/closed.webp" width="49%" alt="Three states of the closed island: the clock, the pill after copying a link, and the pill while dragging">
+  <img src="docs/img/notch.webp" width="49%" alt="The menu of the island in its notch shape, with Keep open, Stealth, Control Center and Quit DropDeck">
+</p>
 
-Each action is one tile:
+## Light and private
 
-```json
-{
-  "name": "Movies", "icon": "movie", "type": "copy",
-  "match": ["video", "folder"], "dest": "\\\\serverus\\Movies", "color": "#FF9F0A"
-}
-```
+- One small program written in C# for the .NET Framework that is part of Windows. No Electron, no Node.js, no browser inside.
+- It redraws only when something changes. The processor, memory and network readings run only while the island is open.
+- No account and no tracking. By itself it only goes online to look for a new version, and you can turn that off. Downloads you start go to the sites you picked.
+- Settings are in `%APPDATA%\DropDeck`, logs in `%LOCALAPPDATA%\DropDeck\logs`.
 
-* `type`
-  * `copy` / `move`: robocopy to `dest`. Folders are copied with their contents.
-  * `run`: run `exe` with `args`.
-  * `copyPath`, `saveText`, `saveImage`, `openUrl`, `openFolder`.
-* `exe`: `7z` and `ffmpeg` are located automatically. Any other value is a path.
-* `match`: the tile only shows when **every** item matches one of these.
-  * Categories: `image` `video` `audio` `archive` `document` `folder` `file` `any`.
-  * Extensions such as `.psd`.
-  * For copied text: `text`, `url`, or `ytdlp` (a link yt-dlp can download).
-* `on`: `drag`, `clipboard` or `both` (default).
-* `perFile`: `true` runs the command once per file; otherwise once for the whole batch.
-* `icon`: one of `copy move folder zip image video movie audio music link save doc cloud upload download convert globe paste terminal server backup text resize sync share mail print edit drive camera star open`, or a Segoe icon code like `E8C8`.
+<sub>The pictures were drawn by DropDeck 1.0.156 itself on GitHub's Windows build machine, with that machine's readings and a test font, then put on a plain background. On your PC it uses SF Pro if you have it, otherwise Segoe UI.</sub>
 
-Placeholders in `dest`, `args` and `outName`:
+## Build it yourself
 
-| | |
-|---|---|
-| `{file}` `{files}` | the item(s), **already quoted** |
-| `{out:.jpg}` | a **quoted, never-overwriting** output path: `dest` (or the file's folder) + `outName` + suffix. `photo.jpg` that already exists becomes `photo (1).jpg`. The suffix can use variables, e.g. `{out:_small{ext}}`. |
-| `{dir}` `{name}` `{stem}` `{ext}` `{path}` | for `perFile` actions |
-| `{first}` `{firstdir}` `{count}` | for batch actions (`{first}` = name of the first item) |
-| `{url}` `{site}` | copied/dragged link (quoted) and its site name, for `ytdlp` actions |
-| `{dest}` `{date}` `{time}` `{computer}` `{user}` | |
-| `{desktop}` `{downloads}` `{documents}` `{pictures}` `{videos}` `{music}` `{temp}` | |
-| `{venc}` `{hwdec}` | ffmpeg only: the video encoder DropDeck picked (graphics card when it works, else the CPU) and, when the card can, hardware decoding of the input. See To MP4 below. |
-| `%ENVVAR%` | environment variables |
-
-Copied pictures (screenshots) and pictures dragged from a browser are saved as a temporary PNG first, so every picture action works on them too.
-
-## To MP4 and the graphics card
-
-**To MP4** encodes HEVC (tagged `hvc1`) by default, or H.264 when chosen in Control Center > Tools. The first time it runs, DropDeck tests which hardware encoder this PC's ffmpeg can really use (NVIDIA `nvenc`, Intel Quick Sync `qsv`, AMD `amf`) with a tiny encode, and whether the graphics card can decode the input (`-hwaccel d3d11va`). The result is kept in `%APPDATA%\DropDeck\video-encoders.txt` and tested again when ffmpeg is updated, after 30 days, or after a graphics card encode fails. If the card fails on a file, the same file is tried with CPU decoding, then fully on the CPU (`libx265 -crf 26`, or `libx264 -crf 23` for H.264). Quality: graphics cards use constant quality 25 for HEVC and 23 for H.264.
-
-## yt-dlp links
-
-Links are checked against yt-dlp's own patterns for its ~1,800 supported sites (stored compressed inside the exe, about 80 KB). The list is loaded the first time you copy a link, and each check takes under a millisecond. Ordinary links (shops, docs, search pages) aren't offered for download.
-
-* `--no-playlist` means a `watch?v=…&list=…` link downloads just that video. A pure playlist link still downloads the whole playlist.
-* DropDeck passes its own ffmpeg to yt-dlp automatically, which yt-dlp needs to merge best video + audio.
-* Control Center → Tools → **Download through aria2** makes yt-dlp use aria2 for faster downloads (install it with `winget install aria2.aria2`).
-* To refresh the site list after yt-dlp adds sites: `pip install -U yt-dlp`, then `python tools/gen_ytdlp_sites.py ytdlp-sites.txt.gz`, then run `build.bat`.
-
-## Updates
-
-Control Center → **About** shows the version, checks for updates and installs them: it downloads the newest release, swaps the exe and restarts. The repository is private, so this needs a GitHub fine-grained token with *Contents: read-only* on this repository, which is stored encrypted for your Windows account. Without a token, **Check for updates** opens the releases page instead.
-
-## Building on GitHub
-
-`.github/workflows/build.yml` runs on every push to `main`, on pull requests, and every Monday. Each run:
-
-1. refreshes the yt-dlp site list from the newest yt-dlp,
-2. builds with Windows' own `csc.exe` and runs `tests/Tests.cs` (`build.bat test`),
-3. publishes `DropDeck.zip` as a new numbered release (DropDeck 1.0.N, marked latest). Older releases are kept.
-
-Push a tag like `v1.0` to get a permanent, versioned release.
-
-## Notes
-
-* Icons are [Lucide](https://lucide.dev) (ISC licence), drawn as vectors from their SVG paths (`icons.txt`, generated by `tools/gen_icons.py`).
-
-* Dropping onto the island never moves your originals: it always tells Windows "copy". `move` actions do the moving themselves with robocopy `/MOV`.
-* Media control uses Windows' own media session API (the same one as the volume flyout), so it controls only players that show up there.
-* If the drop pill doesn't appear for some app, drag onto the top-centre area anyway; it opens there whatever the detection mode. You can also set `"dragDetection": "always"`.
+Run `build.bat` on Windows. It uses the C# compiler that comes with Windows, so there is nothing to install. More in [Building](https://github.com/MikeLBN/dropdeck/wiki/Building).
 
 ## Disclaimer
 
-**Made by Claude, Anthropic's AI model, directed by MikeLBN.** MikeLBN decided what it should do and steered the changes; Claude wrote the code.
+**Made by Claude, Anthropic's AI model, directed by MikeLBN.** MikeLBN decided what it should do and steered the changes. Claude wrote the code.
 
 It is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement. In no event shall MikeLBN, or anyone else involved in making it, be liable for any claim, damages, loss of data or other liability arising from the software or from using it. You use it at your own risk, so keep backups of anything that matters.
 
@@ -158,8 +93,7 @@ It is not an official product of Anthropic or of any company whose products it w
 
 ## Dependencies
 
-- .NET Framework 4.8 (part of Windows)
-- robocopy (part of Windows)
-- [Lucide](https://lucide.dev) icons (ISC)
-- Optional, installed separately: [7-Zip](https://www.7-zip.org), [FFmpeg](https://ffmpeg.org), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [aria2](https://aria2.github.io)
-- Tests only: the [Source Sans](https://github.com/adobe-fonts/source-sans) font (SIL OFL 1.1), downloaded by the build
+- .NET Framework 4.8 and robocopy, both part of Windows
+- [Lucide](https://lucide.dev) icons (ISC and MIT) and the list of video sites from [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), both built in. See [third-party notices](THIRD-PARTY-NOTICES.md)
+- Optional, installed separately: 7-Zip, FFmpeg, yt-dlp, aria2, MPC-HC
+- Only for the tests on GitHub: the [Source Sans](https://github.com/adobe-fonts/source-sans) font (SIL OFL 1.1)

@@ -1,16 +1,14 @@
 name: Screenshots
 
-# Starts the real DropDeck.exe on GitHub's Windows machine and photographs it. No release. Run it by hand after the look changes,
-# then crop the new pictures with tools/screenshots/crop.py.
+# Starts the real DropDeck.exe on GitHub's Windows machine and photographs it. No release. Runs when the repository becomes public,
+# and by hand after the look changes.
 on:
   workflow_dispatch:
     inputs:
       scenes:
         description: 'Scenes, comma separated (empty: all)'
         required: false
-  push:
-    branches: [claude/public-ready-q9k5l3]
-    paths: ['tools/screenshots/shots.py', '.github/workflows/screenshots.yml', 'src/**']
+  public:
 
 permissions:
   contents: read
