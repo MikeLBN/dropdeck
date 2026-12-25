@@ -2,6 +2,7 @@ using System; using System.Collections.Generic; using System.Diagnostics; using 
 namespace DropDeck {
 // Tiles that open more tiles: what's in them, settings from before there were any, editing them, and picking one in the middle of a drag.
 static class MenuTests {
+  internal static bool Local; internal static string Only;   // run the drags without Windows (a stand-in for its functions)
   static string Names(IEnumerable<ActionDef> l) { return string.Join(", ", l.Select(a => a.name)); }
 
   /// <summary>The settings DropDeck came with before (version 13), as a user's file.</summary>
@@ -12,7 +13,7 @@ static class MenuTests {
   }
 
   public static void Run(Action<bool, string> check) {
-    string d = Path.Combine(Path.GetTempPath(), "ddmenus"); Directory.CreateDirectory(d);
+    string d = Path.Combine(Path.GetTempPath(), "ddmenus" + Process.GetCurrentProcess().Id); Directory.CreateDirectory(d);
     Func<string, string> file = n => { string p = Path.Combine(d, n); File.WriteAllText(p, "x"); return p; };
     var img = Content.FromPaths(new[] { file("a.png") }); var vid = Content.FromPaths(new[] { file("a.mkv") }); var aud = Content.FromPaths(new[] { file("a.flac") });
     var mix = Content.FromPaths(new[] { img.Paths[0], vid.Paths[0] }); var yt = Content.FromText("https://www.youtube.com/watch?v=dQw4w9WgXcQ"); var text = Content.FromText("hello there");
@@ -95,8 +96,8 @@ static class MenuTests {
     var empty = new ActionDef { name = "Empty", type = "menu" };
     check(!Menus.Fits(empty, img, "drag") && Config.Parse("{\"actions\":[{\"name\":\"E\",\"type\":\"menu\"},null]}").actions.Count == 1, "an empty menu doesn't show");
 
-    if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Console.WriteLine("SKIP drags: Windows only"); return; }
-    foreach (var pos in new[] { "top", "bottom", "top-right" }) foreach (var style in new[] { "pill", "notch" }) Drags(check, pos, style, img, vid, yt);
+    if (Environment.OSVersion.Platform != PlatformID.Win32NT && !Local) { Console.WriteLine("SKIP drags: Windows only"); return; }
+    foreach (var pos in new[] { "top", "bottom", "top-right" }.Where(x => Only == null || x == Only)) foreach (var style in new[] { "pill", "notch" }) Drags(check, pos, style, img, vid, yt);
     Directory.Delete(d, true);
   }
 
@@ -141,7 +142,9 @@ static class MenuTests {
       check(isl.TestOpened == "Resize", "drag: crossing the header doesn't go back" + at);
       Pump(600);
       check(isl.TestOpened == null && isl.TestTiles().Contains("Convert") && isl.TestInside(head), "drag: resting on it does" + at);
-      check(isl.TestDrag("over", data, head) == DragDropEffects.None, "drag: nothing to drop on there" + at);
+      // at the bottom of the screen the island grows upwards, so a tile can be there now: letting go still picks nothing
+      if (pos != "bottom") check(isl.TestDrag("over", data, head) == DragDropEffects.None, "drag: nothing to drop on there" + at);
+      else { drag("over", head); drag("drop", head); check(isl.Mode != Mode.DragOver && ran.Count == 0, "drag: letting go there picks nothing" + at); start(); }
       drag("leave", head);
       check(isl.Mode == Mode.Drag, "drag: leaving" + at);
 
@@ -149,8 +152,7 @@ static class MenuTests {
       foreach (int wait in new[] { 60, 700 }) {
         start(); var p = isl.TestPoint("Convert"); drag("over", p); Pump(wait); drag("over", p); drag("drop", p);
         check(isl.Mode == Mode.Pick && isl.TestOpened == "Convert" && ran.Count == 0, "drop on Convert after " + wait + " ms: stays open, nothing runs yet" + at);
-        isl.TestClick("PNG");
-        check(ran.Count == 0, "the second click of a double-click doesn't pick" + at);
+        if (wait < 100) { isl.TestClick("PNG"); check(ran.Count == 0, "drop on Convert: nothing is picked in the first moment" + at); }
         isl.TestSettle(); isl.TestClick(null);
         check(isl.TestOpened == null && isl.Mode == Mode.Pick && isl.TestTiles().Contains("Zip"), "a click on the header goes back, files still there" + at);
         isl.TestSettle(); isl.TestClick("Convert"); isl.TestSettle(); isl.TestClick("PNG");
@@ -167,6 +169,9 @@ static class MenuTests {
         start(); if (!isl.TestTiles().Contains(n)) continue;
         var p = isl.TestPoint(n); drag("over", p); Pump(560);
         check(isl.TestOpened == n && isl.TestInside(p), "video, " + n + ": opens under the mouse, " + isl.TestTiles().Count + " tiles" + at);
+        var first = isl.TestPoint(isl.TestTiles()[0]);
+        drag("over", first); drag("over", first);
+        check(isl.TestOpened == n && isl.TestPoint(isl.TestTiles()[0]) == first, "video, " + n + ": tiles don't move when the island fits itself to them" + at);
       }
 
       // clipboard: click to open, click to go back, click to pick

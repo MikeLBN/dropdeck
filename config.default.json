@@ -105,6 +105,7 @@
       "name": "Zip",
       "icon": "zip",
       "type": "menu",
+      "hint": "ZIP · 7z",
       "match": ["any"],
       "since": 14,
       "sub": [
@@ -179,7 +180,7 @@
           "match": ["image"],
           "perFile": true,
           "args": "-hide_banner -nostdin -y -i {file} -q:v 2 {out:.jpg}",
-          "hint": "small, no transparency"
+          "hint": "small files"
         },
         {
           "name": "PNG",

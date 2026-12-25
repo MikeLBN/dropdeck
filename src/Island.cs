@@ -814,6 +814,7 @@ namespace DropDeck
         readonly List<ActionDef> subPath = new List<ActionDef>();       // the opened tile (and the ones it's inside of)
         readonly List<List<ActionDef>> subBackActs = new List<List<ActionDef>>();   // what was on show before each
         string actsSource = "clipboard";                                // drag | clipboard: which tiles fit
+        float subNatH;                                                  // the height its tiles need
         float subMinW, subMinH;                                         // while one is open the island never shrinks away from under the mouse
         double subStart = -10;
         bool subGuard; Point subGuardAt; DateTime subGuardUntil;        // the tiles changed under the mouse: it has to move before one of the new ones counts
@@ -825,7 +826,7 @@ namespace DropDeck
         {
             subPath.Clear(); subBackActs.Clear();
             subMinW = subMinH = 0;
-            subGuard = false;
+            subGuard = false; subGuardUntil = DateTime.MinValue;
             actsSource = source;
             ShowActs(l);
         }
@@ -893,6 +894,15 @@ namespace DropDeck
             float dx = mouse.X - subGuardAt.X, dy = mouse.Y - subGuardAt.Y, d = 6 * scale;
             if (dx * dx + dy * dy > d * d) subGuard = false;
             return subGuard;
+        }
+
+        /// <summary>The mouse moved up to the new tiles: the room kept under it below them can go.</summary>
+        void SubShrink(Point mouse)
+        {
+            if (subMinH <= subNatH || cfg.Bottom || SubGuarded(mouse)) return;
+            if (ToLogical(mouse).Y - Shape(tw, th).Y > subNatH - 12) return;
+            subMinH = 0;
+            Relayout();
         }
 
         /// <summary>A drag rested on a tile that opens, or on the header of an opened one.</summary>
@@ -1112,7 +1122,8 @@ namespace DropDeck
                     float gridW = cols * 128 + (cols - 1) * 8;
                     tw = Math.Min(MaxW, Math.Max(subMinW, Math.Max(340, gridW + 32)));
                     float gh = LayoutTiles(68, cols);
-                    th = Math.Max(subMinH, 68 + (acts.Count > 0 ? gh : 30) + 16);
+                    subNatH = 68 + (acts.Count > 0 ? gh : 30) + 16;
+                    th = Math.Max(subMinH, subNatH);
                     tr = 28;
                     if (subPath.Count > 0) hits.Add(new Hit { Id = "sub-back", R = new RectangleF(10, 10, tw - (Mode == Mode.DragOver ? 20 : 62), 50) });
                     if (Mode != Mode.DragOver) hits.Add(new Hit { Id = "dismiss", R = new RectangleF(tw - 46, 15, 30, 30) });
@@ -1605,7 +1616,8 @@ namespace DropDeck
                 int pc = Math.Max(1, Math.Min(cfg.columns, Math.Max(1, acts.Count)));   // same as the drop panel
                 while (pc > 1 && (tw - 32 - (pc - 1) * 8) / pc < 64) pc--;
                 float gh = LayoutTiles(y + 66, pc);
-                th = Math.Max(subMinH, y + 66 + gh + (acts.Count > 0 ? 16 : 0));
+                subNatH = y + 66 + gh + (acts.Count > 0 ? 16 : 0);
+                th = Math.Max(subMinH, subNatH);
                 if (subPath.Count > 0) hits.Add(new Hit { Id = "sub-back", R = new RectangleF(16, y + 16, tw - 32 - 44, 44) });
             }
         }
@@ -3637,6 +3649,7 @@ namespace DropDeck
 
         void UpdateHover(Point screen)
         {
+            SubShrink(screen);
             var h = HitAt(ToLogical(screen));
             string id = h == null ? null : h.Id;
             if (id != hoverId) { hoverId = id; Kick(); }
@@ -4127,6 +4140,7 @@ namespace DropDeck
         void UpdateDrag(DragEventArgs e)
         {
             dragAt = new Point(e.X, e.Y);
+            SubShrink(dragAt);
             var h = HitAt(ToLogical(dragAt));
             bool tile = h != null && h.Tile >= 0 && h.Tile < acts.Count, still = SubGuarded(dragAt);
             string id = !still && (tile || (h != null && h.Id == "sub-back")) ? h.Id : null;

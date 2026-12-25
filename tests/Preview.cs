@@ -151,7 +151,8 @@ namespace DropDeck
             cfg.island.style = "notch";
             Save(island.Snapshot(Mode.DragOver, pic, null, 2f, "Convert", "JPG"), outDir, "16f-notch-drag-convert");
             cfg.island.style = "pill";
-            Save(island.Snapshot(Mode.DragOver, Content.FromPaths(files), null, 2f, "Collect", null), outDir, "16g-drag-collect");
+            island.AddToCollection(files, "new"); island.AddToCollection(files, "new");
+            Save(island.Snapshot(Mode.DragOver, Content.FromPaths(files), null, 2f, "Collect", "New collection"), outDir, "16g-drag-collect");
 
             var dl = Path.Combine(tmp, "Rick Astley - Never Gonna Give You Up [dQw4w9WgXcQ].mkv");
             File.WriteAllText(dl, "x");
