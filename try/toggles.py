@@ -32,12 +32,12 @@ open_island(); shot('open-off')
 im = None
 def find():
     return at(PX, PY)
-PX = 24 + 16 + 15 + 36 * 2 - 5; PY = 16 + 2 * 36 + 15 + 8
+PX = 437; PY = 75
 for k in range(3):
     move(*at(PX, PY), secs=.3); time.sleep(.6)
     shot('hover-%d' % k)
     break
-click(*at(PX, PY)); time.sleep(.15); shot('click-150ms'); time.sleep(1.5); shot('open-on'); print('CHECK after click', val())
+click(*at(PX, PY)); time.sleep(.15); shot('click-150ms'); time.sleep(1.5); shot('open-on'); print('SECOND'); click(*at(PX, PY)); time.sleep(1.2); shot('off-again'); print('CHECK off again', val()); click(*at(PX, PY)); time.sleep(1.2); print('CHECK after click', val())
 subprocess.run([lamp, 'flip']); time.sleep(1.2); shot('flipped-elsewhere'); print('CHECK flipped elsewhere', val())
 away(); time.sleep(1)
 subprocess.run([lamp, 'flip']); time.sleep(.5); open_island(); time.sleep(.6); shot('reopened'); print('CHECK reopened', val()); away()
@@ -47,7 +47,12 @@ subprocess.Popen([exe, '--settings']); time.sleep(4)
 offer_again(); shot('cc')
 r = W.RECT(); h = [h for h, t in windows() if t == 'DropDeck Control Center'][0]; u.GetWindowRect(W.HWND(h), C.byref(r)); print('cc', r.left, r.top, r.right, r.bottom)
 json.dump([r.left, r.top, r.right, r.bottom], open(os.path.join(out, 'cc.json'), 'w'))
-for name in (sys.argv[4].split(';') if len(sys.argv) > 4 else []):
-    x, y, n = name.split(','); click(r.left + int(x), r.top + int(y)); time.sleep(1.5); shot('cc-' + n)
+click(r.left + 596, r.top + 243); time.sleep(1); shot('cc-icons'); keys(0x1B); time.sleep(.5)
+move(r.left + 700, r.top + 400)
+for _ in range(12): mouse(0x800, data=-120); time.sleep(.05)
+time.sleep(.5); shot('cc-scrolled')
+print(ps("""Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;$c=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,'Check')
+$b=[Windows.Automation.AutomationElement]::RootElement.FindFirst('Descendants',$c);$b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke();'invoked'""").stdout)
+time.sleep(2); shot('cc-checked')
 close_cc()
 subprocess.run(['taskkill', '/IM', 'DropDeck.exe', '/F'], capture_output=True)

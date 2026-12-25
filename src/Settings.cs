@@ -1251,6 +1251,8 @@ namespace DropDeck
             var t = Field(v, double.NaN, set);
             t.FontFamily = new FontFamily("Cascadia Mono, Consolas");
             t.FontSize = 12;
+            t.TextWrapping = TextWrapping.Wrap;   // the end of it matters most
+            b.VerticalAlignment = VerticalAlignment.Top;
             b.Click += delegate
             {
                 var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programs|*.exe;*.bat;*.cmd;*.lnk|All files|*.*", CheckFileExists = true, DereferenceLinks = false };
