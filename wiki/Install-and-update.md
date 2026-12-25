@@ -26,7 +26,7 @@ If one is somewhere else, pick its `.exe` in **Control Center › Tools**.
 
 ## Update
 
-DropDeck looks for a new version when it starts and once a day, and the island tells you. **Control Center › About** installs it and starts DropDeck again. Your settings stay.
+DropDeck looks for a new version in the [releases on GitHub](https://github.com/MikeLBN/dropdeck/releases) when it starts and once a day, and the island tells you. **Control Center › About** installs it and starts DropDeck again. Your settings stay.
 
 To update by hand, quit DropDeck, replace `DropDeck.exe` and start it.
 
