@@ -1,0 +1,24 @@
+name: Wiki
+
+# Copies the pages in wiki/ to the wiki: when they change, and by itself once the wiki has its first page.
+on:
+  push:
+    branches: [main]
+    paths: ['wiki/**', 'tools/wiki.sh', '.github/workflows/wiki.yml']
+  gollum:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki
+
+jobs:
+  pages:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/wiki.sh "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.wiki.git" "${{ github.event_name }}"
