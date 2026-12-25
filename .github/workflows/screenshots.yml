@@ -11,7 +11,7 @@ on:
   public:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   shots:
@@ -40,3 +40,12 @@ jobs:
           name: screenshots
           path: shots/
           retention-days: 7
+      - name: Put the pictures on the 'screenshots' branch
+        if: always()
+        shell: pwsh
+        run: |
+          Set-Location shots
+          git init -q -b screenshots
+          git -c user.name=github-actions -c user.email=actions@github.com add .
+          git -c user.name=github-actions -c user.email=actions@github.com commit -q -m "Screenshots of $env:GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screenshots

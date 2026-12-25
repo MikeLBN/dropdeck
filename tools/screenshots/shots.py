@@ -4,6 +4,7 @@ the wallpaper, the resolution and the clipboard.   usage: python shots.py DropDe
 import ctypes as C, ctypes.wintypes as W, json, math, os, subprocess, sys, time, urllib.parse, urllib.request
 from PIL import Image, ImageDraw, ImageFilter, ImageGrab
 
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 exe, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 only = sys.argv[3].split(',') if len(sys.argv) > 3 and sys.argv[3] else None
 os.makedirs(out, exist_ok=True)
@@ -101,10 +102,12 @@ def clocks():
     scale(1.35); open_island(); click(*at(60, 34)); time.sleep(.8); shot('clocks'); away(); open_island(); click(*at(60, 52)); time.sleep(.8); shot('calendar')
 
 def music():
-    q = {'action': 'query', 'format': 'json', 'generator': 'search', 'gsrnamespace': 6, 'gsrlimit': 20, 'gsrsearch': 'Satie Gymnopedie No 1 filetype:audio',
+    q = {'action': 'query', 'format': 'json', 'generator': 'search', 'gsrnamespace': 6, 'gsrlimit': 20, 'gsrsearch': 'Gymnopedie Satie filetype:audio',
          'prop': 'imageinfo', 'iiprop': 'url|extmetadata|size'}
     r = urllib.request.Request('https://commons.wikimedia.org/w/api.php?' + urllib.parse.urlencode(q), headers={'User-Agent': 'app-screenshots/1.0'})
-    pages = json.load(urllib.request.urlopen(r, timeout=30))['query']['pages'].values()
+    got = json.load(urllib.request.urlopen(r, timeout=30))
+    if 'query' not in got: print(got)
+    pages = got['query']['pages'].values()
     pick = None
     for p in pages:
         i = p['imageinfo'][0]; m = i['extmetadata']; lic = m.get('LicenseShortName', {}).get('value', '')
@@ -163,9 +166,10 @@ foreach($e in $w.FindAll('Descendants',$c)){$b=$e.Current.BoundingRectangle; "$(
     print(r.stdout, r.stderr[:300]); shot('cc-0')
     rows = [l.split('|') for l in r.stdout.splitlines() if '|' in l]
     json.dump(rows, open(os.path.join(out, 'cc.json'), 'w'))
-    for n in rows[1:]:
-        if n[0] in ('Calendar', 'Alarms', 'General', 'Island', 'Notifications', 'Clipboard', 'Clipboard history', 'Folders', 'Actions', 'Tools', 'About'):
-            click(int(n[1]), int(n[2])); time.sleep(.9); shot('cc-' + n[0].lower().replace(' ', '-'))
+    left = min(int(n[1]) for n in rows[1:])     # the page list, top to bottom (its buttons have no names for UI Automation)
+    nav = [n for n in rows[1:] if int(n[1]) == left]
+    for name, n in zip(('calendar', 'alarms', 'general', 'island', 'notifications', 'clipboard', 'clipboard-history', 'folders', 'actions', 'tools', 'about'), nav):
+        click(int(n[1]), int(n[2])); time.sleep(.9); shot('cc-' + name)
     p.kill()
 
 for f in (idle, clocks, music, clip, drag, history, control_center):
