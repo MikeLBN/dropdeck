@@ -48,9 +48,9 @@ static class ClipHistoryTests {
     check(pics.Items[0].ImageBytes == 5000 && pics.Items.Count(e => e.kind == "image") == 1, "history: the newest picture stays even alone over the budget");
 
     // search
-    var all = new List<ClipEntry> { Text("Order 1234 from FishHub"), Text("carp rods"), new ClipEntry { kind = "files", files = new List<string> { @"D:\Photos\pike.jpg" }, key = "f" }, Pic(10, "p") };
+    var all = new List<ClipEntry> { Text("Order 1234 from AcmeShop"), Text("carp rods"), new ClipEntry { kind = "files", files = new List<string> { @"D:\Photos\pike.jpg" }, key = "f" }, Pic(10, "p") };
     check(ClipHistory.Filter(all, "").Count == 4, "search: empty shows all");
-    check(ClipHistory.Filter(all, "fishhub 1234").Count == 1 && ClipHistory.Filter(all, "FISH").Count == 1, "search: every word, any case");
+    check(ClipHistory.Filter(all, "acmeshop 1234").Count == 1 && ClipHistory.Filter(all, "ACME").Count == 1, "search: every word, any case");
     check(ClipHistory.Filter(all, "pike").Count == 1 && ClipHistory.Filter(all, "picture").Count == 1 && ClipHistory.Filter(all, "zander").Count == 0, "search: file names and pictures");
 
     // ---- how entries read ----
@@ -68,7 +68,7 @@ static class ClipHistoryTests {
     check(ClipHistory.PreferImage(null, true) && ClipHistory.PreferImage("https://example.com/pike.png", true) && !ClipHistory.PreferImage("A1\tB1\r\n", true) && !ClipHistory.PreferImage("Hello there", true) && !ClipHistory.PreferImage(null, false),
           "both text and a picture: Office copies are text, a browser's Copy image is a picture");
     check(!ClipHistory.AllowedByApp(new byte[] { 0, 0, 0, 0 }) && ClipHistory.AllowedByApp(new byte[] { 1, 0, 0, 0 }) && ClipHistory.AllowedByApp(null), "password managers: CanIncludeInClipboardHistory = 0 isn't kept");
-    check(ClipHistoryWindow.LooksLikeLink("https://fishhub.pl/x") && !ClipHistoryWindow.LooksLikeLink("see https://fishhub.pl") && !ClipHistoryWindow.LooksLikeLink("plain"), "links get the link icon");
+    check(ClipHistoryWindow.LooksLikeLink("https://shop.example.com/x") && !ClipHistoryWindow.LooksLikeLink("see https://shop.example.com") && !ClipHistoryWindow.LooksLikeLink("plain"), "links get the link icon");
 
     // ---- shortcut ----
     uint m, k;
@@ -87,7 +87,7 @@ static class ClipHistoryTests {
       using (var b = new Bitmap(30, 20)) { using (var g = Graphics.FromImage(b)) g.Clear(Color.OrangeRed); using (var ms = new MemoryStream()) { b.Save(ms, System.Drawing.Imaging.ImageFormat.Png); png = ms.ToArray(); } }
       var items = new List<ClipEntry> {
         Text("first line\nsecond \"quoted\" line \u00E9\u017C"),
-        new ClipEntry { kind = "files", files = new List<string> { @"C:\a b\c.txt", @"\\serverus\Movies" }, key = ClipHistory.KeyForFiles(new[] { @"C:\a b\c.txt", @"\\serverus\Movies" }) },
+        new ClipEntry { kind = "files", files = new List<string> { @"C:\a b\c.txt", @"\\server\Movies" }, key = ClipHistory.KeyForFiles(new[] { @"C:\a b\c.txt", @"\\server\Movies" }) },
         new ClipEntry { kind = "image", png = png, w = 30, h = 20, key = ClipHistory.Key("image", png) } };
       ClipHistoryFile.Save(items);
       File.WriteAllText(Path.Combine(dir, "orphan.png"), "x");

@@ -78,7 +78,7 @@
       "icon": "movie",
       "type": "copy",
       "match": ["video", "folder"],
-      "dest": "\\\\serverus\\Movies",
+      "dest": "{videos}\\Movies",
       "color": "#FF9F0A"
     },
     {
@@ -86,7 +86,7 @@
       "icon": "video",
       "type": "copy",
       "match": ["video", "folder"],
-      "dest": "\\\\serverus\\Series",
+      "dest": "{videos}\\Series",
       "color": "#FF6B5B"
     },
     {
@@ -95,10 +95,10 @@
       "type": "run",
       "exe": "7z",
       "match": ["any"],
-      "dest": "\\\\serverus\\A\\PD\\DataSecurity\\{computer}",
+      "dest": "{documents}\\Backups\\{computer}",
       "outName": "{first}_{date}",
       "args": "a -t7z -mx=5 -bsp1 -bso0 {out:.7z} {files}",
-      "hint": "7z → DataSecurity",
+      "hint": "7z → Backups",
       "color": "#30D158"
     },
     {

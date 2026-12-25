@@ -36,6 +36,13 @@ static class MenuTests {
     var webp = Menus.All(def.actions).First(a => a.name == "WebP");
     check(Menus.FullName(webp, "") == "Convert \u00B7 WebP" && Menus.ColorOf(webp) == "#BF5AF2", "menus: named and colored after the menu");
 
+    // ---- drop collections ----
+    var collect = def.actions.Where(a => a.type == "collect").ToList();
+    Func<int, List<ActionDef>> coll = n => Island.ExpandCollect(collect, Enumerable.Range(1, n).Select(i => new DropColl { name = "Collection " + i }).ToList());
+    check(Names(coll(0)) == "Collect" && Names(coll(1)) == "Collection 1, New collection", "collect: one tile, or two with a collection");
+    check(Names(coll(2)) == "Collect" && Names(coll(2)[0].sub) == "Collection 1, Collection 2, New collection" && Names(Island.ExpandCollect(coll(2)[0].sub, new List<DropColl> { new DropColl(), new DropColl() })) == Names(coll(2)[0].sub)
+          && coll(2)[0].sub.All(s => !Menus.IsMenu(s)), "collect: with more it opens them, once");
+
     // ---- video: one format can name its codec ----
     var cfg = Config.Parse("{\"video\":{\"codec\":\"hevc\"}}");
     var vars = Template.BaseVars(); Template.FileVars(vars, vid.Paths[0]);
@@ -57,6 +64,12 @@ static class MenuTests {
     var again = Config.Parse(ConfigWriter.ToJson(up));
     check(!again.Upgrade() && ConfigWriter.ToJson(again) == ConfigWriter.ToJson(up) && again.actions.First(a => a.name == "Zip").sub.Count == 4, "upgrade: saved and read back the same");
     check(again.actions.First(a => a.name == "Zip").sub[0].up == again.actions.First(a => a.name == "Zip"), "upgrade: tiles know their menu after reading");
+
+    // folders of saved tiles are the user's: new defaults are for new installs only
+    foreach (var n in new[] { "Movies", "Series", "Backup" }) {
+      var was = V13(null).actions.First(a => a.name == n);
+      check(One(up.actions.First(a => a.name == n)) == One(was) && was.dest.StartsWith(@"\\") && !def.actions.First(a => a.name == n).dest.StartsWith(@"\\"), "upgrade: " + n + " still goes to " + was.dest + ", not the new default " + def.actions.First(a => a.name == n).dest);
+    }
 
     var mine = V13(c => {
       c.actions.Insert(0, new ActionDef { name = "Shop photos", icon = "camera", type = "run", exe = "ffmpeg", match = new List<string> { "image" }, args = "-i {file} -vf scale=800:-1 {out:_shop.jpg}", dest = @"D:\Shop", color = "#123456", perFile = true });

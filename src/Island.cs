@@ -3381,12 +3381,14 @@ namespace DropDeck
         }
 
         /// <summary>While dragging: with one collection, Collect becomes two tiles (add to it, a new one); with more, it opens them.</summary>
-        List<ActionDef> ExpandCollect(List<ActionDef> l)
+        List<ActionDef> ExpandCollect(List<ActionDef> l) { return ExpandCollect(l, colls); }
+
+        internal static List<ActionDef> ExpandCollect(List<ActionDef> l, List<DropColl> colls)
         {
             var o = new List<ActionDef>();
             foreach (var a in l)
             {
-                if (!string.Equals(a.type, "collect", StringComparison.OrdinalIgnoreCase)) { o.Add(a); continue; }
+                if (!string.Equals(a.type, "collect", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(a.dest)) { o.Add(a); continue; }   // (with a dest: one of these already)
                 var into = o;
                 if (colls.Count > 1)
                 {
@@ -4322,6 +4324,7 @@ namespace DropDeck
             {
                 hoverId = hover == "back" ? "sub-back" : "t" + acts.FindIndex(a => a.name == hover);
                 hl.Clear(); hl[hoverId] = 1f;
+                if (subMinH > 0) { subMinH = 0; Arrange(); }   // the mouse is over the new tiles
             }
             contentStart = watch.Elapsed.TotalSeconds - 10;   // fully faded in
             sw.Snap(); sh.Snap(); sr.Snap();

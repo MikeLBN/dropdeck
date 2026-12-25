@@ -778,7 +778,7 @@ namespace DropDeck
 
         void PageFolders()
         {
-            Para("Where copy, move, backup and download actions put things. Network paths work (\\\\serverus\\Movies), and so do placeholders: {computer}, {date}, {desktop}, {downloads} …");
+            Para("Where copy, move, backup and download actions put things. Network paths work (\\\\server\\share), and so do placeholders: {computer}, {date}, {desktop}, {downloads} …");
             if (undoAction != null)
             {
                 var undoBar = new Border { Background = P("Card"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 8, 8, 8), Margin = new Thickness(0, 0, 0, 14) };
@@ -1661,13 +1661,12 @@ namespace DropDeck
             install = Btn("Update now", true, delegate
             {
                 if (found == null) return;
-                string token = Updater.Unprotect(cfg.updateToken);
                 install.IsEnabled = false; check.IsEnabled = false;
                 var th = new System.Threading.Thread(() =>
                 {
                     try
                     {
-                        Updater.Install(found, token, t => Dispatcher.BeginInvoke(new Action(() => say(t, false))));
+                        Updater.Install(found, t => Dispatcher.BeginInvoke(new Action(() => say(t, false))));
                         Dispatcher.BeginInvoke(new Action(() =>
                         {
                             try { Process.Start(System.Reflection.Assembly.GetEntryAssembly().Location, "--settings --after " + Process.GetCurrentProcess().Id); } catch { }
@@ -1685,12 +1684,6 @@ namespace DropDeck
             check = Btn("Check for updates", false, delegate
             {
                 string token = Updater.Unprotect(cfg.updateToken);
-                if (token.Length == 0)
-                {
-                    say("No GitHub token yet (the repository is private), so the releases page was opened in your browser.", false);
-                    Try(() => Process.Start(Updater.ReleasesUrl));
-                    return;
-                }
                 check.IsEnabled = false;
                 say("Checking…", false);
                 var th = new System.Threading.Thread(() =>
@@ -1720,19 +1713,22 @@ namespace DropDeck
             RowCustom(c, left, bar);
             Row(c, "Check automatically", "When DropDeck starts and once a day; the island tells you when there's a new version", Toggle(cfg.autoUpdateCheck, v => cfg.autoUpdateCheck = v));
 
-            var tokenBox = new PasswordBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30, Padding = new Thickness(7, 5, 7, 5), Background = P("Field"), Foreground = P("Text"), BorderThickness = new Thickness(0), CaretBrush = P("Text") };
-            if (!string.IsNullOrEmpty(cfg.updateToken)) tokenBox.Password = "••••••••••••";
-            bool tokenTouched = false;
-            tokenBox.PasswordChanged += delegate
+            // only for someone who saved one while the repository was private
+            if (!string.IsNullOrEmpty(cfg.updateToken))
             {
-                if (loading) return;
-                tokenTouched = true;
-                cfg.updateToken = Updater.Protect(tokenBox.Password.Trim());
-                Changed();
-            };
-            tokenBox.GotKeyboardFocus += delegate { if (!tokenTouched && !string.IsNullOrEmpty(cfg.updateToken)) { loading = true; tokenBox.Password = ""; loading = false; } };
-            WideRow(c, "GitHub token", "The repository is private, so checking needs a token: github.com → Settings → Developer settings → Fine-grained tokens, " +
-                    "repository " + BuildInfo.Repo + ", permission Contents: read-only. It's stored encrypted for your Windows account.", tokenBox);
+                var tokenBox = new PasswordBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30, Padding = new Thickness(7, 5, 7, 5), Background = P("Field"), Foreground = P("Text"), BorderThickness = new Thickness(0), CaretBrush = P("Text") };
+                if (!string.IsNullOrEmpty(cfg.updateToken)) tokenBox.Password = "••••••••••••";
+                bool tokenTouched = false;
+                tokenBox.PasswordChanged += delegate
+                {
+                    if (loading) return;
+                    tokenTouched = true;
+                    cfg.updateToken = Updater.Protect(tokenBox.Password.Trim());
+                    Changed();
+                };
+                tokenBox.GotKeyboardFocus += delegate { if (!tokenTouched && !string.IsNullOrEmpty(cfg.updateToken)) { loading = true; tokenBox.Password = ""; loading = false; } };
+                WideRow(c, "GitHub token", "Only needed while the repository is private. Without it, DropDeck checks the public releases.", tokenBox);
+            }
 
             Caption("Links");
             var links = new WrapPanel();
