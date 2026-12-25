@@ -1,8 +1,8 @@
 """Takes the pictures for the readme, website and wiki: starts the real DropDeck.exe on this PC's desktop, uses it with
 a real mouse and saves the screen. Meant for GitHub's Windows machine (.github/workflows/screenshots.yml): it changes
 the wallpaper, the resolution and the clipboard.   usage: python shots.py DropDeck.exe OUTDIR"""
-import ctypes as C, ctypes.wintypes as W, json, math, os, subprocess, sys, time, urllib.parse, urllib.request
-from PIL import Image, ImageDraw, ImageFilter, ImageGrab
+import ctypes as C, ctypes.wintypes as W, json, os, subprocess, sys, time, traceback, urllib.parse, urllib.request
+from PIL import Image, ImageGrab
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 exe, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
@@ -32,15 +32,18 @@ def resolution():
     return u.GetSystemMetrics(0), u.GetSystemMetrics(1)
 SW, SH = resolution(); print('screen', SW, SH)
 
-def wallpaper():
-    small = Image.new('RGB', (320, 200)); px = small.load()
-    for y in range(200):
-        for x in range(320):
-            a = .5 + .5 * math.sin(x / 95 + y / 70); b = .5 + .5 * math.sin(x / 60 - y / 110 + 2)
-            px[x, y] = (int(38 + 70 * a + 60 * b), int(58 + 50 * a), int(120 + 60 * b))
-    p = os.path.join(work, 'Wallpaper.png')
-    small.filter(ImageFilter.GaussianBlur(8)).resize((SW, SH), Image.BICUBIC).save(p)
-    u.SystemParametersInfoW(20, 0, p, 3)
+FLAT = (197, 201, 214)
+def wallpaper(flat=False):
+    """a soft gradient, or one flat color that crop.py can take away"""
+    small = Image.new('RGB', (64, 64)); px = small.load()
+    for y in range(64):
+        for x in range(64):
+            q = (x * .55 + y * .45) / 63 * 2; a, b, c = (221, 228, 248), (190, 203, 240), (203, 190, 232)
+            u0, v, k = (a, b, q) if q < 1 else (b, c, q - 1)
+            px[x, y] = FLAT if flat else tuple(int(u0[i] + (v[i] - u0[i]) * k) for i in range(3))
+    p = os.path.join(work, 'Flat.png' if flat else 'Wallpaper.png')
+    small.resize((SW, SH), Image.BICUBIC).save(p)
+    u.SystemParametersInfoW(20, 0, p, 3); time.sleep(1)
 wallpaper()
 
 # ---- mouse and keyboard ----------------------------------------------------------------------------
@@ -89,90 +92,65 @@ move(SW * .78, SH * .7)
 
 def guard(f):
     try: f()
-    except Exception as e: print('SCENE FAILED', f.__name__, repr(e), flush=True); shot('failed-' + f.__name__)
+    except Exception as e: print('SCENE FAILED', f.__name__, repr(e), flush=True); traceback.print_exc(); shot('failed-' + f.__name__)
     mouse(4); away()
 
-def idle():
-    shot('idle')
-    scale(1.35); open_island(); shot('open'); away()
-    cfg['island']['style'] = 'notch'; scale(2.0); shot('notch-idle'); scale(1.35); open_island(); shot('notch-open'); away()
+LINK = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ'    # Big Buck Bunny, a free film
+def minimize(): ps('(New-Object -ComObject Shell.Application).MinimizeAll()'); time.sleep(1)
+
+def opened():
+    scale(2.0); open_island(); shot('open'); click(*at(60, 45)); time.sleep(.6); click(*at(219, 156)); time.sleep(.8); shot('timer')
+    away(); open_island(); click(*at(60, 45)); time.sleep(.5); away()                      # close the clock tools again
+    scale(1.6); open_island(); click(*at(60, 75)); time.sleep(.8); shot('calendar'); click(*at(60, 75)); away()
+
+def flat():
+    wallpaper(True); scale(2.0); shot('flat-idle')
+    copy_text(LINK); time.sleep(.9); shot('flat-copied'); move(SW // 2, 25 * S); time.sleep(1.8); shot('flat-copied-open'); away(); time.sleep(4)
+    cfg['island']['style'] = 'notch'; write(); shot('flat-notch-idle'); move(SW // 2, 12); time.sleep(.5); click(SW // 2, 12, right=True); time.sleep(1); shot('flat-notch-menu'); keys(0x1B); away()
     cfg['island'].pop('style'); write()
 
-def clocks():
-    scale(1.35); open_island(); click(*at(60, 34)); time.sleep(.8); shot('clocks'); away(); open_island(); click(*at(60, 52)); time.sleep(.8); shot('calendar')
-
 def music():
-    q = {'action': 'query', 'format': 'json', 'generator': 'search', 'gsrnamespace': 6, 'gsrlimit': 20, 'gsrsearch': 'Gymnopedie Satie filetype:audio',
-         'prop': 'imageinfo', 'iiprop': 'url|extmetadata|size'}
+    q = {'action': 'query', 'format': 'json', 'titles': 'File:Erik Satie - gymnopedies - la 1 ere. lent et douloureux.ogg', 'prop': 'imageinfo', 'iiprop': 'url|extmetadata'}
     r = urllib.request.Request('https://commons.wikimedia.org/w/api.php?' + urllib.parse.urlencode(q), headers={'User-Agent': 'app-screenshots/1.0'})
-    got = json.load(urllib.request.urlopen(r, timeout=30))
-    if 'query' not in got: print(got)
-    pages = got['query']['pages'].values()
-    pick = None
-    for p in pages:
-        i = p['imageinfo'][0]; m = i['extmetadata']; lic = m.get('LicenseShortName', {}).get('value', '')
-        print('  found:', p['title'], '|', lic, '|', i['size'], '|', m.get('Artist', {}).get('value', '')[:120])
-        if pick is None and lic.lower() in ('public domain', 'cc0', 'pd') and '1' in p['title']: pick = i['url']
-    print('playing', pick)
-    f = os.path.join(work, 'music' + os.path.splitext(urllib.parse.urlparse(pick).path)[1])
-    r = urllib.request.Request(pick, headers={'User-Agent': 'app-screenshots/1.0'}); open(f, 'wb').write(urllib.request.urlopen(r, timeout=60).read())
+    i = list(json.load(urllib.request.urlopen(r, timeout=30))['query']['pages'].values())[0]['imageinfo'][0]
+    print('license:', i['extmetadata']['LicenseShortName']['value'])
+    f = os.path.join(work, 'music.ogg')
+    r = urllib.request.Request(i['url'], headers={'User-Agent': 'app-screenshots/1.0'}); open(f, 'wb').write(urllib.request.urlopen(r, timeout=60).read())
     page = os.path.join(work, 'player.html')
-    open(page, 'w', encoding='utf-8').write("""<!doctype html><meta charset=utf-8><title>Gymnop\u00e9die No. 1</title><body style="background:#223"><audio id=a controls autoplay src="%s"></audio>
+    open(page, 'w', encoding='utf-8').write("""<!doctype html><meta charset=utf-8><title>Gymnop\u00e9die No. 1</title><body><audio id=a controls autoplay src="music.ogg"></audio>
 <script>navigator.mediaSession.metadata=new MediaMetadata({title:'Gymnop\u00e9die No. 1',artist:'Erik Satie'});
-for (const k of ['previoustrack','nexttrack']) navigator.mediaSession.setActionHandler(k,()=>{});a.play();</script>""" % os.path.basename(f))
+for (const k of ['previoustrack','nexttrack']) navigator.mediaSession.setActionHandler(k,()=>{});a.play();a.currentTime=40;</script>""")
     edge = os.path.expandvars(r'%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe')
-    p = subprocess.Popen([edge, '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + os.path.join(work, 'edge'), '--autoplay-policy=no-user-gesture-required',
-                          '--window-position=0,700', '--window-size=600,300', '--app=file:///' + page.replace('\\', '/')])
-    time.sleep(9); scale(2.0); shot('music-idle'); scale(1.35); open_island(); time.sleep(1); shot('music-open'); away()
-    subprocess.run(['taskkill', '/IM', 'msedge.exe', '/F'], capture_output=True); time.sleep(1)
-
-def clip():
-    scale(2.0); copy_text('https://www.youtube.com/watch?v=aqz-KE-bpKQ'); time.sleep(.9); shot('copied')
-    scale(1.6); copy_text('https://www.youtube.com/watch?v=aqz-KE-bpKQ '); time.sleep(.6); move(SW // 2, 25 * S); time.sleep(1.8); shot('copied-open')
+    subprocess.Popen([edge, '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + os.path.join(work, 'edge'), '--autoplay-policy=no-user-gesture-required',
+                      '--window-position=0,800', '--window-size=500,200', '--app=file:///' + page.replace('\\', '/')])
+    time.sleep(8); cfg['island']['quick'] = ['mic']; scale(2.0); shot('music-idle'); open_island(); time.sleep(1); shot('music-open'); away()
+    subprocess.run(['taskkill', '/IM', 'msedge.exe', '/F'], capture_output=True); cfg['island']['quick'] = ['mic', 'cam']; write()
 
 def drag():
-    from PIL import Image
     pic = os.path.join(work, 'Files'); os.makedirs(pic, exist_ok=True)
-    Image.open(os.path.join(work, 'Wallpaper.png')).convert('RGB').save(os.path.join(pic, 'Wallpaper.png'))
+    Image.open(os.path.join(work, 'Wallpaper.png')).save(os.path.join(pic, 'Wallpaper.png'))
     subprocess.Popen(['explorer.exe', pic]); time.sleep(4)
-    ps("$s=(New-Object -ComObject Shell.Application).Windows(); foreach($w in $s){ $w.Left=%d; $w.Top=%d; $w.Width=900; $w.Height=460 }" % (SW // 2 - 450, SH - 520)); time.sleep(1)
-    shot('drag-0')
-    ps("$s=(New-Object -ComObject Shell.Application).Windows(); foreach($w in $s){ $w.Document.CurrentViewMode=1; $w.Document.IconSize=96 }"); time.sleep(1.5)
-    shot('drag-1')
+    ps("$s=(New-Object -ComObject Shell.Application).Windows(); foreach($w in $s){ $w.Left=%d; $w.Top=%d; $w.Width=1100; $w.Height=420; $w.Document.CurrentViewMode=1; $w.Document.IconSize=96 }" % (SW // 2 - 550, SH - 480)); time.sleep(1.5)
     r = ps("""Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;$c=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)
 $w=[Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants',$c);foreach($e in $w){$b=$e.Current.BoundingRectangle; "$($e.Current.Name)|$([int]($b.X+$b.Width/2))|$([int]($b.Y+$b.Height/3))"}""")
-    print(r.stdout, r.stderr[:300])
     hit = [l.split('|') for l in r.stdout.splitlines() if l.startswith('Wallpaper')]
     x, y = int(hit[-1][1]), int(hit[-1][2])
-    scale(1.6); move(x, y); time.sleep(.3); mouse(2); time.sleep(.2); move(x + 30, y - 30, .3); move(x + 60, y - 120, .5); time.sleep(.8); shot('drag-pill')
-    move(SW // 2, 40 * S, .7); time.sleep(1.2); shot('drag-open')
-    move(*at(110, 130)); time.sleep(.8); shot('drag-hover')
+    for wall, s in ((True, 2.0), (False, 1.3)):
+        wallpaper(wall); scale(s); move(x, y); time.sleep(.3); mouse(2); time.sleep(.2); move(x + 30, y - 30, .3); move(x + 60, y - 60, .5); time.sleep(.8); shot('flat-drag-pill' if wall else 'drag-pill')
+        if not wall: move(SW // 2, 40 * S, .7); time.sleep(1.2); move(*at(238, 215)); time.sleep(.8); shot('drag-open')
+        keys(0x1B); mouse(4); away()
+    minimize()
 
 def history():
-    cfg['clipHistory']['enabled'] = True; scale(1.6)
+    wallpaper(True); cfg['clipHistory']['enabled'] = True; scale(1.6)
     copy_text('DropDeck: a dynamic island for Windows'); time.sleep(1); copy_text('https://github.com/MikeLBN/dropdeck'); time.sleep(1)
     ps("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$i=[Drawing.Image]::FromFile('%s');[Windows.Forms.Clipboard]::SetImage($i);Start-Sleep 1" % os.path.join(work, 'Wallpaper.png')); time.sleep(1)
     ps("Add-Type -AssemblyName System.Windows.Forms;$c=New-Object Collections.Specialized.StringCollection;[void]$c.Add('%s');[Windows.Forms.Clipboard]::SetFileDropList($c);Start-Sleep 1" % os.path.join(work, 'Wallpaper.png')); time.sleep(1)
-    copy_text('C:\\Tools\\DropDeck'); away(); time.sleep(4)
-    keys(0x5B, 0x12, 0x56); time.sleep(1.5); shot('history'); keys(0x1B)
-    move(SW // 2, 25 * S); time.sleep(1); click(SW // 2, 25 * S, right=True); time.sleep(1); shot('menu'); keys(0x1B)
+    copy_text(LINK); away(); time.sleep(4); shot('flat-empty')
+    keys(0x5B, 0x12, 0x56); time.sleep(1.5); shot('flat-history'); keys(0x1B)
 
-def control_center():
-    p = subprocess.Popen([exe, '--settings']); time.sleep(6)
-    r = ps("""Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;$c=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty,%d)
-$w=[Windows.Automation.AutomationElement]::RootElement.FindFirst('Children',$c);$b=$w.Current.BoundingRectangle;"WIN|$([int]$b.X)|$([int]$b.Y)|$([int]$b.Width)|$([int]$b.Height)"
-$c=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::RadioButton)
-foreach($e in $w.FindAll('Descendants',$c)){$b=$e.Current.BoundingRectangle; "$($e.Current.Name)|$([int]($b.X+$b.Width/2))|$([int]($b.Y+$b.Height/2))"}""" % p.pid)
-    print(r.stdout, r.stderr[:300]); shot('cc-0')
-    rows = [l.split('|') for l in r.stdout.splitlines() if '|' in l]
-    json.dump(rows, open(os.path.join(out, 'cc.json'), 'w'))
-    left = min(int(n[1]) for n in rows[1:])     # the page list, top to bottom (its buttons have no names for UI Automation)
-    nav = [n for n in rows[1:] if int(n[1]) == left]
-    for name, n in zip(('calendar', 'alarms', 'general', 'island', 'notifications', 'clipboard', 'clipboard-history', 'folders', 'actions', 'tools', 'about'), nav):
-        click(int(n[1]), int(n[2])); time.sleep(.9); shot('cc-' + name)
-    p.kill()
-
-for f in (idle, clocks, music, clip, drag, history, control_center):
+minimize()
+for f in (opened, flat, music, drag, history):
     if scene(f.__name__): guard(f)
 log = os.path.join(os.environ['LOCALAPPDATA'], 'DropDeck', 'logs')
 for n in os.listdir(log) if os.path.isdir(log) else []: print('LOG', n, open(os.path.join(log, n), encoding='utf-8', errors='replace').read()[:1500])
