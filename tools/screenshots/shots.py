@@ -163,8 +163,28 @@ def history():
     copy_text(LINK); away(); time.sleep(4); shot('flat-empty')
     keys(0x5B, 0x12, 0x56); time.sleep(1.5); shot('flat-history'); keys(0x1B)
 
+def toggles():
+    """a quick toggle of your own that really does something: Windows' dark mode for apps"""
+    global cfg
+    key = r'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme'
+    f = os.path.join(work, 'dark-mode.json')
+    json.dump({'id': 'dark', 'name': 'Dark mode', 'icon': 'moon', 'iconOff': 'sun', 'on': 'reg add ' + key + ' /t REG_DWORD /d 0 /f',
+               'off': 'reg add ' + key + ' /t REG_DWORD /d 1 /f', 'state': 'reg query ' + key, 'stateText': '0x0'}, open(f, 'w', encoding='utf-8'))
+    wallpaper(); scale(1.25)
+    subprocess.Popen([exe, '--add-toggle', f]); time.sleep(6); shot('toggles-page')
+    keys(0x12, 0x73); time.sleep(2)                                                        # Alt+F4 closes Control Center
+    cfg = json.load(open(cfgpath, encoding='utf-8-sig')); print('toggles', cfg['island'].get('toggles'), cfg['island'].get('quick'))
+    pic = os.path.join(work, 'Files'); os.makedirs(pic, exist_ok=True)
+    Image.open(os.path.join(work, 'Wallpaper.png')).save(os.path.join(pic, 'Wallpaper.png'))
+    subprocess.Popen(['explorer.exe', pic]); time.sleep(4)
+    ps("$s=(New-Object -ComObject Shell.Application).Windows(); foreach($w in $s){ $w.Left=%d; $w.Top=%d; $w.Width=1100; $w.Height=420; $w.Document.CurrentViewMode=1; $w.Document.IconSize=96 }" % (SW // 2 - 550, 400)); time.sleep(1.5)
+    scale(2.0); open_island(); move(*at(437, 75)); time.sleep(1); shot('toggle-off')
+    click(*at(437, 75)); time.sleep(3); shot('toggle-on'); print(ps('reg query ' + key.replace(' /v', '" /v').replace('HKCU', '"HKCU')).stdout)
+    click(*at(437, 75)); time.sleep(3); shot('toggle-off-again'); away()
+    minimize(); cfg['island']['quick'] = ['mic', 'cam']; cfg['island'].pop('toggles', None); write()
+
 minimize()
-for f in (opened, music, flat, drag, history):
+for f in (opened, music, flat, drag, history, toggles):
     if scene(f.__name__): guard(f)
 log = os.path.join(os.environ['LOCALAPPDATA'], 'DropDeck', 'logs')
 for n in os.listdir(log) if os.path.isdir(log) else []: print('LOG', n, open(os.path.join(log, n), encoding='utf-8', errors='replace').read()[:1500])
