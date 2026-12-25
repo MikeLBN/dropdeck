@@ -69,7 +69,7 @@ static class ToggleTests {
       using (var isl = new Island(app)) {
         app.Island = isl; isl.Init();
         check(isl.TestQuick().Contains("t.reg"), "toggles: shown with the other quick settings: " + string.Join(" ", isl.TestQuick()));
-        isl.TestClose(); isl.TestOpen();
+        isl.Show(); isl.TestClose(); isl.TestOpen();   // a window that never showed gets no broadcasts
         check(Until(() => Toggles.Label(reg) == "Test · off", 5000) && Toggles.Icon(reg) == "moon", "toggles: read when the island opens: " + Toggles.Label(reg));
         w.Restart(); Toggles.Click(reg);
         check(w.ElapsedMilliseconds < 100 && Toggles.State(reg) == 1, "toggles: a click answers at once: " + w.ElapsedMilliseconds + " ms");

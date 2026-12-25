@@ -19,7 +19,7 @@ jobs:
         env: { DD_VERSION: 1.0.0, DD_COMMIT: "${{ github.sha }}", DD_REPO: "${{ github.repository }}" }
         run: |
           mkdir out
-          build.bat ${{ matrix.part == 'tests' && 'test' || '' }} > out\build.txt 2>&1
+          call build.bat ${{ matrix.part == 'tests' && 'test' || '' }} > out\build.txt 2>&1
       - if: matrix.part == 'tests' && always()
         shell: cmd
         run: tests\Tests.exe --preview out > out\preview.txt 2>&1
@@ -30,6 +30,7 @@ jobs:
       - if: always()
         shell: pwsh
         run: |
+          Get-Content out/build.txt | Select-String 'toggle','FAIL','PASSED'
           Set-Location out
           git init -q -b toggles-try-${{ matrix.part }}
           git -c user.name=github-actions -c user.email=actions@github.com add .

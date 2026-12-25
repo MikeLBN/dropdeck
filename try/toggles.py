@@ -38,7 +38,10 @@ for k in range(3):
     shot('hover-%d' % k)
     break
 click(*at(PX, PY)); time.sleep(.15); shot('click-150ms'); time.sleep(1.5); shot('open-on'); print('SECOND'); click(*at(PX, PY)); time.sleep(1.2); shot('off-again'); print('CHECK off again', val()); click(*at(PX, PY)); time.sleep(1.2); print('CHECK after click', val())
-subprocess.run([lamp, 'flip']); time.sleep(1.2); shot('flipped-elsewhere'); print('CHECK flipped elsewhere', val())
+for k in range(4):   # quicker than it would look by itself: only the message can do this
+    subprocess.run([lamp, 'flip']); time.sleep(.6); im = ImageGrab.grab(include_layered_windows=True); x, y = at(PX + 9, PY - 6)
+    print('CHECK flipped elsewhere', val(), 'shown', im.getpixel((int(x), int(y))))
+subprocess.run([lamp, 'flip']); time.sleep(.6); shot('flipped-elsewhere'); print('CHECK now', val())
 away(); time.sleep(1)
 subprocess.run([lamp, 'flip']); time.sleep(.5); open_island(); time.sleep(.6); shot('reopened'); print('CHECK reopened', val()); away()
 print('CHECK consoles', [t for h, t in windows()])
