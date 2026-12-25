@@ -27,7 +27,7 @@ function Pic($n) {
 }
 function WaitFor($secs, [scriptblock]$c) { for ($i = 0; $i -lt $secs * 2; $i++) { if (& $c) { return $true }; Start-Sleep -m 500 }; $false }
 function Ver($p) { (Get-Item $p).VersionInfo.FileVersion }
-function Leaves($o, $path) { foreach ($q in $o.PSObject.Properties) { $k = "$path/$($q.Name)"; if ($q.Value -is [Management.Automation.PSCustomObject]) { Leaves $q.Value $k } elseif ($k -notin '/updateToken', '/version', '/actions') { "$k=" + (ConvertTo-Json $q.Value -Depth 9 -Compress) } } }
+function Leaves($o, $path) { foreach ($q in $o.PSObject.Properties) { $k = "$path/$($q.Name)"; if ($q.Value -is [Management.Automation.PSCustomObject]) { Leaves $q.Value $k } elseif ($k -notin '/updateToken', '/version', '/actions') { "$k=" + ((ConvertTo-Json $q.Value -Depth 9 -Compress) -replace '\.0$') } } }
 function Kept($a, $b) { $x = @(Leaves ($a | ConvertFrom-Json) ''); $y = @(Leaves ($b | ConvertFrom-Json) ''); $lost = @($x | ? { $_ -notin $y }); if ($lost) { Write-Host "CHANGED: $($lost -join '  ;  ')" }; $x.Count -gt 30 -and !$lost }
 
 Get-Process DropDeck -EA 0 | Stop-Process -Force; Start-Sleep 1

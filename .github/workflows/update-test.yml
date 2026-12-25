@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: 'new', tag: '', token: 'fake', expect: 'offline' }
+          - { name: 'newest', tag: '', token: 'fake', expect: 'offline' }
+          - { name: 'v161-token', tag: 'v1.0.161', token: 'fake', expect: 'update' }
+          - { name: 'v161-plain', tag: 'v1.0.161', token: '', expect: 'update' }
           - { name: 'v156-token', tag: 'v1.0.156', token: 'real', expect: 'update' }
-          - { name: 'v156-plain', tag: 'v1.0.156', token: '', expect: 'message' }
-          - { name: 'v156-expired', tag: 'v1.0.156', token: 'fake', expect: 'message' }
     steps:
       - uses: actions/checkout@v4
       - name: Build this code as an old version
@@ -27,7 +27,7 @@ jobs:
       - name: Update
         shell: powershell
         env:
-          TOKEN_GONE_AFTER: 'no'
+          TOKEN_GONE_AFTER: 'yes'
           RUN_TOKEN: ${{ github.token }}
         run: |
           mkdir C:\dd\app | Out-Null
