@@ -183,6 +183,7 @@ namespace DropDeck
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 File.WriteAllText(path, Config.DefaultJson(), new System.Text.UTF8Encoding(false));
             }
+            Config.ForgetToken(path);
             string err;
             cfg = Config.Load(path, out err);
             if (err == null && cfg.Upgrade()) { try { cfg.Save(path); } catch { } }
@@ -1683,14 +1684,13 @@ namespace DropDeck
             install.Visibility = Visibility.Collapsed;
             check = Btn("Check for updates", false, delegate
             {
-                string token = Updater.Unprotect(cfg.updateToken);
                 check.IsEnabled = false;
                 say("Checking…", false);
                 var th = new System.Threading.Thread(() =>
                 {
                     try
                     {
-                        var u = Updater.Check(token);
+                        var u = Updater.Check();
                         Dispatcher.BeginInvoke(new Action(() =>
                         {
                             found = u;
@@ -1712,23 +1712,6 @@ namespace DropDeck
             left.Children.Add(status);
             RowCustom(c, left, bar);
             Row(c, "Check automatically", "When DropDeck starts and once a day; the island tells you when there's a new version", Toggle(cfg.autoUpdateCheck, v => cfg.autoUpdateCheck = v));
-
-            // only for someone who saved one while the repository was private
-            if (!string.IsNullOrEmpty(cfg.updateToken))
-            {
-                var tokenBox = new PasswordBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30, Padding = new Thickness(7, 5, 7, 5), Background = P("Field"), Foreground = P("Text"), BorderThickness = new Thickness(0), CaretBrush = P("Text") };
-                if (!string.IsNullOrEmpty(cfg.updateToken)) tokenBox.Password = "••••••••••••";
-                bool tokenTouched = false;
-                tokenBox.PasswordChanged += delegate
-                {
-                    if (loading) return;
-                    tokenTouched = true;
-                    cfg.updateToken = Updater.Protect(tokenBox.Password.Trim());
-                    Changed();
-                };
-                tokenBox.GotKeyboardFocus += delegate { if (!tokenTouched && !string.IsNullOrEmpty(cfg.updateToken)) { loading = true; tokenBox.Password = ""; loading = false; } };
-                WideRow(c, "GitHub token", "Only needed while the repository is private. Without it, DropDeck checks the public releases.", tokenBox);
-            }
 
             Caption("Links");
             var links = new WrapPanel();

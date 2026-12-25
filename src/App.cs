@@ -34,12 +34,11 @@ namespace DropDeck
         void CheckForUpdate()
         {
             if (!Cfg.autoUpdateCheck) return;
-            string token = Updater.Unprotect(Cfg.updateToken);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
-                    var u = Updater.Check(token);
+                    var u = Updater.Check();
                     if (u.IsNewer && u.Tag != announced)
                     {
                         announced = u.Tag;
@@ -59,6 +58,7 @@ namespace DropDeck
             ConfigPath = Path.Combine(DataDir, "config.json");
             if (!File.Exists(ConfigPath)) File.WriteAllText(ConfigPath, Config.DefaultJson(), new UTF8Encoding(false));
 
+            Config.ForgetToken(ConfigPath);
             string err;
             Cfg = Config.Load(ConfigPath, out err);
             if (err == null && Cfg.Upgrade()) { try { Cfg.Save(ConfigPath); } catch { } }   // new default tiles from an update
