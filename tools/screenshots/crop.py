@@ -52,6 +52,8 @@ y, parts = 60, []
 for p in pills: parts.append((p, mid(1000, p), y)); y += p.height + 56
 place('closed', (1000, y + 4), parts)
 n = cut('flat-notch-menu', (360, 0, 1560, 500)); place('notch', (1120, 683), [(n, mid(1120, n), 0)])
+a, b = cut('flat-toggle-off', (360, 0, 1560, 500)), cut('flat-toggle-on', (360, 0, 1560, 500))
+place('toggle', (1120, a.height + b.height + 130), [(a, mid(1120, a), 40), (b, mid(1120, b), a.height + 84)])
 h = cut('flat-history', (1240, 240, 1740, 760)); place('history', (760, h.height + 90), [(h, mid(760, h), 40)])
 
 def corners(im, r):
@@ -62,6 +64,7 @@ shot = lambda n, box: Image.open(os.path.join(src, n + '.png')).convert('RGB').c
 save(shot('drag-open', (400, 0, 1520, 1010)), 'drag')
 save(shot('drag-convert', (400, 0, 1520, 1010)), 'convert')
 d = cut('flat-copied-download'); place('download', (1440, d.height + 92), [(d, mid(1440, d), 40)])
+save(shot('toggles-page', (368, 200, 1552, 1012)), 'toggles-page', 16)
 save(shot('timer', (430, 0, 1490, 760)), 'timer')
 save(shot('calendar', (458, 0, 1462, 720)), 'calendar')
 save(Image.open(os.path.join(pages, 'settings-general.png')), 'settings', 20)

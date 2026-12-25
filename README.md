@@ -68,12 +68,15 @@ Right-click the island or the tray icon and open **Control Center**. Changes app
 - **Tiles:** drag them where you want them and make them wider or narrower
 - **Folders:** where copies, backups and downloads go. Set your own for **Movies**, **Series** and **Backup**
 - **Actions:** every tile can be changed, and you can add your own: any program, folder or command. See [Actions](https://github.com/MikeLBN/dropdeck/wiki/Actions)
+- **Quick toggles:** buttons in the island for the microphone, camera, Bluetooth and more, and your own: any program or command, and it shows whether it's really on. See [Quick toggles](https://github.com/MikeLBN/dropdeck/wiki/Quick-toggles)
 - **Stealth:** hides the clock until your mouse comes near
 
 <p align="center">
   <img src="docs/img/closed.webp" width="49%" alt="The closed island in four states: the clock, a song, a copied link, and files being dragged">
   <img src="docs/img/notch.webp" width="49%" alt="The menu of the island in its notch shape, with Keep open, Stealth, Control Center and Quit DropDeck">
 </p>
+<p align="center"><img src="docs/img/toggle.webp" width="60%" alt="The open island with a toggle for Windows' dark mode, off and on"></p>
+
 <p align="center"><img src="docs/img/settings.webp" width="46%" alt="Control Center, the page General"></p>
 
 ## Light and private

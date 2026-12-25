@@ -13,6 +13,7 @@
 - [Videos and downloads](https://github.com/MikeLBN/dropdeck/wiki/Videos-and-downloads)
 - [Timers and calendar](https://github.com/MikeLBN/dropdeck/wiki/Timers-and-calendar)
 - [Clipboard history](https://github.com/MikeLBN/dropdeck/wiki/Clipboard-history)
+- [Quick toggles](https://github.com/MikeLBN/dropdeck/wiki/Quick-toggles): buttons of your own that show whether something is on
 - [Control Center](https://github.com/MikeLBN/dropdeck/wiki/Control-Center)
 
 **Going further**
