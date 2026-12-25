@@ -1,0 +1,31 @@
+modes [(640, 480), (800, 600), (1024, 768), (1152, 864), (1280, 720), (1280, 800), (1280, 1024), (1366, 768), (1440, 900), (1600, 900), (1600, 1200), (1680, 1050), (1920, 1080)]
+screen 1920 1080
+settings version 14
+
+shot cc-added
+CHECK added [{'id': 'lamp', 'name': 'Desk lamp', 'icon': 'lightbulb', 'iconOff': 'lightbulb-off', 'on': '"C:\\Demo\\My Lamp\\lamp.exe" on', 'off': '"C:\\Demo\\My Lamp\\lamp.exe" off', 'state': '"C:\\Demo\\My Lamp\\lamp.exe" state', 'textOn': 'warm'}] ['mic', 'cam', 't.lamp']
+CHECK offered twice 1 ['mic', 'cam', 't.lamp']
+shot open-off
+shot hover-0
+shot click-150ms
+shot open-on
+SECOND
+shot off-again
+CHECK off again off
+CHECK after click on
+CHECK flipped elsewhere off shown (54, 54, 56)
+CHECK flipped elsewhere on shown (110, 153, 255)
+CHECK flipped elsewhere off shown (54, 54, 56)
+CHECK flipped elsewhere on shown (110, 153, 255)
+shot flipped-elsewhere
+CHECK now off
+shot reopened
+CHECK reopened on
+CHECK consoles ['DropDeck', 'C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent', 'Program Manager']
+shot cc
+cc 500 176 1420 856
+shot cc-icons
+shot cc-scrolled
+invoked
+
+shot cc-checked
