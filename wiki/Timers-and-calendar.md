@@ -12,6 +12,8 @@ A running stopwatch or timer shows in the closed island. A finished one rings un
 
 ## Calendar
 
+<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/calendar.webp" width="480" alt="The calendar in the open island">
+
 Click the **date** for the month, with week numbers. Scroll or use the arrows for other months. A dot marks days with events. Click a day to see them, and **+ Event** to add one.
 
 Each event can have as many notifications as you like: at the start, or minutes, hours, days or weeks before. They pop up in the island, where you can snooze them.

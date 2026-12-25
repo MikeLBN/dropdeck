@@ -1,6 +1,6 @@
 It's off until you switch it on: **Control Center › Clipboard history › Keep a clipboard history**.
 
-<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/history.webp" width="640" alt="The page Clipboard history in Control Center">
+<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/history.webp" width="420" alt="The clipboard history with links, a file, a picture and text">
 
 Press **Win+Alt+V**, or right-click the island and choose **Clipboard history**.
 

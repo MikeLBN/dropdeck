@@ -1,13 +1,14 @@
-"""Puts pictures of the island on a plain backdrop for the readme, website and wiki.
-usage: python crop.py PREVIEWS_DIR docs/img   (PREVIEWS_DIR: the 'previews' branch, drawn by DropDeck itself in every build)"""
+"""Crops the pictures for the readme, website and wiki.
+usage: python crop.py SHOTS_DIR PREVIEWS_DIR docs/img
+SHOTS_DIR: the 'screenshots' branch (shots.py, a real desktop). PREVIEWS_DIR: the 'previews' branch (Control Center pages, drawn in every build)"""
 import sys, os
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
-src, dst = sys.argv[1], sys.argv[2]
+src, pages, dst = sys.argv[1:4]
 BG = (197, 201, 214)
 
-def cut(name):
+def cut(name, box=(360, 0, 1560, 1000)):
     """the island without the flat color behind it"""
-    im = Image.open(os.path.join(src, name + '.png')).convert('RGB')
+    im = Image.open(os.path.join(src, name + '.png')).convert('RGB').crop(box)
     bg = im.getpixel((0, im.height - 1))
     diff = ImageChops.difference(im, Image.new('RGB', im.size, bg)).convert('L')
     outside = diff.point(lambda v: 255 if v < 10 else 0)
@@ -21,7 +22,7 @@ def cut(name):
     alpha = Image.composite(Image.new('L', im.size, 0), alpha, out)
     dark = Image.composite(Image.new('RGB', im.size, (10, 10, 12)), im, ImageChops.multiply(edge, soft.point(lambda v: 255 if v < 250 else 0)))
     dark.putalpha(alpha)
-    return dark
+    return dark.crop(alpha.getbbox())
 
 def backdrop(w, h):
     s = Image.new('RGB', (64, 64)); p = s.load()
@@ -44,14 +45,21 @@ def place(name, size, parts, radius=28):
     print(name, bg.size, os.path.getsize(os.path.join(dst, name + '.webp')))
 
 mid = lambda w, im: (w - im.width) // 2
-t = cut('7-clipopen'); place('tiles', (1440, 860), [(t, mid(1440, t), 36)])
-t.crop(t.getchannel('A').getbbox()).save(os.path.join(dst, 'hero.webp'), quality=90, method=6)   # for the website, which has its own backdrop
-c, d, k = cut('1-idle-clock'), cut('4-drag'), cut('6-clip')
-place('closed', (1000, 620), [(c, mid(1000, c), 70), (k, mid(1000, k), 230), (d, mid(1000, d), 406)])
-m = cut('9c-peek-timer-setup'); place('timer', (1120, 1400), [(m, mid(1120, m), 40)])
-n = cut('11c-notch-menu')
-box = n.getchannel('A').getbbox(); n = n.crop(box); place('notch', (1120, 694), [(n, mid(1120, n), 0)])
-for a, b, h in (('general', 'settings', 1650), ('clipboard-history', 'history', 1150)):
-    im = Image.open(os.path.join(src, 'settings-%s.png' % a)).convert('RGBA').crop((0, 0, 1380, h))
-    r = Image.new('L', (im.width * 2, im.height * 2), 0); ImageDraw.Draw(r).rounded_rectangle((0, 0, im.width * 2 - 1, im.height * 2 - 1), 40, fill=255)
-    im.putalpha(r.resize(im.size, Image.LANCZOS)); im.save(os.path.join(dst, b + '.webp'), quality=88, method=6); print(b, im.size)
+t = cut('flat-copied-open'); place('tiles', (1440, t.height + 92), [(t, mid(1440, t), 40)])
+t.save(os.path.join(dst, 'hero.webp'), quality=90, method=6)   # for the website, which has its own backdrop
+pills = [cut(n, (360, 0, 1560, 160)) for n in ('flat-idle', 'music-idle', 'flat-copied', 'flat-drag-pill')]
+y, parts = 60, []
+for p in pills: parts.append((p, mid(1000, p), y)); y += p.height + 56
+place('closed', (1000, y + 4), parts)
+n = cut('flat-notch-menu', (360, 0, 1560, 500)); place('notch', (1120, 683), [(n, mid(1120, n), 0)])
+h = cut('flat-history', (1240, 240, 1740, 760)); place('history', (760, h.height + 90), [(h, mid(760, h), 40)])
+
+def corners(im, r):
+    m = Image.new('L', (im.width * 2, im.height * 2), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, im.width * 2 - 1, im.height * 2 - 1), r * 2, fill=255)
+    im = im.convert('RGBA'); im.putalpha(m.resize(im.size, Image.LANCZOS)); return im
+def save(im, name, r=28): corners(im, r).save(os.path.join(dst, name + '.webp'), quality=90, method=6); print(name, im.size)
+shot = lambda n, box: Image.open(os.path.join(src, n + '.png')).convert('RGB').crop(box)
+save(shot('drag-open', (400, 0, 1520, 1030)), 'drag')
+save(shot('timer', (430, 0, 1490, 760)), 'timer')
+save(shot('calendar', (458, 0, 1462, 720)), 'calendar')
+save(Image.open(os.path.join(pages, 'settings-general.png')), 'settings', 20)
