@@ -2040,6 +2040,7 @@ namespace DropDeck
 
   <Style x:Key='Chip' TargetType='CheckBox'>
     <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Margin' Value='0,0,6,6'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='CheckBox'>
@@ -2058,6 +2059,7 @@ namespace DropDeck
 
   <Style x:Key='RadioChip' TargetType='RadioButton'>
     <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Margin' Value='0,0,6,6'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='RadioButton'>
@@ -2125,6 +2127,7 @@ namespace DropDeck
 
   <Style x:Key='Seg' TargetType='RadioButton'>
     <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
     <Setter Property='Template'><Setter.Value>
       <ControlTemplate TargetType='RadioButton'>
         <Border x:Name='b' CornerRadius='7' Background='Transparent' Padding='14,4' Margin='1'>
