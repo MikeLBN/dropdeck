@@ -7,7 +7,7 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 | Idle | Clock (optionally the date). It fades and lets clicks through when your mouse is over it. |
 | Media playing | Album art, title · artist, clock. Works with Spotify, Firefox, YouTube, Media Player and anything else in the Windows media flyout. |
 | Rest the mouse on it (or at the top edge) | Opens: big clock, CPU / RAM / disk / battery, a **media card** (source app, seek bar, ⏮ ⏯ ⏭, shuffle, repeat), running jobs, and clipboard actions. Click the app's name to bring its window to the front; click any system stat (CPU, RAM, disk, battery, network speed) to open Task Manager. Scroll over **VOL** to change the volume, click it to mute. |
-| You start dragging files | A drop pill. Hover it and it opens into action tiles that match what you're dragging (videos → Movies/Series, pictures → JPG/WebP/PNG/half size, archives → extract …) |
+| You start dragging files | A drop pill. Hover it and it opens into action tiles that match what you're dragging (videos → Movies/Series, archives → extract …). Tiles with a › open more tiles: see *Tiles that open more tiles*. |
 | You copy something | A short "Copied …" pill for a few seconds. Hover it to see the same actions for the clipboard content. |
 | You copy any other link or a magnet | Hover it for **Download** (aria2: many connections, resumes, torrents/magnets too). Video links yt-dlp recognises get the yt-dlp tiles instead. |
 | You want other sounds | Control Center → Settings → **Notifications** → *Sounds*: Windows' sounds, any wav/mp3 of yours, or none; volume and how long it rings. |
@@ -26,7 +26,7 @@ A "dynamic island" for Windows: a small black pill at the top of the screen. It 
 | You want a different font look | Control Center → General → Font, then **Weight** (only the weights that font has, e.g. Thin…Black for SF Pro) and **Width** (shown when the font has Condensed/Expanded… variants). |
 | You prefer a notch | Control Center → General → Position → Shape: **Notch** hangs from the screen edge in the shape of a Firefox (Australis) tab. |
 | A download, conversion or archive finishes | A card names the file it produced, with **Open** and **Folder** buttons. |
-| You copy a video link | Hover it for **Play in MPC-HC** (streams it) or download it: **Best quality**, **720p** or **Audio only** (yt-dlp → Downloads). This works for every site yt-dlp supports. Dragged or copied video/audio files also get **Play in MPC-HC**. |
+| You copy a video link | Hover it for **Play in MPC-HC** (streams it) or download it: **Download** opens Best quality, 1080p, 720p, 480p, Audio only and MP3 (yt-dlp → Downloads). This works for every site yt-dlp supports. Dragged or copied video/audio files also get **Play in MPC-HC**. |
 | A job runs | Progress ring and %, then ✓ Done, or a red alert you click to open the log |
 
 The app is written in C# for .NET Framework 4.8, which comes with Windows 10/11. It's a single exe with no runtime to install and no Node or Electron. Drawing uses one layered window with GDI+, and it only redraws while something changes (about 0% CPU at idle). Clicking a tile runs robocopy, 7-Zip or ffmpeg in the background with no console window.
@@ -46,8 +46,8 @@ Tray menu → **Control Center…** opens the Control Center (DropDeck's setting
 * size, font, accent color, position, screen and behavior
 * the island, media, clipboard and clipboard history
 * **Folders:** every copy/move/backup/download destination, with a folder picker, plus buttons to add new copy, move or 7-Zip backup targets
-* a full **Actions** editor
-* **Tools:** the paths to 7-Zip, ffmpeg and yt-dlp, and the video codec for To MP4 (HEVC or H.264) with an "Encode on the CPU only" switch
+* a full **Actions** editor, with menus: tiles that open more tiles
+* **Tools:** the paths to 7-Zip, ffmpeg and yt-dlp, and the video codec for MP4 (HEVC or H.264) with an "Encode on the CPU only" switch
 
 The settings window runs as its own small process, so the island stays light. Everything is stored in `%APPDATA%\DropDeck\config.json` (**Edit settings file…** opens it directly). Logs go to `%LOCALAPPDATA%\DropDeck\logs`.
 
@@ -88,6 +88,7 @@ Each action is one tile:
   * `copy` / `move`: robocopy to `dest`. Folders are copied with their contents.
   * `run`: run `exe` with `args`.
   * `copyPath`, `saveText`, `saveImage`, `openUrl`, `openFolder`.
+  * `menu`: opens the tiles in `sub` (below).
 * `exe`: `7z` and `ffmpeg` are located automatically. Any other value is a path.
 * `match`: the tile only shows when **every** item matches one of these.
   * Categories: `image` `video` `audio` `archive` `document` `folder` `file` `any`.
@@ -96,6 +97,33 @@ Each action is one tile:
 * `on`: `drag`, `clipboard` or `both` (default).
 * `perFile`: `true` runs the command once per file; otherwise once for the whole batch.
 * `icon`: one of `copy move folder zip image video movie audio music link save doc cloud upload download convert globe paste terminal server backup text resize sync share mail print edit drive camera star open`, or a Segoe icon code like `E8C8`.
+
+### Tiles that open more tiles
+
+A tile with a › opens more tiles in place of the others:
+
+| Tile | Opens |
+|---|---|
+| **Convert** | pictures: JPG, PNG, WebP, AVIF, ICO · video: MP4, MP4 H.264, WebM, GIF, MP3, M4A · sound: MP3, M4A, FLAC, WAV, Opus |
+| **Resize** | pictures: 75%, 50%, 25%, 1920, 1280 or 640 px on the longest side · video: 1080p, 720p, 480p (never larger than it is) |
+| **Zip** | ZIP or 7z next to the files, ZIP or 7z to a folder you choose |
+| **Download** (video links) | Best quality, 1080p, 720p, 480p, Audio only, MP3 |
+| **Collect** | your collections, once there are two or more |
+
+* **Dragging:** rest on the tile (0.4 s) and its tiles appear, then drop on one. Rest on the header to go back. Or just drop on the tile: the island stays open and you click the choice.
+* **Clipboard:** click the tile, then the choice. Click the header to go back.
+
+Control Center → **Actions** edits them: **Add menu** makes one, **Inside** puts any tile into a menu or takes it out. In the settings file a menu is an action with its tiles in `sub`. A tile inside takes `match`, `color` and `icon` from the menu when it has none of its own, and only the ones that fit are shown:
+
+```json
+{
+  "name": "Send to", "icon": "folder", "type": "menu", "match": ["any"],
+  "sub": [
+    { "name": "Movies", "type": "copy", "dest": "\\\\serverus\\Movies" },
+    { "name": "Desktop", "type": "copy", "dest": "{desktop}" }
+  ]
+}
+```
 
 Placeholders in `dest`, `args` and `outName`:
 
@@ -108,14 +136,14 @@ Placeholders in `dest`, `args` and `outName`:
 | `{url}` `{site}` | copied/dragged link (quoted) and its site name, for `ytdlp` actions |
 | `{dest}` `{date}` `{time}` `{computer}` `{user}` | |
 | `{desktop}` `{downloads}` `{documents}` `{pictures}` `{videos}` `{music}` `{temp}` | |
-| `{venc}` `{hwdec}` | ffmpeg only: the video encoder DropDeck picked (graphics card when it works, else the CPU) and, when the card can, hardware decoding of the input. See To MP4 below. |
+| `{venc}` `{hwdec}` | ffmpeg only: the video encoder DropDeck picked (graphics card when it works, else the CPU) and, when the card can, hardware decoding of the input. `{venc:h264}` or `{venc:hevc}` asks for that codec. See below. |
 | `%ENVVAR%` | environment variables |
 
-Copied pictures (screenshots) and pictures dragged from a browser are saved as a temporary PNG first, so every picture action works on them too.
+Copied pictures (screenshots) and pictures dragged from a browser are saved as a temporary PNG first, so every picture action works on them too. What comes out of a copied picture goes to `Pictures\Screenshots` unless the action has a folder.
 
-## To MP4 and the graphics card
+## MP4 and the graphics card
 
-**To MP4** encodes HEVC (tagged `hvc1`) by default, or H.264 when chosen in Control Center > Tools. The first time it runs, DropDeck tests which hardware encoder this PC's ffmpeg can really use (NVIDIA `nvenc`, Intel Quick Sync `qsv`, AMD `amf`) with a tiny encode, and whether the graphics card can decode the input (`-hwaccel d3d11va`). The result is kept in `%APPDATA%\DropDeck\video-encoders.txt` and tested again when ffmpeg is updated, after 30 days, or after a graphics card encode fails. If the card fails on a file, the same file is tried with CPU decoding, then fully on the CPU (`libx265 -crf 26`, or `libx264 -crf 23` for H.264). Quality: graphics cards use constant quality 25 for HEVC and 23 for H.264.
+**Convert → MP4** and the video sizes in **Resize** encode HEVC (tagged `hvc1`) by default, or H.264 when chosen in Control Center > Tools. The first time it runs, DropDeck tests which hardware encoder this PC's ffmpeg can really use (NVIDIA `nvenc`, Intel Quick Sync `qsv`, AMD `amf`) with a tiny encode, and whether the graphics card can decode the input (`-hwaccel d3d11va`). The result is kept in `%APPDATA%\DropDeck\video-encoders.txt` and tested again when ffmpeg is updated, after 30 days, or after a graphics card encode fails. If the card fails on a file, the same file is tried with CPU decoding, then fully on the CPU (`libx265 -crf 26`, or `libx264 -crf 23` for H.264). Quality: graphics cards use constant quality 25 for HEVC and 23 for H.264.
 
 ## yt-dlp links
 

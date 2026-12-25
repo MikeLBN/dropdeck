@@ -23,14 +23,14 @@ static class VideoTests {
       var on = Config.Parse("{\"video\":{\"codec\":\"h264\",\"cpuOnly\":true}}");
       var back = Config.Parse(ConfigWriter.ToJson(on));
       check(back.video.codec == "h264" && back.video.cpuOnly, "video: codec and CPU only saved and read back");
-      var mp4 = def.actions.First(a => a.name == "To MP4");
-      check(mp4.args.Contains("{venc}") && mp4.args.Contains("{hwdec}") && !mp4.args.Contains("libx264"), "video: To MP4 leaves the encoder to DropDeck: " + mp4.args);
+      var mp4 = Menus.All(def.actions).First(a => a.name == "MP4");
+      check(mp4.args.Contains("{venc}") && mp4.args.Contains("{hwdec}") && !mp4.args.Contains("libx264"), "video: MP4 leaves the encoder to DropDeck: " + mp4.args);
 
       // ---- old settings: the untouched To MP4 gets the new arguments, an edited one stays ----
       var old = Config.Parse("{\"version\":12,\"actions\":[{\"name\":\"To MP4\",\"type\":\"run\",\"exe\":\"ffmpeg\",\"args\":\"" + Config.OldToMp4Args + "\",\"hint\":\"H.264 · ffmpeg\"},"
                              + "{\"name\":\"Mine\",\"type\":\"run\",\"exe\":\"ffmpeg\",\"args\":\"-i {file} -c:v libx264 -crf 18 {out:.mp4}\"}]}");
       old.Upgrade();
-      check(old.actions[0].args == mp4.args && old.actions[0].hint == mp4.hint && old.actions[1].args.Contains("-crf 18"), "video: upgrade changes only the untouched To MP4");
+      check(old.actions[0].args == mp4.args && old.actions[0].name == "To MP4" && old.actions[0].hint == "HEVC or H.264 · GPU if it can" && old.actions[1].args.Contains("-crf 18"), "video: upgrade changes only the untouched To MP4");
 
       // ---- an Intel N100: Quick Sync (ICQ) and Direct3D 11 decoding work, no NVIDIA / AMD ----
       VideoProbe.Forget(); calls = 0;

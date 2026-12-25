@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']   # other branches: build and test only, no release
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -15,6 +15,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    continue-on-error: ${{ github.ref != 'refs/heads/main' }}   # a try-out on a branch that fails doesn't send mail
     steps:
       - uses: actions/checkout@v4
 
@@ -81,7 +82,7 @@ jobs:
           path: dist/
 
       - name: Publish this build as a new release (older releases are kept)
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

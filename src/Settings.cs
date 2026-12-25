@@ -35,10 +35,13 @@ namespace DropDeck
             var shots = new List<string[]>();
             foreach (var p in SettingsWindow.Pages) shots.Add(new[] { p, "dark" });
             shots.Add(new[] { "General", "light" });
+            shots.Add(new[] { "Actions", "dark", "Convert" });   // a tile that opens more tiles, and one inside it
+            shots.Add(new[] { "Actions", "dark", "WebP" });
             foreach (var shot in shots)
             {
                 string p = shot[0];
                 w.PreviewTheme(shot[1]);
+                SettingsWindow.PreviewAction = shot.Length > 2 ? shot[2] : null;
                 w.ShowPage(p);
                 var root = w.DetachRoot();
                 root.Measure(new Size(920, 1100));
@@ -48,7 +51,7 @@ namespace DropDeck
                 bmp.Render(root);
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(bmp));
-                using (var f = File.Create(Path.Combine(outDir, "settings-" + p.ToLowerInvariant().Replace(' ', '-') + (shot[1] == "light" ? "-light" : "") + ".png"))) enc.Save(f);
+                using (var f = File.Create(Path.Combine(outDir, "settings-" + p.ToLowerInvariant().Replace(' ', '-') + (shot[1] == "light" ? "-light" : "") + (shot.Length > 2 ? "-" + shot[2].ToLowerInvariant() : "") + ".png"))) enc.Save(f);
             }
         }
     }
@@ -75,8 +78,9 @@ namespace DropDeck
         readonly Dictionary<string, RadioButton> nav = new Dictionary<string, RadioButton>();
         string page;
         int segN;
-        int selAction;
-        ActionDef undoAction; int undoIndex = -1;
+        ActionDef selAction;
+        internal static string PreviewAction;   // CI: the action to show
+        ActionDef undoAction; int undoIndex = -1; List<ActionDef> undoList;
         bool stacked;   // narrow editor column: labels above their fields
 
         public SettingsWindow(string path)
@@ -781,7 +785,7 @@ namespace DropDeck
                 var dp = new DockPanel();
                 var undo = Btn("Undo", true, delegate
                 {
-                    cfg.actions.Insert(Math.Min(undoIndex, cfg.actions.Count), undoAction);
+                    undoList.Insert(Math.Min(undoIndex, undoList.Count), undoAction);
                     undoAction = null;
                     Changed();
                     ShowPage("Folders");
@@ -795,17 +799,18 @@ namespace DropDeck
             }
             var c = Card();
             int shown = 0;
-            foreach (var a in cfg.actions)
+            foreach (var a in Menus.All(cfg.actions).ToList())
             {
-                if (!HasFolder(a)) continue;
+                if (Menus.IsMenu(a) || !HasFolder(a)) continue;
                 var act = a;
                 var line = new StackPanel { Orientation = Orientation.Horizontal };
                 line.Children.Add(FolderBox(a.dest, v => act.dest = v, 260));
                 var del = Btn("", false, delegate
                 {
-                    undoIndex = cfg.actions.IndexOf(act);
+                    undoList = Menus.Siblings(cfg.actions, act);
+                    undoIndex = undoList.IndexOf(act);
                     undoAction = act;
-                    cfg.actions.Remove(act);
+                    undoList.Remove(act);
                     Changed();
                     ShowPage("Folders");
                 });
@@ -813,7 +818,7 @@ namespace DropDeck
                 del.ToolTip = "Remove this target";
                 del.Margin = new Thickness(6, 0, 0, 0);
                 line.Children.Add(del);
-                Row(c, a.name ?? a.type, TypeLabel(a), line);
+                Row(c, Menus.FullName(a, a.type), TypeLabel(a), line);
                 shown++;
             }
             if (shown == 0) Row(c, "No actions use a folder yet", null, null);
@@ -870,61 +875,84 @@ namespace DropDeck
             grid.Children.Add(editor);
             pageHost.Children.Add(grid);
 
-            Action fill = null;
-            Action<int> select = null;
+            // tiles that open more tiles unfold in the list while they (or one of theirs) are selected
+            var rows = new List<ActionDef>();
+            bool filling = false;
+            Action fill = null, edit = null;
             fill = delegate
             {
+                filling = true;
+                if (selAction == null || !Menus.All(cfg.actions).Contains(selAction)) selAction = cfg.actions.FirstOrDefault();
+                rows = Menus.Rows(cfg.actions, selAction);
                 list.Items.Clear();
-                foreach (var a in cfg.actions) list.Items.Add(ActionItem(a));
-                if (selAction >= cfg.actions.Count) selAction = cfg.actions.Count - 1;
-                if (selAction >= 0) list.SelectedIndex = selAction;
+                foreach (var a in rows) list.Items.Add(ActionItem(a));
+                list.SelectedIndex = rows.IndexOf(selAction);
+                filling = false;
+                if (list.SelectedItem != null) list.ScrollIntoView(list.SelectedItem);
             };
-            select = idx =>
+            edit = delegate
             {
                 editor.Children.Clear();
-                if (idx < 0 || idx >= cfg.actions.Count) return;
-                selAction = idx;
-                BuildEditor(editor, cfg.actions[idx], delegate { int keep = list.SelectedIndex; list.Items[keep] = ActionItem(cfg.actions[keep]); list.SelectedIndex = keep; });
+                if (selAction == null) return;
+                BuildEditor(editor, selAction, delegate
+                {
+                    int keep = rows.IndexOf(selAction);
+                    if (keep < 0) return;
+                    filling = true;
+                    list.Items[keep] = ActionItem(selAction);
+                    list.SelectedIndex = keep;
+                    filling = false;
+                }, delegate { fill(); edit(); });
             };
-            list.SelectionChanged += delegate { if (list.SelectedIndex >= 0 && list.SelectedIndex != selAction) select(list.SelectedIndex); };
+            list.SelectionChanged += delegate
+            {
+                if (filling || list.SelectedIndex < 0 || rows[list.SelectedIndex] == selAction) return;
+                selAction = rows[list.SelectedIndex];
+                // refill once the list is done with this click: other rows fold and unfold
+                Dispatcher.BeginInvoke((Action)delegate { fill(); edit(); });
+            };
+            Action<ActionDef, List<ActionDef>, int> add = (a, into, at) =>
+            {
+                into.Insert(Math.Max(0, Math.Min(at, into.Count)), a);
+                selAction = a; fill(); edit(); Changed();
+            };
 
             bar.Children.Add(Btn("Add", true, delegate
             {
-                cfg.actions.Add(new ActionDef { name = "New action", icon = "star", type = "copy", match = new List<string> { "any" } });
-                selAction = cfg.actions.Count - 1; fill(); select(selAction); Changed();
+                // inside a menu when one (or one of its tiles) is selected
+                var menu = Menus.IsMenu(selAction) ? selAction : selAction == null ? null : selAction.up;
+                var a = new ActionDef { name = "New action", icon = "star", type = "copy", match = menu == null ? new List<string> { "any" } : null, up = menu };
+                if (menu != null && menu.sub == null) menu.sub = new List<ActionDef>();
+                var into = menu == null ? cfg.actions : menu.sub;
+                add(a, into, into.Count);
+            }));
+            bar.Children.Add(Btn("Add menu", false, delegate
+            {
+                add(new ActionDef { name = "New menu", icon = "layers", type = "menu", sub = new List<ActionDef>() }, cfg.actions, cfg.actions.Count);
             }));
             bar.Children.Add(Btn("Duplicate", false, delegate
             {
-                if (selAction < 0) return;
-                var s = cfg.actions[selAction];
-                var d = new ActionDef { name = s.name + " copy", icon = s.icon, type = s.type, match = s.match == null ? null : new List<string>(s.match), on = s.on, dest = s.dest,
-                                        exe = s.exe, args = s.args, perFile = s.perFile, ask = s.ask, outName = s.outName, showWindow = s.showWindow, color = s.color, hint = s.hint };
-                cfg.actions.Insert(selAction + 1, d);
-                selAction++; fill(); select(selAction); Changed();
+                if (selAction == null) return;
+                var d = Menus.Clone(selAction);
+                d.name = selAction.name + " copy";
+                var l = Menus.Siblings(cfg.actions, selAction);
+                add(d, l, l.IndexOf(selAction) + 1);
             }));
             bar.Children.Add(Btn("Delete", false, delegate
             {
-                if (selAction < 0 || cfg.actions.Count == 0) return;
-                cfg.actions.RemoveAt(selAction);
-                if (selAction >= cfg.actions.Count) selAction = cfg.actions.Count - 1;
-                fill(); select(selAction); Changed();
+                if (selAction == null) return;
+                var l = Menus.Siblings(cfg.actions, selAction);
+                int at = l.IndexOf(selAction);
+                l.RemoveAt(at);
+                selAction = l.Count > 0 ? l[Math.Min(at, l.Count - 1)] : selAction.up;
+                fill(); edit(); Changed();
             }));
-            bar.Children.Add(Btn("↑", false, delegate
-            {
-                if (selAction <= 0) return;
-                var a = cfg.actions[selAction]; cfg.actions.RemoveAt(selAction); cfg.actions.Insert(--selAction, a);
-                fill(); Changed();
-            }));
-            bar.Children.Add(Btn("↓", false, delegate
-            {
-                if (selAction < 0 || selAction >= cfg.actions.Count - 1) return;
-                var a = cfg.actions[selAction]; cfg.actions.RemoveAt(selAction); cfg.actions.Insert(++selAction, a);
-                fill(); Changed();
-            }));
+            bar.Children.Add(Btn("↑", false, delegate { if (selAction != null && Menus.Move(cfg.actions, selAction, -1)) { fill(); Changed(); } }));
+            bar.Children.Add(Btn("↓", false, delegate { if (selAction != null && Menus.Move(cfg.actions, selAction, 1)) { fill(); Changed(); } }));
 
-            if (selAction < 0 && cfg.actions.Count > 0) selAction = 0;
+            if (PreviewAction != null) selAction = Menus.All(cfg.actions).FirstOrDefault(x => x.name == PreviewAction);
             fill();
-            select(selAction);
+            edit();
         }
 
         UIElement ActionItem(ActionDef a)
@@ -933,9 +961,11 @@ namespace DropDeck
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
             g.ColumnDefinitions.Add(new ColumnDefinition());
             var circle = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), HorizontalAlignment = HorizontalAlignment.Left };
-            if (!string.IsNullOrEmpty(a.color)) circle.Background = new SolidColorBrush(ToColor(a.color, "#0A84FF"));
+            string color = Menus.ColorOf(a);
+            if (a.up != null) { circle.Width = circle.Height = 24; circle.CornerRadius = new CornerRadius(12); g.Margin = new Thickness(18, 0, 0, 0); }
+            if (!string.IsNullOrEmpty(color)) circle.Background = new SolidColorBrush(ToColor(color, "#0A84FF"));
             else circle.SetResourceReference(Border.BackgroundProperty, "Accent");
-            var ci = Ico(Glyphs.Get(a.icon, null), 15, Brushes.White);
+            var ci = Ico(Glyphs.Get(Menus.IconOf(a), null), a.up != null ? 13 : 15, Brushes.White);
             ci.HorizontalAlignment = HorizontalAlignment.Center;
             ci.VerticalAlignment = VerticalAlignment.Center;
             circle.Child = ci;
@@ -951,7 +981,14 @@ namespace DropDeck
         static string TypeLabel(ActionDef a)
         {
             string t = (a.type ?? "").ToLowerInvariant();
-            string what = a.match == null || a.match.Count == 0 ? "anything" : string.Join(", ", a.match);
+            string what = a.match != null && a.match.Count > 0 ? string.Join(", ", a.match) : a.up != null ? "" : "anything";
+            if (Menus.IsMenu(a)) { int n = a.sub == null ? 0 : a.sub.Count; return "Opens " + n + (n == 1 ? " tile" : " tiles"); }
+            string l = TypeLabel(a, t, what);
+            return what.Length == 0 && l.EndsWith(" · ") ? l.Substring(0, l.Length - 3) : l;
+        }
+
+        static string TypeLabel(ActionDef a, string t, string what)
+        {
             switch (t)
             {
                 case "copy": return "Copy (robocopy) · " + what;
@@ -967,7 +1004,7 @@ namespace DropDeck
             return t;
         }
 
-        void BuildEditor(StackPanel host, ActionDef a, Action refresh)
+        void BuildEditor(StackPanel host, ActionDef a, Action refresh, Action rebuild)
         {
             loading = true;
             stacked = true;
@@ -978,16 +1015,31 @@ namespace DropDeck
             iconRow.Children.Add(preview);
             iconRow.Children.Add(Field(a.icon, 140, v => { a.icon = v; preview.Content = Ico(Glyphs.Get(v, null), 18, P("Text")); refresh(); }));
             Row(c, "Icon", "copy, move, folder, zip, backup, image, video, movie, music, download, convert, link, save, cloud, server, terminal, star…", iconRow);
-            var types = new[] { "copy", "move", "run", "launch", "copyPath", "saveText", "saveImage", "openUrl", "openFolder" };
-            var typeNames = new[] { "Copy", "Move", "Run a program", "Open with a program", "Copy path", "Save text", "Save picture", "Open link", "Open folder" };
+            bool menu = Menus.IsMenu(a);
+            var types = new[] { "copy", "move", "run", "launch", "copyPath", "saveText", "saveImage", "openUrl", "openFolder", "menu" };
+            var typeNames = new[] { "Copy", "Move", "Run a program", "Open with a program", "Copy path", "Save text", "Save picture", "Open link", "Open folder", "Open more tiles" };
             var typeBox = new WrapPanel();
             string grp = "type" + (segN++);
             for (int k = 0; k < types.Length; k++)
             {
                 string tv = types[k];
                 var rb = new RadioButton { Content = typeNames[k], GroupName = grp, Style = (Style)res["RadioChip"], IsChecked = string.Equals(tv, a.type, StringComparison.OrdinalIgnoreCase) };
-                rb.Click += delegate { a.type = tv; refresh(); Changed(); };
+                rb.Click += delegate { bool was = Menus.IsMenu(a); a.type = tv; if (was != Menus.IsMenu(a)) rebuild(); else refresh(); Changed(); };
                 typeBox.Children.Add(rb);
+            }
+            var menus = cfg.actions.Where(x => Menus.IsMenu(x) && x != a).ToList();
+            if (!menu && menus.Count > 0)
+            {
+                var inBox = new WrapPanel();
+                string ig = "in" + (segN++);
+                foreach (var m0 in new ActionDef[] { null }.Concat(menus))
+                {
+                    var m = m0;
+                    var rb = new RadioButton { Content = m == null ? "None" : m.name ?? "(unnamed)", GroupName = ig, Style = (Style)res["RadioChip"], IsChecked = a.up == m };
+                    rb.Click += delegate { Menus.PutIn(cfg.actions, a, m); rebuild(); Changed(); };
+                    inBox.Children.Add(rb);
+                }
+                Row(c, "Inside", null, inBox);
             }
             Row(c, "Does", "Copy and Move use robocopy. Run waits and shows progress; Open with a program just starts it.", typeBox);
             Row(c, "Shows for", "image, video, audio, archive, document, folder, file, any, text, url, ytdlp, fileurl, magnet or .ext, comma-separated",
@@ -999,18 +1051,21 @@ namespace DropDeck
             string on = string.IsNullOrEmpty(a.on) ? "both" : a.on.ToLowerInvariant();
             Row(c, "When", null, Seg(new[] { "Both", "Dragging", "Copying" }, new[] { "both", "drag", "clipboard" }, on, v => a.on = v == "both" ? null : v));
 
-            Caption("Where & how", host);
-            c = Card(host);
-            Row(c, "Folder", "Destination, or where outputs go (empty = next to the file)", FolderBox(a.dest, v => a.dest = v, 230));
-            Row(c, "Program", "7z, ffmpeg, yt-dlp or a full path (for “run”)", Field(a.exe, 230, v => { a.exe = v; refresh(); }));
-            var args = new TextBox { Text = a.args ?? "", AcceptsReturn = false, TextWrapping = TextWrapping.Wrap, MinHeight = 58, VerticalContentAlignment = VerticalAlignment.Top,
-                                     FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12 };
-            args.TextChanged += delegate { if (loading) return; a.args = args.Text; Changed(); };
-            WideRow(c, "Arguments", "{file} {files} {out:.jpg} {url} {dest} {date} {computer} … ({file}, {files}, {out:…}, {url} come quoted)", args);
-            Row(c, "Run once per file", null, Toggle(a.perFile, v => { a.perFile = v; refresh(); }));
-            Row(c, "Ask where to put it", "Each time: choose a folder (or the file name, for an {out:…} result)", Toggle(a.ask, v => { a.ask = v; refresh(); }));
-            Row(c, "Output name", "Used by {out:…}. Default {stem} per file, {first} for a batch", Field(a.outName, 230, v => a.outName = string.IsNullOrWhiteSpace(v) ? null : v));
-            Row(c, "Show a console window", "Instead of the progress ring", Toggle(a.showWindow, v => a.showWindow = v));
+            if (!menu)
+            {
+                Caption("Where & how", host);
+                c = Card(host);
+                Row(c, "Folder", "Destination, or where outputs go (empty = next to the file)", FolderBox(a.dest, v => a.dest = v, 230));
+                Row(c, "Program", "7z, ffmpeg, yt-dlp or a full path (for “run”)", Field(a.exe, 230, v => { a.exe = v; refresh(); }));
+                var args = new TextBox { Text = a.args ?? "", AcceptsReturn = false, TextWrapping = TextWrapping.Wrap, MinHeight = 58, VerticalContentAlignment = VerticalAlignment.Top,
+                                         FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12 };
+                args.TextChanged += delegate { if (loading) return; a.args = args.Text; Changed(); };
+                WideRow(c, "Arguments", "{file} {files} {out:.jpg} {url} {dest} {date} {computer} … ({file}, {files}, {out:…}, {url} come quoted)", args);
+                Row(c, "Run once per file", null, Toggle(a.perFile, v => { a.perFile = v; refresh(); }));
+                Row(c, "Ask where to put it", "Each time: choose a folder (or the file name, for an {out:…} result)", Toggle(a.ask, v => { a.ask = v; refresh(); }));
+                Row(c, "Output name", "Used by {out:…}. Default {stem} per file, {first} for a batch", Field(a.outName, 230, v => a.outName = string.IsNullOrWhiteSpace(v) ? null : v));
+                Row(c, "Show a console window", "Instead of the progress ring", Toggle(a.showWindow, v => a.showWindow = v));
+            }
 
             Caption("Look", host);
             c = Card(host);
@@ -1019,13 +1074,13 @@ namespace DropDeck
             var sw = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 8, 0) };
             Action paint = delegate
             {
-                if (string.IsNullOrEmpty(a.color)) sw.SetResourceReference(Border.BackgroundProperty, "Accent");
-                else sw.Background = new SolidColorBrush(ToColor(a.color, "#0A84FF"));
+                if (string.IsNullOrEmpty(Menus.ColorOf(a))) sw.SetResourceReference(Border.BackgroundProperty, "Accent");
+                else sw.Background = new SolidColorBrush(ToColor(Menus.ColorOf(a), "#0A84FF"));
             };
             paint();
             colRow.Children.Add(sw);
             colRow.Children.Add(Field(a.color, 110, v => { a.color = string.IsNullOrWhiteSpace(v) ? null : v.Trim(); paint(); refresh(); }));
-            Row(c, "Color", "#RRGGBB (empty = accent color)", colRow);
+            Row(c, "Color", a.up != null ? "#RRGGBB (empty = the menu's color)" : "#RRGGBB (empty = accent color)", colRow);
             stacked = false;
             loading = false;
         }
@@ -1478,7 +1533,7 @@ namespace DropDeck
             c = Card();
             WideRow(c, "Extra robocopy options", "Added to every copy/move", Field(cfg.robocopyFlags, double.NaN, v => cfg.robocopyFlags = v));
 
-            Caption("Video (To MP4)");
+            Caption("Video (MP4)");
             c = Card();
             var vStatus = new TextBlock { Foreground = P("Faint"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), MaxWidth = 440 };
             Action showVideo = delegate
@@ -1489,7 +1544,7 @@ namespace DropDeck
                 var r = VideoProbe.Peek(ff, codec);
                 vStatus.Text = r != null ? VideoProbe.Describe(r, codec, cfg.video.cpuOnly)
                              : cfg.video.cpuOnly ? "Using the CPU (" + VideoEncoders.Cpu(codec).Encoder + ")"
-                             : "Not checked yet: DropDeck tests the graphics card the first time you use To MP4, or now with Check now.";
+                             : "Not checked yet: DropDeck tests the graphics card the first time you make an MP4, or now with Check now.";
             };
             Row(c, "Codec", "HEVC: about half the size at the same quality. H.264: plays on everything, older TVs and phones too.",
                 Seg(new[] { "HEVC (H.265)", "H.264" }, new[] { "hevc", "h264" }, cfg.video.codec, v => { cfg.video.codec = v; showVideo(); }));

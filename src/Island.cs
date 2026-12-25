@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace DropDeck
 {
-    enum Mode { Idle, Peek, Drag, DragOver, Clip, ClipOpen, Alert, Done, Ring, Soon, Menu }
+    enum Mode { Idle, Peek, Drag, DragOver, Pick, Clip, ClipOpen, Alert, Done, Ring, Soon, Menu }
 
     /// <summary>Damped spring (slight overshoot) for the island's morphing shape.</summary>
     sealed class Spring
@@ -80,6 +80,7 @@ namespace DropDeck
         readonly List<float> collYs = new List<float>();
         readonly HashSet<DropColl> collExpanded = new HashSet<DropColl>();
         DropColl collPurge; DateTime collPurgeArm, collCheckedAt;
+        DropColl collMenuIn; ActionDef collMenu;     // an opened action (Convert …) of a collection
         NoteEditor nameEditor;
         bool notesForced;            // opened with the quick setting while empty
         float notesY = -1;
@@ -107,7 +108,7 @@ namespace DropDeck
         double lastT;
 
         Content content;
-        List<ActionDef> acts = new List<ActionDef>();
+        List<ActionDef> acts = new List<ActionDef>();   // the tiles on show: the ones that fit the content, or the ones inside an opened tile
         readonly List<Hit> hits = new List<Hit>();
         readonly Dictionary<string, float> hl = new Dictionary<string, float>();
         string hoverId;
@@ -154,6 +155,7 @@ namespace DropDeck
             };
             poll.Tick += delegate { OnPoll(); };
             dwellT.Tick += delegate { dwellT.Stop(); OnDwell(); };
+            subT.Tick += delegate { subT.Stop(); SubDwell(); };
             endDragT.Tick += delegate { endDragT.Stop(); if (Mode == Mode.Drag || Mode == Mode.DragOver) SetMode(Mode.Idle); };
             alarmSaveT.Tick += delegate { alarmSaveT.Stop(); AlarmStore.Save(alarms); alarmsStamp = StampOf(AlarmStore.FilePath); };
             osdT.Tick += delegate
@@ -501,7 +503,7 @@ namespace DropDeck
             endDragT.Stop();
             EnsureScreen(Screen.FromPoint(cur), false);
             content = null;
-            acts = new List<ActionDef>();
+            SetActs(new List<ActionDef>(), "drag");
             SetMode(Mode.Drag);
         }
 
@@ -655,7 +657,7 @@ namespace DropDeck
         {
             clipHidden = dismissedSeq != 0 && SafeSeq() == dismissedSeq;
             content = clipHidden ? null : Content.FromClipboard(cfg);
-            acts = content == null ? new List<ActionDef>() : app.ActionsFor(content, "clipboard");
+            SetActs(content == null ? new List<ActionDef>() : app.ActionsFor(content, "clipboard"), "clipboard");
             graceUntil = fromTray ? DateTime.Now.AddSeconds(5) : DateTime.MinValue;
             stats.Sample(true, WantsNet());
         }
@@ -690,15 +692,15 @@ namespace DropDeck
         public void ShowClipboard(Content c)
         {
             clipHidden = false;
-            if (Mode == Mode.Drag || Mode == Mode.DragOver || Mode == Mode.ClipOpen) return;
+            if (Mode == Mode.Drag || Mode == Mode.DragOver || Mode == Mode.Pick || Mode == Mode.ClipOpen) return;
             if (fullscreen && cfg.hideInFullscreen) return;
             if (Mode == Mode.Peek)
             {
-                content = c; acts = app.ActionsFor(c, "clipboard"); Relayout(); return;
+                content = c; SetActs(app.ActionsFor(c, "clipboard"), "clipboard"); Relayout(); return;
             }
             if (cfg.clipboard.seconds <= 0) return;
             content = c;
-            acts = app.ActionsFor(c, "clipboard");
+            SetActs(app.ActionsFor(c, "clipboard"), "clipboard");
             clipUntil = DateTime.Now.AddSeconds(cfg.clipboard.seconds);
             SetMode(Mode.Clip);
         }
@@ -786,16 +788,17 @@ namespace DropDeck
             else if (m == Mode.Idle && Pinned && !osdFromPin) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
             Mode = m;
             hoverId = null;
+            subT.Stop();
             ghost = false;
             outsideSince = DateTime.MinValue;
             if (m == Mode.Idle || m == Mode.Alert)
             {
                 EnsureScreen(HomeScreen(), false);
-                if (m == Mode.Idle) { acts = new List<ActionDef>(); content = null; }
+                if (m == Mode.Idle) { SetActs(new List<ActionDef>(), "clipboard"); content = null; }
             }
             // the 50 ms cursor check (hover, leaving closes it) only where it does something; Alert, Ring and Soon
             // take clicks through the window itself, so they needn't wake up 20 times a second for as long as they show
-            bool tracks = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Done || m == Mode.Menu;
+            bool tracks = m == Mode.Peek || m == Mode.Clip || m == Mode.ClipOpen || m == Mode.Pick || m == Mode.Done || m == Mode.Menu;
             if (tracks) poll.Start(); else poll.Stop();
             if (m != Mode.Idle) { lastBusy = DateTime.Now; trimmed = false; }
             SetClickThrough(m == Mode.Idle);
@@ -803,6 +806,109 @@ namespace DropDeck
             if (m == Mode.Idle) stealthNear = cfg.island.stealth && InHookZone(Cursor.Position.X, Cursor.Position.Y);   // just closed under the mouse: stays until it moves away
             Relayout();
         }
+
+        // ---- tiles that open more tiles (Convert → JPG, PNG …) ----------------------------------------------
+        // Dragging: rest on such a tile and its tiles take the place of the others; rest on the header to go back.
+        // Dropping on it works too: the island stays open and the choice is a click. Clipboard: click, click the header to go back.
+
+        readonly List<ActionDef> subPath = new List<ActionDef>();       // the opened tile (and the ones it's inside of)
+        readonly List<List<ActionDef>> subBackActs = new List<List<ActionDef>>();   // what was on show before each
+        string actsSource = "clipboard";                                // drag | clipboard: which tiles fit
+        float subMinW, subMinH;                                         // while one is open the island never shrinks away from under the mouse
+        double subStart = -10;
+        bool subGuard; Point subGuardAt; DateTime subGuardUntil;        // the tiles changed under the mouse: it has to move before one of the new ones counts
+        const int SubDwellMs = 400;
+        readonly Timer subT = new Timer { Interval = SubDwellMs };
+        internal Action<ActionDef, Content> RunHook;                    // tests
+
+        void SetActs(List<ActionDef> l, string source)
+        {
+            subPath.Clear(); subBackActs.Clear();
+            subMinW = subMinH = 0;
+            subGuard = false;
+            actsSource = source;
+            ShowActs(l);
+        }
+
+        void ShowActs(List<ActionDef> l)
+        {
+            foreach (var a in l)
+                if (Menus.IsMenu(a)) a.inside = string.Join(" · ", SubsOf(a).Select(s => s.name ?? s.type).ToArray());
+            acts = l;
+        }
+
+        List<ActionDef> SubsOf(ActionDef menu)
+        {
+            var l = Menus.Fitting(menu.sub, content, actsSource);
+            return actsSource == "drag" ? ExpandCollect(l) : l;
+        }
+
+        ActionDef OpenedSub { get { return subPath.Count > 0 ? subPath[subPath.Count - 1] : null; } }
+
+        /// <summary>Shows the tiles inside tile <paramref name="i"/> (no layout yet). False when it isn't one that opens.</summary>
+        bool EnterSub(int i)
+        {
+            if (i < 0 || i >= acts.Count || content == null || !Menus.IsMenu(acts[i])) return false;
+            var l = SubsOf(acts[i]);
+            if (l.Count == 0) return false;
+            var h = hits.FirstOrDefault(x => x.Tile == i);
+            var first = hits.FirstOrDefault(x => x.Tile == 0);
+            // room for the tile that was clicked or hovered, so the mouse is still over the island (and over tiles, not the header)
+            if (h != null && first != null) subMinH = Math.Max(subMinH, cfg.Bottom ? th - h.R.Y + first.R.Y : h.R.Bottom + 16);
+            subMinW = Math.Max(subMinW, tw);
+            subPath.Add(acts[i]);
+            subBackActs.Add(acts);
+            ShowActs(l);
+            return true;
+        }
+
+        void OpenSub(int i, Point mouse) { if (EnterSub(i)) SwapTiles(mouse); }
+
+        void SubBack(Point mouse)
+        {
+            if (subPath.Count == 0) return;
+            var l = subBackActs[subBackActs.Count - 1];
+            subPath.RemoveAt(subPath.Count - 1); subBackActs.RemoveAt(subBackActs.Count - 1);
+            subMinH = cfg.Bottom ? th : 0;   // the header is where the mouse is: at the bottom of the screen the island keeps its height under it
+            subMinW = tw;
+            ShowActs(l);
+            SwapTiles(mouse);
+        }
+
+        void SwapTiles(Point mouse)
+        {
+            subT.Stop();
+            hoverId = null;
+            hl.Clear();
+            subGuard = true; subGuardAt = mouse; subGuardUntil = DateTime.Now.AddMilliseconds(250);
+            subStart = watch.Elapsed.TotalSeconds;
+            Relayout();
+            Animate(0.25);
+        }
+
+        /// <summary>The tiles just changed and the mouse hasn't moved since: what's under it now wasn't aimed at.</summary>
+        bool SubGuarded(Point mouse)
+        {
+            if (!subGuard) return false;
+            float dx = mouse.X - subGuardAt.X, dy = mouse.Y - subGuardAt.Y, d = 6 * scale;
+            if (dx * dx + dy * dy > d * d) subGuard = false;
+            return subGuard;
+        }
+
+        /// <summary>A drag rested on a tile that opens, or on the header of an opened one.</summary>
+        void SubDwell()
+        {
+            if (Mode != Mode.DragOver || hoverId == null) return;
+            if (hoverId == "sub-back") { SubBack(dragAt); return; }
+            var h = hits.FirstOrDefault(x => x.Id == hoverId);
+            if (h != null && h.Tile >= 0) OpenSub(h.Tile, dragAt);
+        }
+
+        Point dragAt;
+
+        float SubAlpha() { return Ease((watch.Elapsed.TotalSeconds - subStart) / 0.18); }
+
+        void RunTile(ActionDef a, Content c) { if (RunHook != null) RunHook(a, c); else app.Jobs.Run(a, c); }
 
         void Relayout()
         {
@@ -975,7 +1081,11 @@ namespace DropDeck
 
         void Arrange()
         {
-            if (Mode != arrangedMode) { arrangedMode = Mode; contentStart = watch.Elapsed.TotalSeconds; }
+            if (Mode != arrangedMode)
+            {
+                if (!(arrangedMode == Mode.DragOver && Mode == Mode.Pick)) contentStart = watch.Elapsed.TotalSeconds;   // dropped on a tile that opens: same picture, no fade
+                arrangedMode = Mode;
+            }
             hits.Clear();
             switch (Mode)
             {
@@ -994,16 +1104,18 @@ namespace DropDeck
                     tw = Clamp(w, 240, Math.Min(520, MaxW)); th = 52; tr = 26; break;
                 }
                 case Mode.DragOver:
+                case Mode.Pick:
                 case Mode.ClipOpen:
                 {
                     int cols = Math.Max(1, Math.Min(cfg.columns, Math.Max(1, acts.Count)));
                     while (cols > 1 && (MaxW - 32 - (cols - 1) * 8) / cols < 64) cols--;   // only when they'd be too small to read
                     float gridW = cols * 128 + (cols - 1) * 8;
-                    tw = Math.Min(MaxW, Math.Max(340, gridW + 32));
+                    tw = Math.Min(MaxW, Math.Max(subMinW, Math.Max(340, gridW + 32)));
                     float gh = LayoutTiles(68, cols);
-                    th = 68 + (acts.Count > 0 ? gh : 30) + 16;
+                    th = Math.Max(subMinH, 68 + (acts.Count > 0 ? gh : 30) + 16);
                     tr = 28;
-                    if (Mode == Mode.ClipOpen) hits.Add(new Hit { Id = "dismiss", R = new RectangleF(tw - 46, 15, 30, 30) });
+                    if (subPath.Count > 0) hits.Add(new Hit { Id = "sub-back", R = new RectangleF(10, 10, tw - (Mode == Mode.DragOver ? 20 : 62), 50) });
+                    if (Mode != Mode.DragOver) hits.Add(new Hit { Id = "dismiss", R = new RectangleF(tw - 46, 15, 30, 30) });
                     break;
                 }
                 case Mode.Peek: LayoutPeek(); break;
@@ -1455,12 +1567,19 @@ namespace DropDeck
                 if (!fit.Any(x => x.ask && string.Equals(x.type, "move", StringComparison.OrdinalIgnoreCase)))
                     al.Add(new ActionDef { name = "Move to…", icon = "move", type = "move", ask = true, color = "#FF9F0A" });
                 al.AddRange(fit);
+                var open = collMenuIn == col ? fit.FirstOrDefault(x => x == collMenu) : null;
+                if (open != null)
+                {
+                    // one of them opened: its choices, after a way back
+                    al = new List<ActionDef> { new ActionDef { name = open.name, icon = "chevron-left", type = "back", color = Menus.ColorOf(open) } };
+                    al.AddRange(Menus.Fitting(open.sub, Content.FromPaths(col.paths), "drag").Where(x => !string.Equals(x.type, "collect", StringComparison.OrdinalIgnoreCase)));
+                }
                 collActs.Add(al);
                 float ax = 16;
                 y += 4;
                 for (int i = 0; i < al.Count; i++)
                 {
-                    float w = 38 + M(al[i].name ?? al[i].type ?? "", T.Small) + 22;
+                    float w = 38 + M(al[i].name ?? al[i].type ?? "", T.Small) + (Menus.IsMenu(al[i]) ? 32 : 22);
                     if (ax + w > tw - 16 && ax > 16) { ax = 16; y += 36; }
                     hits.Add(new Hit { Id = "cact" + ci + "_" + i, R = new RectangleF(ax, y, Math.Min(w, tw - 32), 30) });
                     ax += w + 6;
@@ -1486,7 +1605,8 @@ namespace DropDeck
                 int pc = Math.Max(1, Math.Min(cfg.columns, Math.Max(1, acts.Count)));   // same as the drop panel
                 while (pc > 1 && (tw - 32 - (pc - 1) * 8) / pc < 64) pc--;
                 float gh = LayoutTiles(y + 66, pc);
-                th = y + 66 + gh + (acts.Count > 0 ? 16 : 0);
+                th = Math.Max(subMinH, y + 66 + gh + (acts.Count > 0 ? 16 : 0));
+                if (subPath.Count > 0) hits.Add(new Hit { Id = "sub-back", R = new RectangleF(16, y + 16, tw - 32 - 44, 44) });
             }
         }
 
@@ -1867,6 +1987,7 @@ namespace DropDeck
                     case Mode.Clip: DrawClipPill(g, Tg, ca, accent); break;
                     case Mode.Alert: DrawAlert(g, Tg, ca); break;
                     case Mode.DragOver:
+                    case Mode.Pick:
                     case Mode.ClipOpen:
                         DrawHeader(g, Tg, 16, ca, accent);
                         DrawTiles(g, Tg, ca, accent);
@@ -2177,7 +2298,10 @@ namespace DropDeck
         void DrawHeader(Graphics g, RectangleF Tg, float y, float ca, Color accent)
         {
             float cx = Tg.X + 36, cy = Tg.Y + y + 18;
-            if (content != null && content.Kind == Kind.Image && content.Img != null)
+            ca *= SubAlpha();
+            var opened = OpenedSub;
+            if (opened != null) DrawBack(g, Tg, cx, cy, 19, ca, accent);
+            else if (content != null && content.Kind == Kind.Image && content.Img != null)
                 Art(g, content.Img, new RectangleF(cx - 19, cy - 19, 38, 38), 10, ca, accent);
             else
             {
@@ -2186,25 +2310,38 @@ namespace DropDeck
             }
             string title = content != null ? content.Title : "";
             string sub = content != null ? content.Subtitle : "";
-            if (Mode == Mode.DragOver) title = acts.Count > 0 ? "Drop on an action" : title;
+            if (opened != null) { title = opened.name; if (content != null) sub = content.Title + " · " + sub; }
+            else if (Mode == Mode.DragOver) title = acts.Count > 0 ? "Drop on an action" : title;
             else if (Mode == Mode.ClipOpen) title = "Clipboard · " + title;
-            if (Mode == Mode.DragOver && content != null) sub = content.Title + " · " + content.Subtitle;
-            float tW = Tg.Width - (Mode == Mode.ClipOpen ? 116 : 80);
+            if (opened == null && Mode == Mode.DragOver && content != null) sub = content.Title + " · " + content.Subtitle;
+            float tW = Tg.Width - (Mode != Mode.DragOver ? 116 : 80);
             Theme.Text(g, title, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 64, Tg.Y + y, tW, 20));
             Theme.Text(g, sub, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 64, Tg.Y + y + 19, tW, 18));
             if (acts.Count == 0)
                 Theme.Text(g, "No actions match this content", T.Body, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 16, Tg.Y + y + 50, Tg.Width - 32, 24), StringAlignment.Center, false);
         }
 
+        /// <summary>The round back button of an opened tile, in its color; the whole header is the target.</summary>
+        void DrawBack(Graphics g, RectangleF Tg, float cx, float cy, float rad, float ca, Color accent)
+        {
+            var h = hits.FirstOrDefault(x => x.Id == "sub-back");
+            float hi = HL_("sub-back");
+            Color ac = Config.ParseColor(Menus.ColorOf(OpenedSub), accent);
+            if (h != null && hi > 0.01f) Theme.Fill(g, AtTg(Tg, h.R), 18, Theme.A(Color.FromArgb((int)(24 * hi), 255, 255, 255), ca));
+            Theme.Circle(g, cx, cy, rad, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
+            Theme.GlyphAt(g, "chevron-left", rad > 17 ? T.Icon : T.IconSmall, Theme.A(Color.White, ca), cx - 1, cy);
+        }
+
         void DrawTiles(Graphics g, RectangleF Tg, float ca, Color accent)
         {
+            ca *= SubAlpha();
             foreach (var h in hits)
             {
                 if (h.Tile < 0 || h.Tile >= acts.Count) continue;
                 var a = acts[h.Tile];
                 float hi = HL_(h.Id);
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
-                Color ac = Config.ParseColor(a.color, accent);
+                Color ac = Config.ParseColor(Menus.ColorOf(a), accent);
                 var st = g.Save();
                 Theme.Fill(g, r, 18, Theme.A(Theme.Mix(Color.FromArgb(22, 255, 255, 255), Color.FromArgb(70, ac.R, ac.G, ac.B), hi), ca));
                 if (hi > 0.01f)
@@ -2214,19 +2351,28 @@ namespace DropDeck
                 {
                     // narrow (many per row): icon and name centered, the hint scrolls under it
                     Theme.Circle(g, r.X + r.Width / 2, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
-                    Theme.GlyphAt(g, Glyphs.Get(a.icon, null), T.Icon, Theme.A(Color.White, ca), r.X + r.Width / 2, r.Y + 28);
+                    Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.Icon, Theme.A(Color.White, ca), r.X + r.Width / 2, r.Y + 28);
                     Theme.Text(g, a.name ?? a.type, T.Small, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 4, r.Y + 50, r.Width - 8, 17), StringAlignment.Center, false);
-                    Theme.Text(g, Hint(a), T.Tiny, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 4, r.Y + 67, r.Width - 8, 15), StringAlignment.Center, false);
+                    Theme.Text(g, HintOf(a), T.Tiny, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 4, r.Y + 67, r.Width - 8, 15), StringAlignment.Center, false);
                 }
                 else
                 {
                     Theme.Circle(g, r.X + 28, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
-                    Theme.GlyphAt(g, Glyphs.Get(a.icon, null), T.Icon, Theme.A(Color.White, ca), r.X + 28, r.Y + 28);
+                    Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.Icon, Theme.A(Color.White, ca), r.X + 28, r.Y + 28);
                     Theme.Text(g, a.name ?? a.type, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 12, r.Y + 50, r.Width - 20, 18));
-                    Theme.Text(g, Hint(a), T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 12, r.Y + 67, r.Width - 20, 16));
+                    Theme.Text(g, HintOf(a), T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 12, r.Y + 67, r.Width - 20, 16));
                 }
+                if (Menus.IsMenu(a))   // opens more tiles
+                    Theme.GlyphAt(g, "chevron-right", T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), r.Right - (r.Width < 96 ? 10 : 16), r.Y + (r.Width < 96 ? 14 : 28));
                 g.Restore(st);
             }
+        }
+
+        /// <summary>The small line under a tile's name.</summary>
+        string HintOf(ActionDef a)
+        {
+            if (Menus.IsMenu(a)) return string.IsNullOrEmpty(a.hint) ? a.inside : a.hint;
+            return Hint(a).Replace("{codec}", VideoEncoders.Codec(cfg) == "h264" ? "H.264" : "HEVC");
         }
 
         static string Hint(ActionDef a)
@@ -2480,15 +2626,17 @@ namespace DropDeck
             if (content == null) return;
             float cyy = Tg.Y + clipY;
             Theme.Text(g, "CLIPBOARD", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(Tg.X + 22, cyy, 200, 14));
-            float icx = Tg.X + 38, icy = cyy + 38;
-            if (content.Kind == Kind.Image && content.Img != null) Art(g, content.Img, new RectangleF(icx - 16, icy - 16, 32, 32), 8, ca, accent);
+            float icx = Tg.X + 38, icy = cyy + 38, ha = ca * SubAlpha();
+            var opened = OpenedSub;
+            if (opened != null) DrawBack(g, Tg, icx, icy, 16, ha, accent);
+            else if (content.Kind == Kind.Image && content.Img != null) Art(g, content.Img, new RectangleF(icx - 16, icy - 16, 32, 32), 8, ca, accent);
             else
             {
                 Theme.Circle(g, icx, icy, 16, Theme.A(Theme.Mix(accent, Color.Black, 0.35f), ca));
                 Theme.GlyphAt(g, content.Glyph, T.IconSmall, Theme.A(Color.White, ca), icx, icy);
             }
-            Theme.Text(g, content.Title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 62, cyy + 20, Tg.Width - 124, 18));
-            Theme.Text(g, content.Subtitle, T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 62, cyy + 38, Tg.Width - 124, 16));
+            Theme.Text(g, opened != null ? opened.name : content.Title, T.BodyBold, Theme.A(Theme.Fg, ha), new RectangleF(Tg.X + 62, cyy + 20, Tg.Width - 124, 18));
+            Theme.Text(g, opened != null ? content.Title + " · " + content.Subtitle : content.Subtitle, T.Small, Theme.A(Theme.Sub, ha), new RectangleF(Tg.X + 62, cyy + 38, Tg.Width - 124, 16));
             DrawDismiss(g, Tg, ca, "clipdismiss");
             PM("clipboard head");
             if (acts.Count > 0) DrawTiles(g, Tg, ca, accent);
@@ -3220,16 +3368,22 @@ namespace DropDeck
             if (Mode == Mode.Peek) Relayout();
         }
 
-        /// <summary>While dragging: the Collect tile becomes one tile per collection, plus a new one.</summary>
+        /// <summary>While dragging: with one collection, Collect becomes two tiles (add to it, a new one); with more, it opens them.</summary>
         List<ActionDef> ExpandCollect(List<ActionDef> l)
         {
             var o = new List<ActionDef>();
             foreach (var a in l)
             {
                 if (!string.Equals(a.type, "collect", StringComparison.OrdinalIgnoreCase)) { o.Add(a); continue; }
+                var into = o;
+                if (colls.Count > 1)
+                {
+                    into = new List<ActionDef>();
+                    o.Add(new ActionDef { name = a.name ?? "Collect", icon = a.icon, type = "menu", color = a.color, sub = into });
+                }
                 for (int i = 0; i < colls.Count; i++)
-                    o.Add(new ActionDef { name = colls[i].name, icon = a.icon, type = "collect", dest = i.ToString(), color = a.color, hint = "add to it · " + colls[i].paths.Count + " now" });
-                o.Add(new ActionDef { name = colls.Count == 0 ? (a.name ?? "Collect") : "New collection", icon = a.icon, type = "collect", dest = "new", color = a.color, hint = colls.Count == 0 ? a.hint : "start another" });
+                    into.Add(new ActionDef { name = colls[i].name, icon = a.icon, type = "collect", dest = i.ToString(), color = a.color, hint = "add to it · " + colls[i].paths.Count + " now" });
+                into.Add(new ActionDef { name = colls.Count == 0 ? (a.name ?? "Collect") : "New collection", icon = a.icon, type = "collect", dest = "new", color = a.color, hint = colls.Count == 0 ? a.hint : "start another" });
             }
             return o;
         }
@@ -3307,11 +3461,12 @@ namespace DropDeck
                 var a = al[i];
                 var r = new RectangleF(Tg.X + h.R.X, Tg.Y + h.R.Y, h.R.Width, h.R.Height);
                 float hi = HL_(id);
-                Color ac = Config.ParseColor(a.color, accent);
+                Color ac = Config.ParseColor(Menus.ColorOf(a), accent);
                 Theme.Fill(g, r, 15, Theme.A(Theme.Mix(Color.FromArgb(22, 255, 255, 255), Color.FromArgb(80, ac.R, ac.G, ac.B), hi), ca));
                 Theme.Circle(g, r.X + 15, r.Y + 15, 11, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
-                Theme.GlyphAt(g, Glyphs.Get(a.icon, null), T.Tiny10, Theme.A(Color.White, ca), r.X + 15, r.Y + 15);
+                Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.Tiny10, Theme.A(Color.White, ca), r.X + 15, r.Y + 15);
                 Theme.Text(g, a.name ?? a.type, T.Small, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 32, r.Y, r.Width - 36, r.Height));
+                if (Menus.IsMenu(a)) Theme.GlyphAt(g, "chevron-right", T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), r.Right - 14, r.Y + 15);
             }
         }
 
@@ -3350,7 +3505,17 @@ namespace DropDeck
             }
             if (id.StartsWith("cact") && TwoInts(id.Substring(4), out ci, out k) && ci < colls.Count && ci < collActs.Count && k < collActs[ci].Count)
             {
-                app.Jobs.Run(collActs[ci][k], Content.FromPaths(colls[ci].paths.ToList()));
+                var ca = collActs[ci][k];
+                if (ca.type == "back" || Menus.IsMenu(ca))
+                {
+                    collMenu = ca.type == "back" ? null : ca;
+                    collMenuIn = collMenu == null ? null : colls[ci];
+                    hl.Clear(); hoverId = null;
+                    Relayout();
+                    return true;
+                }
+                collMenu = null; collMenuIn = null;
+                RunTile(ca, Content.FromPaths(colls[ci].paths.ToList()));
                 collCheckedAt = DateTime.MinValue;   // look again soon (a move takes things away)
                 return true;
             }
@@ -3483,7 +3648,7 @@ namespace DropDeck
             RectangleF r = ShapeScreen(true);
             r.Inflate(6 * scale, 6 * scale);
             bool inside = r.Contains(p);
-            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done || Mode == Mode.Menu) UpdateHover(p);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Pick || Mode == Mode.Clip || Mode == Mode.Done || Mode == Mode.Menu) UpdateHover(p);
             switch (Mode)
             {
                 case Mode.Menu:   // the mouse left the menu: back to what it was
@@ -3500,13 +3665,14 @@ namespace DropDeck
                     else if (inside) SetMode(Mode.ClipOpen);
                     else if (DateTime.Now > clipUntil) SetMode(Mode.Idle);
                     break;
+                case Mode.Pick:
                 case Mode.ClipOpen:
                 case Mode.Peek:
                     if (Mode == Mode.Peek && (Pinned || chipDragging || resizeKey != null || quickDragging)) break;   // pinned open, or arranging
                     if (inside) { outsideSince = DateTime.MinValue; graceUntil = DateTime.MinValue; }
                     else if (DateTime.Now < graceUntil) { }
                     else if (outsideSince == DateTime.MinValue) outsideSince = DateTime.Now;
-                    else if ((DateTime.Now - outsideSince).TotalMilliseconds > 450) SetMode(Mode.Idle);
+                    else if ((DateTime.Now - outsideSince).TotalMilliseconds > (Mode == Mode.Pick ? 1500 : 450)) SetMode(Mode.Idle);   // files were dropped: more time to come back
                     break;
             }
         }
@@ -3650,7 +3816,7 @@ namespace DropDeck
                 }
                 if (ow != overWifi) { overWifi = ow; Kick(); }
             }
-            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Clip || Mode == Mode.Done || Mode == Mode.Menu) UpdateHover(Cursor.Position);
+            if (Mode == Mode.Peek || Mode == Mode.ClipOpen || Mode == Mode.Pick || Mode == Mode.Clip || Mode == Mode.Done || Mode == Mode.Menu) UpdateHover(Cursor.Position);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -3735,13 +3901,14 @@ namespace DropDeck
                     return;
                 }
                 case Mode.Peek:
+                case Mode.Pick:
                 case Mode.ClipOpen:
                 {
                     var h = HitAt(ToLogical(sp));
                     if (h == null) return;
                     // Control Center open = arranging: tiles and quick settings only move and resize, they don't act
                     if (ccOpen && (h.Id.StartsWith("stat") || h.Id.StartsWith("act-") || h.Id.StartsWith("q-"))) return;
-                    if (h.Id == "dismiss") { DismissClipboard(); SetMode(Mode.Idle); return; }
+                    if (h.Id == "dismiss") { if (Mode != Mode.Pick) DismissClipboard(); SetMode(Mode.Idle); return; }
                     if (ToolClick(h.Id)) return;
                     if (h.Id.StartsWith("q-"))
                     {
@@ -3788,7 +3955,7 @@ namespace DropDeck
                         DismissClipboard();
                         clipHidden = true;
                         content = null;
-                        acts = new List<ActionDef>();
+                        SetActs(new List<ActionDef>(), "clipboard");
                         Relayout();
                         return;
                     }
@@ -3828,20 +3995,25 @@ namespace DropDeck
                         try { Process.Start(new ProcessStartInfo(dl[di].Root) { UseShellExecute = true }); } catch { }
                         return;
                     }
-                    if (h.Tile >= 0 && h.Tile < acts.Count && content != null)
-                    {
-                        var a = acts[h.Tile]; var c = content;
-                        if (c.IsClipboard) DismissClipboard();   // action taken: don't offer this item again
-                        SetMode(Mode.Idle);
-                        app.Jobs.Run(a, c);
-                        return;
-                    }
+                    if (h.Id == "sub-back") { SubBack(sp); return; }
+                    if (h.Tile >= 0) { TileClick(h.Tile, sp); return; }
                     if (NoteClick(h.Id)) return;
                     if (CollectionClick(h.Id)) return;
                     MediaClick(h, sp);
                     return;
                 }
             }
+        }
+
+        void TileClick(int i, Point mouse)
+        {
+            if (i >= acts.Count || content == null) return;
+            if (DateTime.Now < subGuardUntil) return;   // the second click of a double-click on a tile that opened
+            var a = acts[i]; var c = content;
+            if (Menus.IsMenu(a)) { OpenSub(i, mouse); return; }
+            if (c.IsClipboard) DismissClipboard();   // action taken: don't offer this item again
+            SetMode(Mode.Idle);
+            RunTile(a, c);
         }
 
         void MediaClick(Hit h, Point sp)
@@ -3935,7 +4107,7 @@ namespace DropDeck
             endDragT.Stop();
             if (Mode != Mode.Drag && Mode != Mode.DragOver) EnsureScreen(Screen.FromPoint(new Point(e.X, e.Y)), false);
             content = Content.FromData(e.Data);
-            acts = ExpandCollect(app.ActionsFor(content, "drag"));
+            SetActs(ExpandCollect(app.ActionsFor(content, "drag")), "drag");
             SetMode(Mode.DragOver);
             UpdateDrag(e);
         }
@@ -3954,11 +4126,19 @@ namespace DropDeck
 
         void UpdateDrag(DragEventArgs e)
         {
-            var h = HitAt(ToLogical(new Point(e.X, e.Y)));
-            string id = h != null && h.Tile >= 0 ? h.Id : null;
-            if (id != hoverId) { hoverId = id; Kick(); }
+            dragAt = new Point(e.X, e.Y);
+            var h = HitAt(ToLogical(dragAt));
+            bool tile = h != null && h.Tile >= 0 && h.Tile < acts.Count, still = SubGuarded(dragAt);
+            string id = !still && (tile || (h != null && h.Id == "sub-back")) ? h.Id : null;
+            if (id != hoverId)
+            {
+                hoverId = id;
+                subT.Stop();
+                if (id != null && (!tile || Menus.IsMenu(acts[h.Tile]))) subT.Start();   // rest here to open it (or go back)
+                Kick();
+            }
             // Never report Move: Explorer would delete the originals itself. We do moves via robocopy.
-            if (id == null) e.Effect = DragDropEffects.None;
+            if (!tile) e.Effect = DragDropEffects.None;
             else if ((e.AllowedEffect & DragDropEffects.Copy) != 0) e.Effect = DragDropEffects.Copy;
             else if ((e.AllowedEffect & DragDropEffects.Link) != 0) e.Effect = DragDropEffects.Link;
             else e.Effect = DragDropEffects.None;
@@ -3972,10 +4152,44 @@ namespace DropDeck
             if (h != null && h.Tile >= 0 && h.Tile < acts.Count && c != null)
             {
                 var a = acts[h.Tile];
+                var at = new Point(e.X, e.Y);
                 c.Snapshot(e.Data);
-                BeginInvoke((MethodInvoker)delegate { app.Jobs.Run(a, c); });
+                bool still = SubGuarded(at);   // let go where a tile had just opened: nothing was chosen yet
+                if (still || Menus.IsMenu(a))
+                {
+                    // stay open with what was dropped: the choice is a click now
+                    if (!still) OpenSub(h.Tile, at);
+                    SetMode(Mode.Pick);
+                    return;
+                }
+                BeginInvoke((MethodInvoker)delegate { RunTile(a, c); });
             }
             SetMode(Mode.Idle);
+        }
+
+        // ---- tests: what Windows does during a drag, without a drag source ----
+
+        internal DragDropEffects TestDrag(string what, IDataObject d, Point p)
+        {
+            var e = new DragEventArgs(d, 1, p.X, p.Y, DragDropEffects.All, DragDropEffects.None);
+            if (what == "enter") OnDragEnter(e); else if (what == "over") OnDragOver(e); else if (what == "drop") OnDragDrop(e); else OnDragLeave(e);
+            return e.Effect;
+        }
+
+        internal void TestClick(string name) { int i = acts.FindIndex(a => a.name == name); if (name == null) SubBack(Point.Empty); else TileClick(i, TestPoint(name)); }
+        internal void TestClipOpen(Content c) { content = c; SetActs(app.ActionsFor(c, "clipboard"), "clipboard"); SetMode(Mode.ClipOpen); }
+        internal void TestSettle() { subGuardUntil = DateTime.MinValue; }
+        internal List<string> TestTiles() { return acts.Select(a => a.name).ToList(); }
+        internal string TestOpened { get { return OpenedSub == null ? null : OpenedSub.name; } }
+        internal bool TestInside(Point p) { return ShapeScreen(true).Contains(p); }
+
+        /// <summary>The middle of a tile on the screen (null: the header of an opened one).</summary>
+        internal Point TestPoint(string name)
+        {
+            int i = name == null ? -1 : acts.FindIndex(a => a.name == name);
+            var h = name == null ? hits.First(x => x.Id == "sub-back") : hits.First(x => x.Tile == i);
+            var r = ToScreen(AtTg(Shape(tw, th), h.R));
+            return new Point((int)(r.X + r.Width / 2), (int)(r.Y + r.Height / 2));
         }
 
         // ---- CI preview ----------------------------------------------------------------------
@@ -4067,13 +4281,14 @@ namespace DropDeck
             profT = n;
         }
 
-        public Bitmap Snapshot(Mode m, Content c, MediaInfo mi, float renderScale)
+        public Bitmap Snapshot(Mode m, Content c, MediaInfo mi, float renderScale, string open = null, string hover = null)
         {
             Mode = m;
             content = c;
             media = mi;
             if (mi != null) lastPlaying = DateTime.Now;
-            acts = c == null ? new List<ActionDef>() : m == Mode.DragOver ? ExpandCollect(app.ActionsFor(c, "drag")) : app.ActionsFor(c, "clipboard");
+            bool drag = m == Mode.DragOver || m == Mode.Pick;
+            SetActs(c == null ? new List<ActionDef>() : drag ? ExpandCollect(app.ActionsFor(c, "drag")) : app.ActionsFor(c, "clipboard"), drag ? "drag" : "clipboard");
             hoverId = m == Mode.DragOver && acts.Count > 0 ? "t0" : m == Mode.Peek ? "app" : m == Mode.Done ? "folder" : null;
             hl.Clear();
             if (hoverId != null) hl[hoverId] = 1f;
@@ -4088,6 +4303,12 @@ namespace DropDeck
             scale = renderScale;
             GdiText.Scale = renderScale;
             Arrange();
+            if (open != null && EnterSub(acts.FindIndex(a => a.name == open))) Arrange();   // with one of the tiles opened
+            if (hover != null)
+            {
+                hoverId = hover == "back" ? "sub-back" : "t" + acts.FindIndex(a => a.name == hover);
+                hl.Clear(); hl[hoverId] = 1f;
+            }
             contentStart = watch.Elapsed.TotalSeconds - 10;   // fully faded in
             sw.Snap(); sh.Snap(); sr.Snap();
             sw.V = sw.T = tw; sh.V = sh.T = th; sr.V = sr.T = tr;
@@ -4303,7 +4524,7 @@ namespace DropDeck
                 if (QuickSettings.NightLight) { QuickSettings.NightLight = false; QuickSettings.ApplyNightLight(); }   // leave the screen as we found it
                 animOn = false; marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
-                alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose();
+                alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose(); subT.Dispose();
                 if (surf != null) surf.Dispose();
                 if (fadeLayer != null) fadeLayer.Dispose();
                 T.Dispose();
