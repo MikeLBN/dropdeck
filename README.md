@@ -58,7 +58,7 @@ Some tiles use programs you install yourself. Without them, everything else stil
 | Other downloads, magnets | [aria2](https://aria2.github.io) | `winget install aria2.aria2` |
 | Playing videos and links | [MPC-HC](https://github.com/clsid2/mpc-hc) | `winget install clsid2.mpc-hc` |
 
-**Updates:** DropDeck looks for a new version when it starts and once a day. Install it in **Control Center › About**.
+**Updates:** DropDeck looks for a new version in the [releases here](https://github.com/MikeLBN/dropdeck/releases) when it starts and once a day. Install it in **Control Center › About**.
 
 ## Make it yours
 

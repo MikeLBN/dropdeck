@@ -69,14 +69,14 @@ A tile inside takes `match`, `color` and `icon` from the menu when it has none. 
 
 They work in `dest`, `args` and `outName`.
 
-| | |
+| Placeholder | Meaning |
 |---|---|
 | `{file}`, `{files}` | the file or files, already in quotes |
 | `{out:.jpg}` | a new file in quotes that never overwrites another: the folder, `outName` and this ending. `{out:_small{ext}}` works too |
 | `{path}` `{dir}` `{name}` `{stem}` `{ext}` | parts of the file, with `perFile` |
 | `{first}` `{firstdir}` `{count}` | name and folder of the first file, number of files |
 | `{url}` `{site}` | the link in quotes, and the name of its site |
-| `{dest}` `{date}` `{time}` `{computer}` `{user}` | |
+| `{dest}` `{date}` `{time}` `{computer}` `{user}` | the folder in `dest`, the date and time now, the names of your PC and your account |
 | `{desktop}` `{downloads}` `{documents}` `{pictures}` `{videos}` `{music}` `{temp}` | your folders |
 | `{hwdec}` `{venc}` | for FFmpeg: decoding and encoding with what your PC has. `{venc:h264}` and `{venc:hevc}` ask for that codec |
 | `%NAME%` | an environment variable |
