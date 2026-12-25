@@ -61,7 +61,7 @@ jobs:
           path: previews/
 
       - name: Push previews to the 'previews' branch
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           Set-Location previews
