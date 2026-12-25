@@ -2,6 +2,8 @@
 
 Copy a link to a video and hover the island:
 
+<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/download.webp" width="560" alt="The choices in Download: Best quality, 1080p, 720p, 480p, Audio only and MP3">
+
 - **Download ›** has best quality, 1080p, 720p, 480p, audio only and MP3. They go to your Downloads folder, with yt-dlp
 - **Play in MPC-HC** plays it without downloading
 

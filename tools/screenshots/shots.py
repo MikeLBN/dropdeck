@@ -137,7 +137,7 @@ for (const k of ['previoustrack','nexttrack']) navigator.mediaSession.setActionH
     edge = os.path.expandvars(r'%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe')
     subprocess.Popen([edge, '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + os.path.join(work, 'edge'), '--autoplay-policy=no-user-gesture-required',
                       '--window-position=0,800', '--window-size=500,200', '--app=file:///' + page.replace('\\', '/')])
-    time.sleep(8); cfg['island']['quick'] = ['mic']; scale(2.0); shot('music-idle'); open_island(); time.sleep(1); shot('music-open'); away()
+    time.sleep(8); cfg['island']['quick'] = ['mic']; wallpaper(True); scale(2.0); shot('music-idle'); wallpaper(); open_island(); time.sleep(1); shot('music-open'); away()
     subprocess.run(['taskkill', '/IM', 'msedge.exe', '/F'], capture_output=True); cfg['island']['quick'] = ['mic', 'cam']; write()
 
 def drag():

@@ -6,7 +6,9 @@
 
 A tile with a **›** has choices of its own, like the formats of **Convert**. Rest on it for a moment and they open, then drop on one. Rest on the header to go back. You can also drop on the tile itself: the island stays open and you click a choice.
 
-<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/drag.webp" width="560" alt="Dragging a picture from a folder onto the tile To WebP">
+<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/drag.webp" width="560" alt="Dragging a picture from a folder onto the tile Convert">
+
+<img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/convert.webp" width="560" alt="Convert has opened: JPG, PNG, WebP, AVIF and ICO">
 
 Your originals stay where they are, except with **Move to…** and move tiles that you make yourself.
 
