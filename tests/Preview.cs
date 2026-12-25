@@ -117,7 +117,8 @@ namespace DropDeck
             cfg.island.tileSizes = new System.Collections.Generic.List<string> { "volume:6", "net:6" };
             cfg.island.order = new System.Collections.Generic.List<string>();
             // quick toggles of your own, off and on
-            var dark = new ToggleDef { id = "1", name = "Dark mode", icon = "moon", iconOff = "sun", on = "reg add x", off = "reg add y", state = "reg query x", stateText = "0x0" };
+            string theme = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme";
+            var dark = new ToggleDef { id = "1", name = "Dark mode", icon = "moon", iconOff = "sun", on = "reg add " + theme + " /t REG_DWORD /d 0 /f", off = "reg add " + theme + " /t REG_DWORD /d 1 /f", state = "reg query " + theme, stateText = "0x0" };
             var lamp = new ToggleDef { id = "2", name = "Desk lamp", icon = "lightbulb", iconOff = "lightbulb-off", on = @"C:\Tools\lamp.exe on", off = @"C:\Tools\lamp.exe off", state = @"C:\Tools\lamp.exe state", textOn = "warm" };
             cfg.island.toggles = new System.Collections.Generic.List<ToggleDef> { dark, lamp };
             cfg.island.quick = new System.Collections.Generic.List<string> { "mic", "cam", "bluetooth", "t.1", "t.2" };
@@ -195,6 +196,7 @@ namespace DropDeck
             cfg.clipHistory.enabled = false;
 
             string cfgPath = Path.Combine(tmp, "config.json");
+            cfg.island.quick = new System.Collections.Generic.List<string> { "mic", "cam", "t.1", "t.2" };
             cfg.Save(cfgPath);
             SettingsWindow.PreviewEvents = Island.SampleEvents();
             var pa = new System.Collections.Generic.List<Alarm>();

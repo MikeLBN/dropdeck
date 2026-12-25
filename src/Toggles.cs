@@ -25,6 +25,21 @@ namespace DropDeck
         public string textOn, textOff;   // shown instead of "on" / "off"
     }
 
+    /// <summary>Hears "DropDeck.Toggles" broadcasts. A window of its own: Windows leaves out windows that have an owner, like the island.</summary>
+    sealed class ToggleListener : System.Windows.Forms.NativeWindow
+    {
+        static readonly int msg = (int)Native.RegisterWindowMessage(Toggles.Message);
+        public Action Told;
+
+        public ToggleListener() { CreateHandle(new System.Windows.Forms.CreateParams { ExStyle = Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE }); }
+
+        protected override void WndProc(ref System.Windows.Forms.Message m)
+        {
+            if (m.Msg == msg && msg != 0) { if (Told != null) Told(); return; }
+            base.WndProc(ref m);
+        }
+    }
+
     /// <summary>
     /// Runs the commands behind the quick toggles people add themselves, always on a worker thread and without a console window.
     /// The state is read when the island opens, after a click, now and then while it stays open, and at once when a program

@@ -1175,7 +1175,7 @@ namespace DropDeck
             var g = new DockPanel();
             var circle = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 10, 0) };
             bool shown = cfg.island.quick.Contains(Toggles.Key(t));
-            if (shown) circle.SetResourceReference(Border.BackgroundProperty, "Accent"); else circle.Background = P("TrackOff");
+            if (shown) circle.SetResourceReference(Border.BackgroundProperty, "Accent"); else circle.Background = P("Faint");
             var ic = Ico(Glyphs.Get(t.icon, "power"), 15, Brushes.White);
             ic.HorizontalAlignment = HorizontalAlignment.Center; ic.VerticalAlignment = VerticalAlignment.Center;
             circle.Child = ic;

@@ -288,6 +288,8 @@ namespace DropDeck
             if (WantsDrives()) stats.SampleDisksAsync();
             Brightness.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { if (Mode == Mode.Peek) Relayout(); }); } catch { } };
             if (HasBrightnessTile() && IsHandleCreated) Brightness.RefreshAsync(Brightness.MonitorFromWindow(Handle, 2));
+            if (cfg.island.toggles.Count > 0 && toggleListener == null)
+                toggleListener = new ToggleListener { Told = delegate { if (Mode == Mode.Peek) RefreshToggles(0); } };   // closed: read when it opens
             Toggles.Changed = QuickSettings.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { Kick(); }); } catch { } };
             stats.DisksChanged = delegate
             {
@@ -329,7 +331,6 @@ namespace DropDeck
         {
             if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
             if (m.Msg == QuickSettings.WM_POWERBROADCAST && (int)m.WParam == QuickSettings.PBT_POWERSETTINGCHANGE) QuickSettings.OnPowerSetting(m.LParam);
-            if (m.Msg == TogglesMsg && TogglesMsg != 0) { if (Mode == Mode.Peek) RefreshToggles(0); return; }   // closed: read when it opens
             if (m.Msg == CCPreviewMsg && CCPreviewMsg != 0)
             {
                 // Control Center: show the closed island while its settings are being changed, then the opened one again
@@ -665,7 +666,7 @@ namespace DropDeck
 
         bool ccOpen;   // Control Center is open: keep the island open so changes show live
         bool ccPreviewClosed;   // …unless a closed-island setting is being changed: then the closed island, live
-        static readonly int TogglesMsg = (int)Native.RegisterWindowMessage(Toggles.Message);
+        ToggleListener toggleListener;
         static readonly int CCPreviewMsg = (int)Native.RegisterWindowMessage("DropDeck.CCPreview");
         bool Pinned { get { return ((cfg.island.keepOpen || (ccOpen && !ccPreviewClosed)) && cfg.island.enabled) || noteEditor != null; } }   // editing a note keeps it open
 
@@ -4559,6 +4560,7 @@ namespace DropDeck
             {
                 if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
                 if (QuickSettings.NightLight) { QuickSettings.NightLight = false; QuickSettings.ApplyNightLight(); }   // leave the screen as we found it
+                if (toggleListener != null) toggleListener.DestroyHandle();
                 animOn = false; marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose(); subT.Dispose();
