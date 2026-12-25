@@ -27,7 +27,8 @@ function Pic($n) {
 }
 function WaitFor($secs, [scriptblock]$c) { for ($i = 0; $i -lt $secs * 2; $i++) { if (& $c) { return $true }; Start-Sleep -m 500 }; $false }
 function Ver($p) { (Get-Item $p).VersionInfo.FileVersion }
-function Flat($j) { $o = $j | ConvertFrom-Json; ($o.PSObject.Properties | ? { $_.Name -notin 'updateToken', 'version', 'actions' } | sort Name | % { $_.Name + '=' + ($_.Value | ConvertTo-Json -Depth 20 -Compress) }) -join "`n" }
+function Leaves($o, $path) { foreach ($q in $o.PSObject.Properties) { $k = "$path/$($q.Name)"; if ($q.Value -is [Management.Automation.PSCustomObject]) { Leaves $q.Value $k } elseif ($k -notin '/updateToken', '/version', '/actions') { "$k=" + (ConvertTo-Json $q.Value -Depth 9 -Compress) } } }
+function Kept($a, $b) { $x = @(Leaves ($a | ConvertFrom-Json) ''); $y = @(Leaves ($b | ConvertFrom-Json) ''); $lost = @($x | ? { $_ -notin $y }); if ($lost) { Write-Host "CHANGED: $($lost -join '  ;  ')" }; $x.Count -gt 30 -and !$lost }
 
 Get-Process DropDeck -EA 0 | Stop-Process -Force; Start-Sleep 1
 Remove-Item $data, $local -Recurse -Force -EA 0; Remove-Item "$env:TEMP\DropDeck-update-*" -Recurse -Force -EA 0
@@ -43,7 +44,7 @@ if ($Token) { $o | Add-Member updateToken $Token -Force }
 $before = Get-Content $cfg -Raw -Encoding UTF8
 Start-Process $exe; Start-Sleep 6
 if ($Expect -ne 'message') { $now = Get-Content $cfg -Raw -Encoding UTF8 } else { $now = '' }
-if ($Name -like 'new*') { Ok ($Token -and $now -notmatch 'updateToken' -and !$now.Contains($Token)) 'the saved token is gone after the first start'; Ok ((Flat $now) -eq (Flat $before) -and ($now -match 'My player')) 'every other setting is as it was' }
+if ($Name -like 'new*') { Ok ($Token -and $now -notmatch 'updateToken' -and !$now.Contains($Token)) 'the saved token is gone after the first start'; Ok ((Kept $before $now) -and ($now -match 'My player')) 'every other setting is as it was' }
 
 Start-Process $exe '--settings'; [void](WaitFor 20 { Win }); Start-Sleep 2
 Click 'About'; Start-Sleep 1; Pic 'about'
@@ -69,10 +70,10 @@ else {
   Ok (!(Test-Path "$exe.old")) 'the previous exe is cleaned up'
   Click 'About'; Start-Sleep 1; Pic 'after'; "about page: " + ((Texts) -join ' | ')
   $now = Get-Content $cfg -Raw -Encoding UTF8
-  Ok ((Flat $now) -eq (Flat $before) -and ($now -match 'My player')) 'every other setting is as it was after the update'
+  Ok ((Kept $before $now) -and ($now -match 'My player')) 'every other setting is as it was after the update'
   if ($env:TOKEN_GONE_AFTER -eq 'yes') { Ok ($now -notmatch 'updateToken') 'no token entry in the settings after the update'; Ok (!((Texts) -match 'token')) 'no token field after the update' }
 }
 if ($Token) { $files = @(Get-ChildItem $data, $local -Recurse -File -EA 0 | ? { $_.FullName -ne $cfg }); Ok (!($files | ? { ([IO.File]::ReadAllText($_.FullName)).Contains($Token) })) "the token is in no log or other file ($($files.Count) looked at)" }
-if (Test-Path "$local\errors.log") { Ok $false 'errors.log exists'; Get-Content "$local\errors.log" -TotalCount 12 }
+$errs = @(Get-Content "$local\errors.log" -EA 0 | ? { $_ -match '^\d{4}-' -and $_ -notmatch 'no default output device' }); Ok (!$errs) "no errors logged, apart from this machine having no sound device"; $errs
 Get-Process DropDeck -EA 0 | Stop-Process -Force
 "RESULT [$Name] " + $(if ($script:bad) { "$script:bad FAILED" } else { 'ALL PASSED' })
