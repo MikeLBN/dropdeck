@@ -490,6 +490,7 @@ namespace DropDeck
                 }
                 return;
             }
+            if (args.Length > 1 && args[0] == "--add-toggle") { Toggles.Offer(args[1]); return; }   // another program offers a quick toggle
             // started from the Run key at logon: "--startup [--retry N --after PID]"
             bool atLogon = args.Contains(Startup.Flag);
             int retry = IntArg(args, "--retry"), parent = IntArg(args, "--after");

@@ -142,6 +142,7 @@ static class TestMain {
     VideoTests.Run(Check);
     MenuTests.Run(Check);
     UpdateTests.Run(Check);
+    ToggleTests.Run(Check);
 
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;
