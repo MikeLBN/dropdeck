@@ -1,0 +1,11 @@
+Text face: Segoe UI Variable Text / Segoe UI Variable Display Semibold
+PERF peek frame at 2x: 9.4 ms
+PERF   background: 1.8 ms
+PERF   header, quick, tiles: 2.3 ms
+PERF   cards: 0.0 ms
+PERF   media: 2.5 ms
+PERF   notes: 0.0 ms
+PERF   clipboard head: 0.4 ms
+PERF   clipboard tiles: 1.9 ms
+PERF idle frame at 2x: 0.1 ms
+Previews written to out

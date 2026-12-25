@@ -1,0 +1,494 @@
+Built DropDeck.exe 1.0.0
+PASS actions parsed: 19
+PASS dest unescaped: {videos}\Movies
+PASS numbers
+PASS bool perFile
+PASS background preparation only for actions that ask nothing
+PASS lists
+PASS tools case-insensitive
+PASS partial config gets defaults
+PASS match image
+PASS match mixed
+  subtitle: 1 video, 1 folder | Image · 1 B
+PASS url detect
+  -i "C:\Users\runneradmin\AppData\Local\Temp\ddtest\photo one.png" -q:v 2 "C:\Users\runneradmin\AppData\Local\Temp\ddtest\photo one (1).jpg"
+PASS unique out avoids existing file
+PASS nested out suffix: "C:\Users\runneradmin\AppData\Local\Temp\ddtest\photo one_half.png"
+PASS unknown kept, env expanded
+PASS trailing backslash quoting
+  a -t7z "\\server\Backups\runnervm8z2it\Folder A_2026-12-25.7z" "C:\Users\runneradmin\AppData\Local\Temp\ddtest\Folder A" "C:\Users\runneradmin\AppData\Local\Temp\ddtest\clip.mkv"
+PASS backup naming
+PASS yt link recognised: YouTube link / YouTube link
+PASS shop link not offered
+  tiles for yt link: Play in MPC-HC, Download, Save as .txt, Note, Open link
+PASS yt tiles first, MPC-HC leading
+PASS video files: Play in MPC-HC first
+  yt-dlp --newline --no-playlist -f "bv*+ba/b" -S "res:720" -P "C:\Users\runneradmin\Downloads" -o "%(title).150B [%(id)s] 720p.%(ext)s" "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123"
+PASS yt-dlp args intact
+PASS every non-yt-dlp link and magnets go to aria2; video links don't
+PASS aria2 tile for file links
+PASS old settings get new default tiles only: Play in MPC-HC, Movies, Mine, Collect, Play in MPC-HC, Download, Note, Convert, Copy to…, Move to…
+PASS note formatting: Title
+some **bold** and *it* ~~gone~~ 5 * 3
+PASS a tile deleted on purpose doesn't come back
+PASS exclude domain
+PASS extra domain
+PASS disabled tiles are not read
+PASS vector icons parse inside their 24px box: 123
+PASS network speed sampled: down 0 B/s, up 0 B/s
+PASS yt-dlp patterns compile on this regex engine: 1623/1623
+PASS recognised https://youtu.be/dQw4w9WgXcQ
+PASS recognised https://www.cda.pl/video/12345678
+PASS recognised https://vimeo.com/76979871
+PASS recognised https://www.twitch.tv/videos/6528877
+PASS recognised https://x.com/user/status/1234567890
+PASS startup: exe read from the Run command
+PASS startup: on writes this exe with --startup
+PASS startup: off for a copy in another folder
+PASS startup: shows off when Windows' Startup apps switch is off
+PASS startup: ticking it again turns Windows' switch back on
+PASS startup: repaired to this exe after a new release unzipped elsewhere
+PASS startup: off removes the Run value
+PASS startup: repair doesn't turn it on
+PASS mouse hook: moves far from the island are dropped; near it, the first one leaving, while dragging and before the island has a zone pass
+PASS registry watch: no change, no new read (1,1,1)
+PASS registry watch: a value changed in a subkey is noticed
+PASS registry watch: quiet again afterwards
+PASS registry watch: a new app's key is noticed
+PASS text: a short number in a wide box keeps only its own pixels (1864 bytes, the box is 64000)
+PASS text: still drawn right-aligned and centred in its box (x 375-399, y 16-24)
+PASS text: fading text lands on the same pixels (399 vs 399)
+PASS text: cache stays within its budget after 4000 different texts (10952 KB, 551 texts)
+PASS text: reset empties the cache
+  cancelled after 466 ms, state Cancelled: step 1 of 2: removed the unfinished archive.7z
+PASS cancel: a running program's job ends as Cancelled (467 ms)
+PASS cancel: the half-written output file is removed
+PASS cancel: later steps don't run, files from before stay
+PASS cancel: the program's child process is ended too
+  half copy when cancelled: 1610612736 bytes, dated 2026-12-25 20:22:54Z
+  cancelled after 631 ms, state Cancelled: files already copied stay; removed the unfinished b_big.bin
+PASS cancel: robocopy copy ends as Cancelled
+PASS cancel: copied file stays, half-copied one removed (gone)
+PASS cancel: source and the destination's own files untouched
+  cancelled after 1067 ms, state Cancelled: files already copied stay; removed the unfinished b_big.bin
+PASS cancel: folder copy keeps copied files and the folder's own, removes the half-copied one
+  half copy when cancelled: 1610612736 bytes, dated 2026-12-25 20:22:56Z
+  cancelled after 888 ms, state Cancelled: files already moved stay moved, the rest are still where they were; removed the unfinished b_big.bin
+PASS cancel: robocopy move keeps what it already moved
+PASS cancel: the file being moved is still in its place, its half copy removed
+PASS cancel: a download's partial files are recognised
+PASS stealth: off by default
+PASS stealth: read from the settings file
+PASS stealth: saved and read back
+PASS stealth: idle clock with the mouse away is hidden
+PASS stealth off: idle clock shows
+PASS stealth: shows when the mouse is near
+PASS stealth: opened island, drag, clipboard, menu, alerts show
+PASS stealth: jobs, pop-ups, timers, media show
+PASS stealth: microphone / camera in use shows
+PASS menu: Keep open, Stealth, Control Center, Quit
+PASS menu: every icon exists (pin, eye-off, history, settings, power)
+PASS quit: the app closes down and the process ends by itself (exit code 0, quitting
+closed down)
+PASS uptime: started today shows the time (since 08:15)
+PASS uptime: within the week shows the weekday (since Mon 08:15)
+PASS uptime: six days ago still shows the weekday (since Thu 08:15)
+PASS uptime: a week ago shows the date (since 9 Dec 08:15)
+PASS uptime: 9 days shows the date, not 'Mon' (since 7 Dec 08:15)
+PASS uptime: started last year adds the year (since 28 Dec 2025 22:05)
+PASS uptime: across New Year within the week keeps the weekday (since Wed 22:05)
+PASS uptime: date follows the island's culture (since 7 gru 08:15)
+PASS history: off by default, 50 entries, Win+Alt+V, click pastes, not kept after restart
+PASS history: text, pictures and files by default
+PASS history: an older settings file gets the defaults
+PASS history: values kept in range
+PASS history: at least 10 entries
+PASS history: saved and read back
+PASS history: what's remembered is saved
+PASS history: newest first
+PASS history: copying the same text again moves it up, no duplicate
+PASS history: past the limit, the oldest goes
+PASS history: a picked entry moves to the top
+PASS history: remove one
+PASS history: a lower limit trims at once
+PASS history: clear
+PASS history: keys (text is exact, paths ignore case)
+PASS history: oldest picture goes past the memory budget, text stays
+PASS history: the newest picture stays even alone over the budget
+PASS search: empty shows all
+PASS search: every word, any case
+PASS search: file names and pictures
+PASS preview: one line, spaces collapsed: Hello world !
+PASS preview: long text cut with an ellipsis
+PASS files: names
+PASS detail: characters / lines
+PASS detail: picture size, folder
+PASS when: now, minutes, time today, yesterday, US-style dates
+PASS both text and a picture: Office copies are text, a browser's Copy image is a picture
+PASS password managers: CanIncludeInClipboardHistory = 0 isn't kept
+PASS links get the link icon
+PASS shortcut: Win+Alt+V
+PASS shortcut: any case and spaces
+PASS shortcut: F keys, Space, digits
+PASS shortcut: off, a lone key, Shift+key and nonsense aren't registered
+PASS island menu: Clipboard history only while it's on
+PASS kept: text and files read back, in order
+PASS kept: the picture and its thumbnail come back
+PASS kept: pictures no longer in the history are deleted
+PASS kept: a picture whose file is gone is left out
+PASS kept: a damaged file reads as empty
+PASS kept: clear removes the folder
+PASS window: draws empty
+PASS window: draws at 200%
+PASS window: which row is under the mouse
+PASS clipboard: text is read
+PASS clipboard: files are read
+PASS clipboard: a picture is read
+PASS clipboard: a copy marked private isn't kept
+PASS clipboard: kinds switched off aren't kept
+PASS video: HEVC with the graphics card by default
+PASS video: codec read and tidied (unknown = HEVC)
+PASS video: codec and CPU only saved and read back
+PASS video: MP4 leaves the encoder to DropDeck: -hide_banner -nostdin -y {hwdec} -i {file} {venc} -c:a aac -b:a 160k -movflags +faststart {out:.mp4}
+PASS video: upgrade changes only the untouched To MP4
+  Test hevc_nvenc: doesn't work here | Test hevc_nvenc_old: doesn't work here | Test hevc_qsv: works | Test libx265: works | Test hardware decoding (d3d11va): works
+PASS video: Intel PC uses hevc_qsv, decodes on the card, libx265 as the CPU fallback
+PASS video: remembered, no second test (5 test runs once)
+PASS video: tries card + hardware decoding, then the card alone, then the CPU
+PASS video: H.264 uses h264_qsv
+PASS video: Control Center line: Using Intel Quick Sync (hevc_qsv), and the graphics card decodes too · checked 25 Dec 20:23
+PASS video: card arguments: -hide_banner -nostdin -y -hwaccel d3d11va -i "in.mkv" -c:v hevc_qsv -preset medium -global_quality 25 -tag:v hvc1 -c:a aac -b:a 160k -movflags +faststart "out.mp4"
+PASS video: CPU arguments: -hide_banner -nostdin -y -i "in.mkv" -c:v libx265 -preset fast -crf 26 -tag:v hvc1 -x265-params log-level=error -c:a aac -b:a 160k -movflags +faststart "out.mp4"
+PASS video: one output name, encoder chosen when the step starts: -hide_banner -nostdin -y -i "C:\Users\runneradmin\AppData\Local\Temp\ddvideo\clip one.mkv" -c:v libx265 -preset fast -crf 26 -tag:v hvc1 -x265-params log-level=error -c:a aac -b:a 160k -movflags +faststart "C:\Users\runneradmin\AppData\Local\Temp\ddvideo\clip one.mp4"
+PASS video: step starts on the card: -hide_banner -nostdin -y -hwaccel d3d11va -i "C:\Users\runneradmin\AppData\Local\Temp\ddvideo\clip one.mkv" -c:v hevc_qsv -preset medium -global_quality 25 -tag:v hvc1 -c:a aac -b:a 160k -movflags +faststart "C:\Users\runneradmin\AppData\Local\Temp\ddvideo\clip one.mp4"
+PASS video: hardware decoding failed: same card, CPU decodes, decoding is tested again next time
+PASS video: card failed: CPU, and the card is tested again next time
+PASS video: nothing after the CPU: the job fails as before (Intel Quick Sync (hevc_qsv), decoding on the graphics card didn't work for this file; trying Intel Quick Sync (hevc_qsv), decoding on the CPU… / Intel Quick Sync (hevc_qsv), decoding on the CPU didn't work for this file; trying CPU (libx265)…)
+PASS video: tested again after a failure
+PASS video: NVIDIA first when a PC has both
+PASS video: older NVIDIA driver: the older preset names
+PASS video: Quick Sync without ICQ: constant quality instead
+PASS video: AMD
+PASS video: no card and no libx265: H.264 on the CPU, as before
+PASS video: says so: No graphics card encoder works here, so the CPU encodes (libx264, as this ffmpeg has no libx265) · checked 25 Dec 20:23
+PASS video: card that only decodes: it decodes, the CPU encodes
+PASS video: CPU only tests and uses no graphics card (1 test)
+PASS video: CPU only setting reaches the step
+PASS video: a new ffmpeg is tested again
+PASS video: tested again after 30 days
+PASS video: job falls back to the CPU and finishes (Done, To MP4 · CPU)
+PASS video: and the card is tested again next time
+SKIP real ffmpeg: none on PATH
+PASS menus: a picture's formats, dragged and copied: JPG, PNG, WebP, AVIF, ICO
+PASS menus: a video's formats: MP4, MP4 H.264, WebM, GIF, MP3, M4A
+PASS menus: a sound's formats: MP3, M4A, FLAC, WAV, Opus
+PASS menus: sizes
+PASS menus: nothing inside fits, so the tile doesn't show
+PASS menus: zip
+PASS menus: a video link's downloads
+PASS menus: a copied picture
+PASS defaults: Play in MPC-HC runs launch
+PASS defaults: Movies runs copy
+PASS defaults: Series runs copy
+PASS defaults: Backup runs run
+PASS defaults: Zip opens 4
+PASS defaults: Zip · ZIP runs run
+PASS defaults: Zip · 7z runs run
+PASS defaults: Zip · ZIP to… runs run
+PASS defaults: Zip · 7z to… runs run
+PASS defaults: Collect runs collect
+PASS defaults: Extract here runs run
+PASS defaults: Convert opens 14
+PASS defaults: Convert · JPG runs run
+PASS defaults: Convert · PNG runs run
+PASS defaults: Convert · WebP runs run
+PASS defaults: Convert · AVIF runs run
+PASS defaults: Convert · ICO runs run
+PASS defaults: Convert · MP4 runs run
+PASS defaults: Convert · MP4 H.264 runs run
+PASS defaults: Convert · WebM runs run
+PASS defaults: Convert · GIF runs run
+PASS defaults: Convert · MP3 runs run
+PASS defaults: Convert · M4A runs run
+PASS defaults: Convert · FLAC runs run
+PASS defaults: Convert · WAV runs run
+PASS defaults: Convert · Opus runs run
+PASS defaults: Resize opens 9
+PASS defaults: Resize · 75% runs run
+PASS defaults: Resize · 50% runs run
+PASS defaults: Resize · 25% runs run
+PASS defaults: Resize · 1920 px runs run
+PASS defaults: Resize · 1280 px runs run
+PASS defaults: Resize · 640 px runs run
+PASS defaults: Resize · 1080p runs run
+PASS defaults: Resize · 720p runs run
+PASS defaults: Resize · 480p runs run
+PASS defaults: Play in MPC-HC runs launch
+PASS defaults: Download opens 6
+PASS defaults: Download · Best quality runs run
+PASS defaults: Download · 1080p runs run
+PASS defaults: Download · 720p runs run
+PASS defaults: Download · 480p runs run
+PASS defaults: Download · Audio only runs run
+PASS defaults: Download · MP3 runs run
+PASS defaults: Download runs run
+PASS defaults: Save image runs saveImage
+PASS defaults: Save as .txt runs saveText
+PASS defaults: Note runs note
+PASS defaults: Open link runs openUrl
+PASS defaults: Copy path runs copyPath
+PASS defaults: Copy to… runs copy
+PASS defaults: Move to… runs move
+PASS menus: every icon exists
+PASS menus: named and colored after the menu
+PASS collect: one tile, or two with a collection
+PASS collect: with more it opens them, once
+PASS video: MP4 follows the setting
+PASS video: MP4 H.264 is H.264 whatever the setting: -hide_banner -nostdin -y -i "C:\Users\runneradmin\AppData\Local\Temp\ddmenus10052\a.mkv" -c:v libx264 -preset veryfast -crf 23 -c:a aac -b:a 160k -movflags +faststart "C:\Users\runneradmin\AppData\Local\Temp\ddmenus10052\a_h264.mp4"
+PASS video: WebM has its own encoder
+PASS video: resizing uses the same encoder choice: -hide_banner -nostdin -y -i "C:\Users\runneradmin\AppData\Local\Temp\ddmenus10052\a.mkv" -vf "scale=-2:'trunc(min(720,ih)/2)*2'" -c:v libx265 -preset fast -crf 26 -tag:v hvc1 -x265-params log-level=error -c:a aac -b:a 160k -movflags +faststart "C:\Users\runneradmin\AppData\Local\Temp\ddmenus10052\a_720p.mp4"
+PASS upgrade: version 13 settings are upgraded
+PASS upgrade: untouched tiles end up as a new install's: Play in MPC-HC, Movies, Series, Backup, Zip, Collect, Extract here, Convert, Resize, Play in MPC-HC, Download, Download, Save image, Save as .txt, Note, Open link, Copy path, Copy to…, Move to…
+PASS upgrade: Convert is complete
+PASS upgrade: saved and read back the same
+PASS upgrade: tiles know their menu after reading
+PASS upgrade: Movies still goes to \\server\Movies, not the new default {videos}\Movies
+PASS upgrade: Series still goes to \\server\Series, not the new default {videos}\Series
+PASS upgrade: Backup still goes to \\server\Backups\{computer}, not the new default {documents}\Backups\{computer}
+PASS upgrade: own, renamed and changed tiles stay exactly as they were: Shop photos, Play in MPC-HC, Movies, Series, Backup, Collect, Extract here, JPEG, To WebP, Convert, Play in MPC-HC, Download, Download, Save image, Save as .txt, Note, Open link, Copy path, Copy to…, Move to…
+PASS upgrade: and in their order
+PASS upgrade: downloads keep their folder, the new choices use it too
+PASS upgrade: a tile's color goes with it
+PASS upgrade: deleted tiles don't come back as menus; Convert is there
+PASS upgrade: no doubles
+PASS upgrade: from version 12
+PASS editor: only the selected menu unfolds
+PASS editor: a tile moves inside its menu, not out of it
+PASS editor: a tile goes into a menu
+PASS editor: and out again, still showing for the same things
+PASS editor: duplicating a menu copies what's in it
+PASS an empty menu doesn't show
+PASS drag: Convert takes the files (top, pill)
+PASS drag: passing over it doesn't open it (top, pill)
+PASS drag: resting on it opens its tiles, button still down: JPG,PNG,WebP,AVIF,ICO (top, pill)
+PASS drag: the island is still under the mouse (top, pill)
+PASS drag: and stays there while the mouse is still (top, pill)
+PASS drag: dropping on a format runs it: Convert · WebP @ a.png (top, pill)
+PASS drag: Resize opens (top, pill)
+PASS drag: crossing the header doesn't go back (top, pill)
+PASS drag: resting on it does (top, pill)
+PASS drag: nothing to drop on there (top, pill)
+PASS drag: leaving (top, pill)
+PASS drop on Convert after 60 ms: stays open, nothing runs yet (top, pill)
+PASS drop on Convert: nothing is picked in the first moment (top, pill)
+PASS a click on the header goes back, files still there (top, pill)
+PASS then a click picks: Convert · PNG @ a.png (top, pill)
+PASS drop on Convert after 700 ms: stays open, nothing runs yet (top, pill)
+PASS a click on the header goes back, files still there (top, pill)
+PASS then a click picks: Convert · PNG @ a.png (top, pill)
+PASS drag: other tiles work as before (top, pill)
+PASS video, Zip: opens under the mouse, 4 tiles (top, pill)
+PASS video, Zip: tiles don't move when the island fits itself to them (top, pill)
+PASS video, Convert: opens under the mouse, 6 tiles (top, pill)
+PASS video, Convert: tiles don't move when the island fits itself to them (top, pill)
+PASS video, Resize: opens under the mouse, 3 tiles (top, pill)
+PASS video, Resize: tiles don't move when the island fits itself to them (top, pill)
+PASS clipboard: a click opens Convert (top, pill)
+PASS clipboard: a click on the header goes back (top, pill)
+PASS clipboard: a click picks: Resize · 50% @ a.png (top, pill)
+PASS clipboard: a video link's downloads (top, pill)
+PASS clipboard: closes when the mouse isn't there (top, pill)
+PASS drag: Convert takes the files (top, notch)
+PASS drag: passing over it doesn't open it (top, notch)
+PASS drag: resting on it opens its tiles, button still down: JPG,PNG,WebP,AVIF,ICO (top, notch)
+PASS drag: the island is still under the mouse (top, notch)
+PASS drag: and stays there while the mouse is still (top, notch)
+PASS drag: dropping on a format runs it: Convert · WebP @ a.png (top, notch)
+PASS drag: Resize opens (top, notch)
+PASS drag: crossing the header doesn't go back (top, notch)
+PASS drag: resting on it does (top, notch)
+PASS drag: nothing to drop on there (top, notch)
+PASS drag: leaving (top, notch)
+PASS drop on Convert after 60 ms: stays open, nothing runs yet (top, notch)
+PASS drop on Convert: nothing is picked in the first moment (top, notch)
+PASS a click on the header goes back, files still there (top, notch)
+PASS then a click picks: Convert · PNG @ a.png (top, notch)
+PASS drop on Convert after 700 ms: stays open, nothing runs yet (top, notch)
+PASS a click on the header goes back, files still there (top, notch)
+PASS then a click picks: Convert · PNG @ a.png (top, notch)
+PASS drag: other tiles work as before (top, notch)
+PASS video, Zip: opens under the mouse, 4 tiles (top, notch)
+PASS video, Zip: tiles don't move when the island fits itself to them (top, notch)
+PASS video, Convert: opens under the mouse, 6 tiles (top, notch)
+PASS video, Convert: tiles don't move when the island fits itself to them (top, notch)
+PASS video, Resize: opens under the mouse, 3 tiles (top, notch)
+PASS video, Resize: tiles don't move when the island fits itself to them (top, notch)
+PASS clipboard: a click opens Convert (top, notch)
+PASS clipboard: a click on the header goes back (top, notch)
+PASS clipboard: a click picks: Resize · 50% @ a.png (top, notch)
+PASS clipboard: a video link's downloads (top, notch)
+PASS clipboard: closes when the mouse isn't there (top, notch)
+PASS drag: Convert takes the files (bottom, pill)
+PASS drag: passing over it doesn't open it (bottom, pill)
+PASS drag: resting on it opens its tiles, button still down: JPG,PNG,WebP,AVIF,ICO (bottom, pill)
+PASS drag: the island is still under the mouse (bottom, pill)
+PASS drag: and stays there while the mouse is still (bottom, pill)
+PASS drag: dropping on a format runs it: Convert · WebP @ a.png (bottom, pill)
+PASS drag: Resize opens (bottom, pill)
+PASS drag: crossing the header doesn't go back (bottom, pill)
+PASS drag: resting on it does (bottom, pill)
+PASS drag: letting go there picks nothing (bottom, pill)
+PASS drag: leaving (bottom, pill)
+PASS drop on Convert after 60 ms: stays open, nothing runs yet (bottom, pill)
+PASS drop on Convert: nothing is picked in the first moment (bottom, pill)
+PASS a click on the header goes back, files still there (bottom, pill)
+PASS then a click picks: Convert · PNG @ a.png (bottom, pill)
+PASS drop on Convert after 700 ms: stays open, nothing runs yet (bottom, pill)
+PASS a click on the header goes back, files still there (bottom, pill)
+PASS then a click picks: Convert · PNG @ a.png (bottom, pill)
+PASS drag: other tiles work as before (bottom, pill)
+PASS video, Zip: opens under the mouse, 4 tiles (bottom, pill)
+PASS video, Zip: tiles don't move when the island fits itself to them (bottom, pill)
+PASS video, Convert: opens under the mouse, 6 tiles (bottom, pill)
+PASS video, Convert: tiles don't move when the island fits itself to them (bottom, pill)
+PASS video, Resize: opens under the mouse, 3 tiles (bottom, pill)
+PASS video, Resize: tiles don't move when the island fits itself to them (bottom, pill)
+PASS clipboard: a click opens Convert (bottom, pill)
+PASS clipboard: a click on the header goes back (bottom, pill)
+PASS clipboard: a click picks: Resize · 50% @ a.png (bottom, pill)
+PASS clipboard: a video link's downloads (bottom, pill)
+PASS clipboard: closes when the mouse isn't there (bottom, pill)
+PASS drag: Convert takes the files (bottom, notch)
+PASS drag: passing over it doesn't open it (bottom, notch)
+PASS drag: resting on it opens its tiles, button still down: JPG,PNG,WebP,AVIF,ICO (bottom, notch)
+PASS drag: the island is still under the mouse (bottom, notch)
+PASS drag: and stays there while the mouse is still (bottom, notch)
+PASS drag: dropping on a format runs it: Convert · WebP @ a.png (bottom, notch)
+PASS drag: Resize opens (bottom, notch)
+PASS drag: crossing the header doesn't go back (bottom, notch)
+PASS drag: resting on it does (bottom, notch)
+PASS drag: letting go there picks nothing (bottom, notch)
+PASS drag: leaving (bottom, notch)
+PASS drop on Convert after 60 ms: stays open, nothing runs yet (bottom, notch)
+PASS drop on Convert: nothing is picked in the first moment (bottom, notch)
+PASS a click on the header goes back, files still there (bottom, notch)
+PASS then a click picks: Convert · PNG @ a.png (bottom, notch)
+PASS drop on Convert after 700 ms: stays open, nothing runs yet (bottom, notch)
+PASS a click on the header goes back, files still there (bottom, notch)
+PASS then a click picks: Convert · PNG @ a.png (bottom, notch)
+PASS drag: other tiles work as before (bottom, notch)
+PASS video, Zip: opens under the mouse, 4 tiles (bottom, notch)
+PASS video, Zip: tiles don't move when the island fits itself to them (bottom, notch)
+PASS video, Convert: opens under the mouse, 6 tiles (bottom, notch)
+PASS video, Convert: tiles don't move when the island fits itself to them (bottom, notch)
+PASS video, Resize: opens under the mouse, 3 tiles (bottom, notch)
+PASS video, Resize: tiles don't move when the island fits itself to them (bottom, notch)
+PASS clipboard: a click opens Convert (bottom, notch)
+PASS clipboard: a click on the header goes back (bottom, notch)
+PASS clipboard: a click picks: Resize · 50% @ a.png (bottom, notch)
+PASS clipboard: a video link's downloads (bottom, notch)
+PASS clipboard: closes when the mouse isn't there (bottom, notch)
+PASS drag: Convert takes the files (top-right, pill)
+PASS drag: passing over it doesn't open it (top-right, pill)
+PASS drag: resting on it opens its tiles, button still down: JPG,PNG,WebP,AVIF,ICO (top-right, pill)
+PASS drag: the island is still under the mouse (top-right, pill)
+PASS drag: and stays there while the mouse is still (top-right, pill)
+PASS drag: dropping on a format runs it: Convert · WebP @ a.png (top-right, pill)
+PASS drag: Resize opens (top-right, pill)
+PASS drag: crossing the header doesn't go back (top-right, pill)
+PASS drag: resting on it does (top-right, pill)
+PASS drag: nothing to drop on there (top-right, pill)
+PASS drag: leaving (top-right, pill)
+PASS drop on Convert after 60 ms: stays open, nothing runs yet (top-right, pill)
+PASS drop on Convert: nothing is picked in the first moment (top-right, pill)
+PASS a click on the header goes back, files still there (top-right, pill)
+PASS then a click picks: Convert · PNG @ a.png (top-right, pill)
+PASS drop on Convert after 700 ms: stays open, nothing runs yet (top-right, pill)
+PASS a click on the header goes back, files still there (top-right, pill)
+PASS then a click picks: Convert · PNG @ a.png (top-right, pill)
+PASS drag: other tiles work as before (top-right, pill)
+PASS video, Zip: opens under the mouse, 4 tiles (top-right, pill)
+PASS video, Zip: tiles don't move when the island fits itself to them (top-right, pill)
+PASS video, Convert: opens under the mouse, 6 tiles (top-right, pill)
+PASS video, Convert: tiles don't move when the island fits itself to them (top-right, pill)
+PASS video, Resize: opens under the mouse, 3 tiles (top-right, pill)
+PASS video, Resize: tiles don't move when the island fits itself to them (top-right, pill)
+PASS clipboard: a click opens Convert (top-right, pill)
+PASS clipboard: a click on the header goes back (top-right, pill)
+PASS clipboard: a click picks: Resize · 50% @ a.png (top-right, pill)
+PASS clipboard: a video link's downloads (top-right, pill)
+PASS clipboard: closes when the mouse isn't there (top-right, pill)
+PASS drag: Convert takes the files (top-right, notch)
+PASS drag: passing over it doesn't open it (top-right, notch)
+PASS drag: resting on it opens its tiles, button still down: JPG,PNG,WebP,AVIF,ICO (top-right, notch)
+PASS drag: the island is still under the mouse (top-right, notch)
+PASS drag: and stays there while the mouse is still (top-right, notch)
+PASS drag: dropping on a format runs it: Convert · WebP @ a.png (top-right, notch)
+PASS drag: Resize opens (top-right, notch)
+PASS drag: crossing the header doesn't go back (top-right, notch)
+PASS drag: resting on it does (top-right, notch)
+PASS drag: nothing to drop on there (top-right, notch)
+PASS drag: leaving (top-right, notch)
+PASS drop on Convert after 60 ms: stays open, nothing runs yet (top-right, notch)
+PASS drop on Convert: nothing is picked in the first moment (top-right, notch)
+PASS a click on the header goes back, files still there (top-right, notch)
+PASS then a click picks: Convert · PNG @ a.png (top-right, notch)
+PASS drop on Convert after 700 ms: stays open, nothing runs yet (top-right, notch)
+PASS a click on the header goes back, files still there (top-right, notch)
+PASS then a click picks: Convert · PNG @ a.png (top-right, notch)
+PASS drag: other tiles work as before (top-right, notch)
+PASS video, Zip: opens under the mouse, 4 tiles (top-right, notch)
+PASS video, Zip: tiles don't move when the island fits itself to them (top-right, notch)
+PASS video, Convert: opens under the mouse, 6 tiles (top-right, notch)
+PASS video, Convert: tiles don't move when the island fits itself to them (top-right, notch)
+PASS video, Resize: opens under the mouse, 3 tiles (top-right, notch)
+PASS video, Resize: tiles don't move when the island fits itself to them (top-right, notch)
+PASS clipboard: a click opens Convert (top-right, notch)
+PASS clipboard: a click on the header goes back (top-right, notch)
+PASS clipboard: a click picks: Resize · 50% @ a.png (top-right, notch)
+PASS clipboard: a video link's downloads (top-right, notch)
+PASS clipboard: closes when the mouse isn't there (top-right, notch)
+PASS token: settings without one are left alone
+PASS token: only its line goes
+PASS token: empty, null and escaped values too
+PASS token: with Windows line ends
+PASS token: first, last or alone on one line
+PASS token: deleted from the file, no copy left next to it
+PASS token: the file isn't written again without one
+PASS token: saved settings have no token entry
+PASS token: a settings file that can't be read isn't touched
+PASS token: no settings file, nothing happens
+PASS update: requests aren't signed in
+PASS update: the next release is newer, its zip comes from the public download address
+PASS update: this version and an unnumbered release aren't
+PASS update: one line when GitHub's limit is reached or there's no connection
+PASS toggles: none by default, nothing written
+PASS toggles: every one has an id of its own: lamp,1,2
+PASS toggles: saved and read back
+PASS toggles: saving again changes nothing
+PASS toggles: moving one trades places in the island: q:t.1@2,0 cpu@0,6 q:t.lamp@2,3 drive:c@1,6
+PASS toggles: offered twice: one toggle, new commands, own name and icon
+PASS toggles: an offer without a command is refused
+PASS toggles: quoted program
+PASS toggles: program by name
+PASS toggles: empty command
+PASS toggles: a path with spaces, without quotes: C:\Users\runneradmin\AppData\Local\Temp\dd toggle test\my app.exe
+PASS toggles: icons
+PASS toggles: exit code 0 on, 1 off, 2 not available
+PASS toggles: on when it prints the text
+PASS toggles: missing program: program not found
+PASS toggles: not a program: can't be started
+PASS toggles: a state command that hangs is ended: no answer, 1646 ms
+PASS toggles: one that waits for typing doesn't: 23 ms
+PASS toggles: shown with the other quick settings: mic cam t.reg
+PASS toggles: read when the island opens: Test · off
+PASS toggles: a click answers at once: 0 ms
+PASS toggles: a click turns it on: Test · lit
+PASS toggles: changed by another program, seen after its message: 27 ms
+PASS toggles: and without a message, a bit later: 30121 ms
+PASS toggles: missing program says so
+PASS toggles: a command that fails: stays off, says so
+PASS toggles: without a state command it follows your clicks
+PASS toggles: a plain button
+PASS toggles: a program that stays open doesn't hold it up: 1012 ms
+ALL PASSED
