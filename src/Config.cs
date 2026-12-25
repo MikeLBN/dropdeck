@@ -104,7 +104,7 @@ namespace DropDeck
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
         public string settingsTheme = "dark";
-        public string updateToken = "";      // GitHub token for the private repo's releases, DPAPI-encrypted ("dpapi:…")
+        public string updateToken = "";      // GitHub token from when the repo was private, DPAPI-encrypted ("dpapi:…"); not needed for a public one
         public bool autoUpdateCheck = true;
         public string position = "top";
         public int offset = 8;

@@ -16,12 +16,13 @@ namespace DropDeck
     {
         public Version Latest;
         public string Tag, PageUrl, AssetUrl;
+        public string Token;   // what the release was found with: a token, or "" for the public way
         public bool IsNewer;
     }
 
     /// <summary>
-    /// Update check and self-update from GitHub releases. The repository is private, so the API needs a token
-    /// (stored DPAPI-encrypted for the current Windows user). Without one, the releases page is opened instead.
+    /// Update check and self-update from GitHub releases. A public repository needs no token. A token saved from when
+    /// the repository was private (DPAPI-encrypted for the current Windows user) is tried first, then no token.
     /// </summary>
     static class Updater
     {
@@ -72,7 +73,7 @@ namespace DropDeck
         /// <summary>Latest release. Throws with a readable message on failure.</summary>
         public static UpdateInfo Check(string token)
         {
-            if (string.IsNullOrEmpty(token)) throw new Exception("No GitHub token set: the repository is private.");
+            token = token ?? "";
             string json;
             try
             {
@@ -83,12 +84,14 @@ namespace DropDeck
             catch (WebException ex)
             {
                 var hr = ex.Response as HttpWebResponse;
-                if (hr != null && (hr.StatusCode == HttpStatusCode.Unauthorized || hr.StatusCode == HttpStatusCode.NotFound || hr.StatusCode == HttpStatusCode.Forbidden))
-                    throw new Exception("GitHub refused the token (" + (int)hr.StatusCode + "). It needs read access to " + BuildInfo.Repo + " contents.");
+                bool refused = hr != null && (hr.StatusCode == HttpStatusCode.Unauthorized || hr.StatusCode == HttpStatusCode.NotFound || hr.StatusCode == HttpStatusCode.Forbidden);
+                if (refused && token.Length > 0) return Check("");   // an expired token must not stop a public check
+                if (refused && hr.StatusCode == HttpStatusCode.Forbidden) throw new Exception("GitHub is limiting requests from this network. Try again in an hour.");
+                if (refused) throw new Exception("GitHub shows no releases for " + BuildInfo.Repo + " (" + (int)hr.StatusCode + ").");
                 throw new Exception("Couldn't reach GitHub: " + ex.Message);
             }
             var o = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
-            var info = new UpdateInfo { Tag = o["tag_name"] as string, PageUrl = o["html_url"] as string };
+            var info = new UpdateInfo { Tag = o["tag_name"] as string, PageUrl = o["html_url"] as string, Token = token };
             Version v;
             info.Latest = Version.TryParse((info.Tag ?? "").TrimStart('v', 'V'), out v) ? v : new Version(0, 0, 0);
             var assets = o["assets"] as System.Collections.ArrayList;
@@ -105,7 +108,7 @@ namespace DropDeck
         /// Downloads the release zip, swaps DropDeck.exe (the running exe can be renamed, not overwritten),
         /// closes the running island and starts the new version. progress: 0..1.
         /// </summary>
-        public static void Install(UpdateInfo u, string token, Action<string> status)
+        public static void Install(UpdateInfo u, Action<string> status)
         {
             if (string.IsNullOrEmpty(u.AssetUrl)) throw new Exception("The release has no zip.");
             string dir = Path.Combine(Path.GetTempPath(), "DropDeck-update-" + u.Tag);
@@ -114,7 +117,7 @@ namespace DropDeck
 
             status("Downloading " + u.Tag + "…");
             // GitHub answers with a redirect to storage that must NOT get the token, so follow it by hand
-            var r = Request(u.AssetUrl, token, "application/octet-stream");
+            var r = Request(u.AssetUrl, u.Token, "application/octet-stream");
             r.AllowAutoRedirect = false;
             string location = null;
             using (var resp = (HttpWebResponse)r.GetResponse())

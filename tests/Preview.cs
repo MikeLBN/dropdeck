@@ -145,8 +145,8 @@ namespace DropDeck
                 hist.Add(new ClipEntry { kind = "image", png = png, w = 640, h = 360, key = ClipHistory.Key("image", png), thumb = ClipHistory.MakeThumb(pb, 640, 240), at = DateTime.Now.AddHours(-3) }, 50);
             }
             hist.Add(new ClipEntry { kind = "files", files = files, key = ClipHistory.KeyForFiles(files), at = DateTime.Now.AddMinutes(-40) }, 50);
-            hist.Add(new ClipEntry { kind = "text", text = "Order #48213: 2x carp rod 3.6 m, 1x reel, ships Monday\r\nInvoice to FishHub", key = "t1", at = DateTime.Now.AddMinutes(-12) }, 50);
-            hist.Add(new ClipEntry { kind = "text", text = "https://fishhub.pl/wedki/karpiowe", key = "t2", at = DateTime.Now.AddMinutes(-2) }, 50);
+            hist.Add(new ClipEntry { kind = "text", text = "Order #48213: 2x carp rod 3.6 m, 1x reel, ships Monday\r\nInvoice to AcmeShop", key = "t1", at = DateTime.Now.AddMinutes(-12) }, 50);
+            hist.Add(new ClipEntry { kind = "text", text = "https://shop.example.com/wedki/karpiowe", key = "t2", at = DateTime.Now.AddMinutes(-2) }, 50);
             hist.Add(new ClipEntry { kind = "text", text = "See you at 3", key = "t3", at = DateTime.Now }, 50);
             using (var hw = new ClipHistoryWindow(null, cfg, hist))
             {

@@ -35,7 +35,6 @@ namespace DropDeck
         {
             if (!Cfg.autoUpdateCheck) return;
             string token = Updater.Unprotect(Cfg.updateToken);
-            if (token.Length == 0) return;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
