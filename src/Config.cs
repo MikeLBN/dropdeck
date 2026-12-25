@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Linq;
 using System.Web.Script.Serialization;
@@ -107,7 +108,6 @@ namespace DropDeck
         public string accent = "#5B8CFF";
         public string font = "SF Pro";
         public string settingsTheme = "dark";
-        public string updateToken = "";      // GitHub token from when the repo was private, DPAPI-encrypted ("dpapi:…"); not needed for a public one
         public bool autoUpdateCheck = true;
         public string position = "top";
         public int offset = 8;
@@ -155,6 +155,31 @@ namespace DropDeck
                 error = ex.Message;
                 try { return Parse(DefaultJson()); } catch { var c = new Config(); c.Normalize(); return c; }
             }
+        }
+
+        /// <summary>
+        /// Updates needed a GitHub token while the repository was private. One that's still in the settings file is deleted;
+        /// the rest of the file stays as it is.
+        /// </summary>
+        public static void ForgetToken(string path)
+        {
+            try
+            {
+                string json = File.ReadAllText(path, Encoding.UTF8), rest = WithoutToken(json);
+                if (rest == json) return;
+                var ser = new JavaScriptSerializer();
+                ser.DeserializeObject(json); ser.DeserializeObject(rest);   // only a file that reads fine, before and after
+                Write(path, rest);
+            }
+            catch { }   // in use or not readable: next time
+        }
+
+        internal static string WithoutToken(string json)
+        {
+            const string entry = @"""updateToken""\s*:\s*(""([^""\\]|\\.)*""|null)";
+            // its whole line, or the entry with the comma after it, or (as the last one) with the comma before it
+            return Regex.Replace(json, @"^[ \t]*" + entry + @"[ \t]*,[ \t]*\r?\n|" + entry + @"\s*,[ \t]*|,\s*" + entry + "|" + entry, "",
+                                 RegexOptions.IgnoreCase | RegexOptions.Multiline);
         }
 
         public void Normalize()
@@ -312,7 +337,11 @@ namespace DropDeck
 
         public void Save(string path)
         {
-            string json = ConfigWriter.ToJson(this);
+            Write(path, ConfigWriter.ToJson(this));
+        }
+
+        static void Write(string path, string json)
+        {
             string tmp = path + ".tmp";
             File.WriteAllText(tmp, json, new UTF8Encoding(false));
             if (File.Exists(path)) File.Replace(tmp, path, null);
@@ -350,7 +379,6 @@ namespace DropDeck
             Add(root, "accent", c.accent);
             Add(root, "font", c.font);
             Add(root, "settingsTheme", c.settingsTheme);
-            Add(root, "updateToken", c.updateToken ?? "");
             Add(root, "autoUpdateCheck", c.autoUpdateCheck);
             Add(root, "position", c.position);
             Add(root, "offset", c.offset);
