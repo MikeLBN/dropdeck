@@ -37,6 +37,7 @@ namespace DropDeck
             shots.Add(new[] { "General", "light" });
             shots.Add(new[] { "Actions", "dark", "Convert" });   // a tile that opens more tiles, and one inside it
             shots.Add(new[] { "Actions", "dark", "WebP" });
+            shots.Add(new[] { "Quick toggles", "light" });
             foreach (var shot in shots)
             {
                 string p = shot[0];
@@ -59,8 +60,8 @@ namespace DropDeck
     sealed class SettingsWindow : Window
     {
         // controls (things you use) first, then settings (how DropDeck behaves)
-        public static readonly string[] Pages = { "Calendar", "Alarms", "General", "Island", "Notifications", "Clipboard", "Clipboard history", "Folders", "Actions", "Tools", "About" };
-        static readonly string[] PageGlyphs = { "calendar", "alarm-clock", "settings", "monitor", "bell-ring", "clipboard", "history", "folder", "zap", "wrench", "info" };
+        public static readonly string[] Pages = { "Calendar", "Alarms", "General", "Island", "Quick toggles", "Notifications", "Clipboard", "Clipboard history", "Folders", "Actions", "Tools", "About" };
+        static readonly string[] PageGlyphs = { "calendar", "alarm-clock", "settings", "monitor", "toggle-right", "bell-ring", "clipboard", "history", "folder", "zap", "wrench", "info" };
         const int FirstSettingsPage = 2;
 
         readonly string path;
@@ -216,6 +217,9 @@ namespace DropDeck
                         var aq = disk.island.quick ?? new List<string>();
                         cfg.island.quick = cfg.island.quick.OrderBy(x => { int o = aq.IndexOf(x); return o < 0 ? int.MaxValue : o; }).ToList();
                     }
+                    // moved up or down in the list: they trade places in the island
+                    foreach (var s in swaps) Toggles.Swap(cfg.island, s.Key, s.Value);
+                    swaps.Clear();
                 }
                 catch { }
                 cfg.Save(path);
@@ -533,6 +537,7 @@ namespace DropDeck
             {
                 case "General": PageGeneral(); break;
                 case "Island": PageIsland(); break;
+                case "Quick toggles": PageToggles(); break;
                 case "Clipboard": PageClipboard(); break;
                 case "Clipboard history": PageClipHistory(); break;
                 case "Folders": PageFolders(); break;
@@ -630,7 +635,9 @@ namespace DropDeck
             Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
             var chips = new WrapPanel();
             var quick = new WrapPanel();
-            foreach (var kv in new[] { new[] { "mic", "Microphone" }, new[] { "cam", "Camera" }, new[] { "bluetooth", "Bluetooth" }, new[] { "hotspot", "Mobile hotspot" }, new[] { "nightlight", "Night light" }, new[] { "airplane", "Airplane mode" }, new[] { "location", "Location" }, new[] { "energysaver", "Energy saver" }, new[] { "notes", "Notes" } })
+            var quickNames = new List<string[]>();
+            foreach (var t in i.toggles) quickNames.Add(new[] { Toggles.Key(t), t.name.Length > 0 ? t.name : "(unnamed)" });
+            foreach (var kv in new[] { new[] { "mic", "Microphone" }, new[] { "cam", "Camera" }, new[] { "bluetooth", "Bluetooth" }, new[] { "hotspot", "Mobile hotspot" }, new[] { "nightlight", "Night light" }, new[] { "airplane", "Airplane mode" }, new[] { "location", "Location" }, new[] { "energysaver", "Energy saver" }, new[] { "notes", "Notes" } }.Concat(quickNames))
             {
                 string key = kv[0];
                 var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.quick.Contains(key) };
@@ -1086,6 +1093,229 @@ namespace DropDeck
             loading = false;
         }
 
+        // ---- quick toggles of your own --------------------------------------------------------------
+
+        ToggleDef selToggle;
+        readonly List<KeyValuePair<string, string>> swaps = new List<KeyValuePair<string, string>>();   // moved in the list since the last save
+
+        void PageToggles()
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var left = new StackPanel();
+            var list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Height = 470, Foreground = P("Text") };
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            left.Children.Add(new Border { Background = P("Card"), CornerRadius = new CornerRadius(12), Padding = new Thickness(6), Child = list });
+            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            left.Children.Add(bar);
+            grid.Children.Add(left);
+            var editor = new StackPanel();
+            Grid.SetColumn(editor, 2);
+            grid.Children.Add(editor);
+            pageHost.Children.Add(grid);
+
+            var isl = cfg.island;
+            bool filling = false;
+            Action fill = delegate
+            {
+                filling = true;
+                if (selToggle == null || !isl.toggles.Contains(selToggle)) selToggle = isl.toggles.FirstOrDefault();
+                list.Items.Clear();
+                foreach (var t in isl.toggles) list.Items.Add(ToggleItem(t));
+                list.SelectedIndex = isl.toggles.IndexOf(selToggle);
+                filling = false;
+                if (list.SelectedItem != null) list.ScrollIntoView(list.SelectedItem);
+            };
+            Action edit = delegate
+            {
+                editor.Children.Clear();
+                if (selToggle != null) BuildToggle(editor, selToggle, fill);
+            };
+            list.SelectionChanged += delegate
+            {
+                if (filling || list.SelectedIndex < 0 || isl.toggles[list.SelectedIndex] == selToggle) return;
+                selToggle = isl.toggles[list.SelectedIndex];
+                edit();
+            };
+            bar.Children.Add(Btn("Add", true, delegate
+            {
+                var t = new ToggleDef { id = Toggles.NewId(isl.toggles), name = "New toggle", icon = "power" };
+                isl.toggles.Add(t);
+                isl.quick.Add(Toggles.Key(t));
+                selToggle = t; fill(); edit(); Changed();
+            }));
+            bar.Children.Add(Btn("Delete", false, delegate
+            {
+                if (selToggle == null) return;
+                int at = isl.toggles.IndexOf(selToggle);
+                isl.toggles.RemoveAt(at);
+                isl.quick.Remove(Toggles.Key(selToggle));
+                selToggle = isl.toggles.Count > 0 ? isl.toggles[Math.Min(at, isl.toggles.Count - 1)] : null;
+                fill(); edit(); Changed();
+            }));
+            Action<int> move = dir =>
+            {
+                int a = isl.toggles.IndexOf(selToggle), b = a + dir;
+                if (a < 0 || b < 0 || b >= isl.toggles.Count) return;
+                var other = isl.toggles[b];
+                isl.toggles[b] = selToggle; isl.toggles[a] = other;
+                swaps.Add(new KeyValuePair<string, string>(selToggle.id, other.id));
+                fill(); Changed();
+            };
+            bar.Children.Add(Btn("\u2191", false, delegate { move(-1); }));
+            bar.Children.Add(Btn("\u2193", false, delegate { move(1); }));
+            fill();
+            edit();
+        }
+
+        UIElement ToggleItem(ToggleDef t)
+        {
+            var g = new DockPanel();
+            var circle = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 10, 0) };
+            bool shown = cfg.island.quick.Contains(Toggles.Key(t));
+            if (shown) circle.SetResourceReference(Border.BackgroundProperty, "Accent"); else circle.Background = P("Faint");
+            var ic = Ico(Glyphs.Get(t.icon, "power"), 15, Brushes.White);
+            ic.HorizontalAlignment = HorizontalAlignment.Center; ic.VerticalAlignment = VerticalAlignment.Center;
+            circle.Child = ic;
+            g.Children.Add(circle);
+            g.Children.Add(new TextBlock { Text = t.name.Length > 0 ? t.name : "(unnamed)", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            return g;
+        }
+
+        void BuildToggle(StackPanel host, ToggleDef t, Action refresh)
+        {
+            loading = true;
+            stacked = true;
+            Func<string, string> orNull = v => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+            var c = Card(host);
+            Row(c, "Name", null, Field(t.name, 240, v => { t.name = v; refresh(); }));
+            var icons = new StackPanel { Orientation = Orientation.Horizontal };
+            Action<string, string, bool, Action<string>> icon = (label, v, same, set) =>
+            {
+                icons.Children.Add(new TextBlock { Text = label, Foreground = P("Sub"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+                icons.Children.Add(IconPicker(v, same, x => { set(x); refresh(); Changed(); }));
+            };
+            icon("On", t.icon, false, v => t.icon = v);
+            icon("Off", t.iconOff, true, v => t.iconOff = v);
+            Row(c, "Icon", null, icons);
+            string key = Toggles.Key(t);
+            Row(c, "Show in the island", null, Toggle(cfg.island.quick.Contains(key), v => { cfg.island.quick.Remove(key); if (v) cfg.island.quick.Add(key); refresh(); }));
+
+            Caption("Commands", host);
+            c = Card(host);
+            Row(c, "Turn on", null, CommandBox(t.on, v => t.on = orNull(v)));
+            Row(c, "Turn off", "Empty: every click runs Turn on", CommandBox(t.off, v => t.off = orNull(v)));
+            Row(c, "Read the state", "Exit code 0 is on, 1 is off", CommandBox(t.state, v => t.state = orNull(v)));
+            Row(c, "Or: on when it prints", null, Field(t.stateText, 240, v => t.stateText = orNull(v)));
+            var check = new StackPanel { Orientation = Orientation.Horizontal };
+            var says = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = P("Sub") };
+            Button go = null;
+            go = Btn("Check", false, delegate
+            {
+                if (t.state == null) { says.Text = "No command"; return; }
+                go.IsEnabled = false; says.Text = "\u2026";
+                var copy = new ToggleDef { state = t.state, stateText = t.stateText };
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string error;
+                    int s = Toggles.Read(copy, out error);
+                    Dispatcher.BeginInvoke((Action)delegate
+                    {
+                        go.IsEnabled = true;
+                        says.Text = error != null ? char.ToUpperInvariant(error[0]) + error.Substring(1) : s < 0 ? "Not available" : s == 1 ? "On" + (t.textOn != null ? " \u00B7 " + t.textOn : "") : "Off" + (t.textOff != null ? " \u00B7 " + t.textOff : "");
+                    });
+                });
+            });
+            go.Margin = new Thickness(0, 0, 10, 0);
+            check.Children.Add(go);
+            check.Children.Add(says);
+            Row(c, "State now", null, check);
+
+            Caption("Labels", host);
+            c = Card(host);
+            Row(c, "When on", "Empty: on", Field(t.textOn, 240, v => t.textOn = orNull(v)));
+            Row(c, "When off", "Empty: off", Field(t.textOff, 240, v => t.textOff = orNull(v)));
+            stacked = false;
+            loading = false;
+        }
+
+        /// <summary>A command line; Browse puts a program in and keeps the arguments.</summary>
+        FrameworkElement CommandBox(string v, Action<string> set)
+        {
+            var dp = new DockPanel();
+            var b = Btn("Browse\u2026", false, null);
+            b.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(b, Dock.Right);
+            var t = Field(v, double.NaN, set);
+            t.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+            t.FontSize = 12;
+            t.TextWrapping = TextWrapping.Wrap;   // the end of it matters most
+            b.VerticalAlignment = VerticalAlignment.Top;
+            b.Click += delegate
+            {
+                var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programs|*.exe;*.bat;*.cmd;*.lnk|All files|*.*", CheckFileExists = true, DereferenceLinks = false };
+                if (d.ShowDialog(this) != true) return;
+                string exe, args;
+                Toggles.Split(t.Text, out exe, out args);
+                t.Text = "\"" + d.FileName + "\"" + (args.Length > 0 ? " " + args : "");
+            };
+            dp.Children.Add(b);
+            dp.Children.Add(t);
+            return dp;
+        }
+
+        /// <summary>A button with the icon; it opens all of them to pick from. <paramref name="same"/>: may be left empty (the same as the other one).</summary>
+        FrameworkElement IconPicker(string cur, bool same, Action<string> set)
+        {
+            var btn = Btn("", false, null);
+            btn.Margin = new Thickness(0, 0, 18, 0);
+            Action<string> show = v => btn.Content = v == null ? (object)"Same" : Ico(Glyphs.Get(v, "power"), 18, null);
+            show(string.IsNullOrEmpty(cur) ? (same ? null : "power") : cur);
+            var popup = new Popup { PlacementTarget = btn, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
+            btn.Click += delegate
+            {
+                var wrap = new WrapPanel { Width = 9 * 36 };
+                Action<string, UIElement, double> cell = (v, content, width) =>
+                {
+                    var b = new Border { Width = width, Height = 36, CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = v, Child = content };
+                    b.MouseEnter += delegate { b.Background = P("ListHover"); };
+                    b.MouseLeave += delegate { b.Background = Brushes.Transparent; };
+                    b.MouseLeftButtonUp += delegate { popup.IsOpen = false; show(v); set(v); };
+                    wrap.Children.Add(b);
+                };
+                if (same) cell(null, new TextBlock { Text = "Same", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, 72);
+                foreach (var n in VectorIcons.Data.Keys.Reverse())   // the ones made for toggles are the last in the file
+                {
+                    var i = Ico(n, 18, P("Text"));
+                    i.HorizontalAlignment = HorizontalAlignment.Center; i.VerticalAlignment = VerticalAlignment.Center;
+                    cell(n, i, 36);
+                }
+                var scroll = new ScrollViewer { Content = wrap, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                var frame = new Border { Background = P("Popup"), CornerRadius = new CornerRadius(10), Padding = new Thickness(6), BorderBrush = P("Sep"), BorderThickness = new Thickness(1), Child = scroll };
+                TextElement.SetForeground(frame, P("Text"));
+                popup.Child = frame;
+                popup.IsOpen = true;
+            };
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            sp.Children.Add(btn);
+            sp.Children.Add(popup);
+            return sp;
+        }
+
+        /// <summary>Another program offered a toggle (DropDeck.exe --add-toggle FILE).</summary>
+        void OfferedToggle(string json)
+        {
+            try { selToggle = Toggles.Add(cfg.island, json); }
+            catch (Exception ex) { Program.Log(ex); return; }
+            loading = false;
+            Changed();
+            ShowPage("Quick toggles");
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+        }
+
         // ---- notifications & sounds ---------------------------------------------------------------
 
         void PageNotifications()
@@ -1282,6 +1512,7 @@ namespace DropDeck
             if (PreviewEvents != null || !File.Exists(req)) return;
             string[] p;
             try { p = File.ReadAllLines(req); File.Delete(req); } catch { return; }
+            if (p.Length > 1 && p[0] == "toggle") { OfferedToggle(string.Join("\n", p.Skip(1).ToArray())); return; }
             if (p.Length == 0 || p[0] != "calendar") return;
             if (evSaveT.IsEnabled) SaveEventsNow();
             if (alSaveT.IsEnabled) { alSaveT.Stop(); try { AlarmStore.Save(alarmList); } catch { } }

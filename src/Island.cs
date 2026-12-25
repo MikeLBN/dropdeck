@@ -288,7 +288,9 @@ namespace DropDeck
             if (WantsDrives()) stats.SampleDisksAsync();
             Brightness.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { if (Mode == Mode.Peek) Relayout(); }); } catch { } };
             if (HasBrightnessTile() && IsHandleCreated) Brightness.RefreshAsync(Brightness.MonitorFromWindow(Handle, 2));
-            QuickSettings.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { Kick(); }); } catch { } };
+            if (cfg.island.toggles.Count > 0 && toggleListener == null)
+                toggleListener = new ToggleListener { Told = delegate { if (Mode == Mode.Peek) RefreshToggles(0); } };   // closed: read when it opens
+            Toggles.Changed = QuickSettings.Changed = delegate { try { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { Kick(); }); } catch { } };
             stats.DisksChanged = delegate
             {
                 if (!IsHandleCreated) return;
@@ -664,6 +666,7 @@ namespace DropDeck
 
         bool ccOpen;   // Control Center is open: keep the island open so changes show live
         bool ccPreviewClosed;   // …unless a closed-island setting is being changed: then the closed island, live
+        ToggleListener toggleListener;
         static readonly int CCPreviewMsg = (int)Native.RegisterWindowMessage("DropDeck.CCPreview");
         bool Pinned { get { return ((cfg.island.keepOpen || (ccOpen && !ccPreviewClosed)) && cfg.island.enabled) || noteEditor != null; } }   // editing a note keeps it open
 
@@ -786,9 +789,11 @@ namespace DropDeck
             else if (m == Mode.Idle && donePending) { donePending = false; doneUntil = DateTime.Now.AddSeconds(9); m = Mode.Done; }
             else if (m == Mode.Idle && !osdFromPin && SoonAlarm(out soonAt) != null) m = Mode.Soon;   // an alarm within 5 minutes
             else if (m == Mode.Idle && Pinned && !osdFromPin) { LoadPeekContent(false); m = Mode.Peek; }   // pinned: stays open
+            bool opening = m == Mode.Peek && Mode != Mode.Peek;
             Mode = m;
             hoverId = null;
             subT.Stop();
+            if (opening) RefreshToggles(1000);
             ghost = false;
             outsideSince = DateTime.MinValue;
             if (m == Mode.Idle || m == Mode.Alert)
@@ -941,6 +946,13 @@ namespace DropDeck
             else alphaT = 1f;
         }
 
+        /// <summary>The quick toggles of your own that show. Not while Control Center is open: a command may be half typed.</summary>
+        void RefreshToggles(int maxAge)
+        {
+            if (cfg.island.toggles.Count == 0 || ccOpen || FindWindow(null, App.SettingsTitle) != IntPtr.Zero) return;
+            Toggles.Refresh(cfg.island.toggles.Where(t => HasQuick(Toggles.Key(t))).ToList(), maxAge);
+        }
+
         bool HasQuick(string key) { return cfg.island.quick != null && cfg.island.quick.Contains(key); }
 
         static readonly string[] QuickKeys = { "mic", "cam", "bluetooth", "hotspot", "nightlight", "airplane", "location", "energysaver", "notes" };
@@ -964,7 +976,8 @@ namespace DropDeck
                 case "energysaver": return QuickSettings.EnergySaver;
                 case "notes": return NotesVisible() ? 1 : 0;
             }
-            return -1;
+            var own = Toggles.Find(cfg, key);
+            return own != null ? Toggles.State(own) : -1;
         }
 
         string QuickLabel(string key)
@@ -982,10 +995,11 @@ namespace DropDeck
                 case "notes": return "Notes · " + (notes.Count == 0 ? "empty" : notes.Count == 1 ? "1 note" : notes.Count + " notes") + (s == 1 ? " · click to hide" : " · click to show");
                 case "energysaver": return "Energy saver · " + (s < 0 ? "not available" : s == 1 ? "on" : "off") + (QuickSettings.PluggedIn() ? " · click for Settings (can't switch while plugged in)" : "");
             }
-            return key;
+            var own = Toggles.Find(cfg, key);
+            return own != null ? Toggles.Label(own) : key;
         }
 
-        static string QuickIcon(string key, int s)
+        string QuickIcon(string key, int s)
         {
             switch (key)
             {
@@ -999,7 +1013,8 @@ namespace DropDeck
                 case "notes": return "sticky-note";
                 case "energysaver": return "leaf";
             }
-            return "circle-alert";
+            var own = Toggles.Find(cfg, key);
+            return own != null ? Toggles.Icon(own) : "circle-alert";
         }
 
         // ---- one order for tiles and quick settings: either can go anywhere in the grid ----
@@ -1009,7 +1024,7 @@ namespace DropDeck
         {
             if (arrangeOrder != null) return arrangeOrder;
             var tiles = cfg.island.info.Select(NormTile).Where(k => k.Length > 0).Distinct().ToList();
-            var quick = (cfg.island.quick ?? new List<string>()).Where(k => QuickKeys.Contains(k)).Distinct().Select(k => "q:" + k).ToList();
+            var quick = (cfg.island.quick ?? new List<string>()).Where(k => QuickKeys.Contains(k) || Toggles.Find(cfg, k) != null).Distinct().Select(k => "q:" + k).ToList();
             var all = new HashSet<string>(tiles.Concat(quick));
             var l = new List<string>();
             if (cfg.island.order != null && cfg.island.order.Count > 0)
@@ -3931,6 +3946,7 @@ namespace DropDeck
                         if (qk == "mic") Privacy.SetMicMuted(!micMuted);
                         else if (qk == "cam") Privacy.SetCameraBlocked(!camOff);
                         else if (qk == "notes") ToggleNotes();
+                        else if (Toggles.Find(cfg, qk) != null) Toggles.Click(Toggles.Find(cfg, qk));
                         else QuickSettings.Toggle(qk);
                         RefreshPrivacy();
                         Kick();
@@ -4208,6 +4224,10 @@ namespace DropDeck
             return new Point((int)(r.X + r.Width / 2), (int)(r.Y + r.Height / 2));
         }
 
+        internal void TestOpen() { SetMode(Mode.Peek); }
+        internal void TestClose() { SetMode(Mode.Idle); }
+        internal List<string> TestQuick() { return QuickList(); }
+
         // ---- CI preview ----------------------------------------------------------------------
 
         /// <summary>Renders one state off-screen (used by the CI preview to check the look without a desktop).</summary>
@@ -4322,7 +4342,7 @@ namespace DropDeck
             if (open != null && EnterSub(acts.FindIndex(a => a.name == open))) Arrange();   // with one of the tiles opened
             if (hover != null)
             {
-                hoverId = hover == "back" ? "sub-back" : "t" + acts.FindIndex(a => a.name == hover);
+                hoverId = hover == "back" ? "sub-back" : hover.StartsWith("q-") ? hover : "t" + acts.FindIndex(a => a.name == hover);
                 hl.Clear(); hl[hoverId] = 1f;
                 if (subMinH > 0) { subMinH = 0; Arrange(); }   // the mouse is over the new tiles
             }
@@ -4392,6 +4412,7 @@ namespace DropDeck
                 RefreshPrivacy();
                 if (tickCount % 2 == 0 && (HasQuick("bluetooth") || HasQuick("hotspot") || HasQuick("airplane") || HasQuick("location")))
                     QuickSettings.RefreshAsync(HasQuick("bluetooth"), HasQuick("hotspot"), HasQuick("airplane"), HasQuick("location"));
+                if (alphaT > 0) RefreshToggles(ShapeScreen(true).Contains(Cursor.Position) ? 5000 : 30000);   // programs that don't say when something changed
             }
             else if (Mode == Mode.Idle)
             {
@@ -4539,6 +4560,7 @@ namespace DropDeck
             {
                 if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; }
                 if (QuickSettings.NightLight) { QuickSettings.NightLight = false; QuickSettings.ApplyNightLight(); }   // leave the screen as we found it
+                if (toggleListener != null) toggleListener.DestroyHandle();
                 animOn = false; marqueeT.Dispose(); clocks.Dispose(); notices.Dispose(); osdT.Dispose();
                 if (alarmSaveT.Enabled) AlarmStore.Save(alarms);
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose(); subT.Dispose();

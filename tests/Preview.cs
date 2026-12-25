@@ -116,6 +116,19 @@ namespace DropDeck
             cfg.island.place = new System.Collections.Generic.List<string>();
             cfg.island.tileSizes = new System.Collections.Generic.List<string> { "volume:6", "net:6" };
             cfg.island.order = new System.Collections.Generic.List<string>();
+            // quick toggles of your own, off and on
+            string theme = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme";
+            var dark = new ToggleDef { id = "1", name = "Dark mode", icon = "moon", iconOff = "sun", on = "reg add " + theme + " /t REG_DWORD /d 0 /f", off = "reg add " + theme + " /t REG_DWORD /d 1 /f", state = "reg query " + theme, stateText = "0x0" };
+            var lamp = new ToggleDef { id = "2", name = "Desk lamp", icon = "lightbulb", iconOff = "lightbulb-off", on = @"C:\Tools\lamp.exe on", off = @"C:\Tools\lamp.exe off", state = @"C:\Tools\lamp.exe state", textOn = "warm" };
+            cfg.island.toggles = new System.Collections.Generic.List<ToggleDef> { dark, lamp };
+            cfg.island.quick = new System.Collections.Generic.List<string> { "mic", "cam", "bluetooth", "t.1", "t.2" };
+            cfg.island.info = oldInfo;
+            Toggles.Preview(dark, 0); Toggles.Preview(lamp, 0);
+            Save(island.Snapshot(Mode.Peek, null, null, 2f, null, "q-t.1"), outDir, "18a-toggles-off");
+            Toggles.Preview(dark, 1); Toggles.Preview(lamp, 1);
+            Save(island.Snapshot(Mode.Peek, null, null, 2f, null, "q-t.2"), outDir, "18b-toggles-on");
+            Toggles.Preview(lamp, -1);
+            Save(island.Snapshot(Mode.Peek, null, null, 2f, null, "q-t.2"), outDir, "18c-toggle-not-available");
             cfg.island.quick = oldQuick;
             cfg.island.info = oldInfo;
             cfg.island.style = "notch";
@@ -183,6 +196,7 @@ namespace DropDeck
             cfg.clipHistory.enabled = false;
 
             string cfgPath = Path.Combine(tmp, "config.json");
+            cfg.island.quick = new System.Collections.Generic.List<string> { "mic", "cam", "t.1", "t.2" };
             cfg.Save(cfgPath);
             SettingsWindow.PreviewEvents = Island.SampleEvents();
             var pa = new System.Collections.Generic.List<Alarm>();

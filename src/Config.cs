@@ -47,6 +47,7 @@ namespace DropDeck
         public bool tools = true;      // stopwatch, timer, alarms (click the time in the opened island)
         public bool privacy = true;    // (old) camera / microphone switches; now the quick list
         public List<string> quick;     // quick settings under the date: mic, cam, bluetooth, hotspot, nightlight, airplane
+        public List<ToggleDef> toggles;   // quick settings of your own; "t." + id in the lists above and below
         public List<string> tileSizes; // "key:twelfths" (3 quarter, 4 third, 6 half … 12 full), e.g. "volume:6"
         public List<string> place;     // where each tile / quick setting sits: "key@row,column" (12 columns)
         public List<string> order;     // where everything sits in the opened island: tile keys and quick settings ("q:mic"), in one order
@@ -190,6 +191,7 @@ namespace DropDeck
             if (island == null) island = new IslandCfg();
             if (island.info == null) island.info = new List<string> { "cpu", "ram", "disk", "battery", "volume", "net" };
             if (island.quick == null) island.quick = new List<string> { "mic", "cam" };
+            island.toggles = Toggles.Normalize(island.toggles);
             if (island.tileSizes == null) island.tileSizes = new List<string> { "volume:6", "net:6" };
             if (island.order == null) island.order = new List<string>();
             if (island.place == null) island.place = new List<string>();
@@ -404,7 +406,7 @@ namespace DropDeck
             var isl = new List<KeyValuePair<string, object>>();
             var i = c.island;
             Add(isl, "enabled", i.enabled); Add(isl, "timeFormat", i.timeFormat); Add(isl, "dateFormat", i.dateFormat);
-            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "stealth", i.stealth); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); Add(isl, "tileSizes", i.tileSizes); Add(isl, "order", i.order); Add(isl, "place", i.place); Add(isl, "style", i.style);
+            Add(isl, "culture", i.culture); Add(isl, "showDate", i.showDate); Add(isl, "media", i.media); Add(isl, "keepOpen", i.keepOpen); Add(isl, "stealth", i.stealth); Add(isl, "tools", i.tools); Add(isl, "privacy", i.privacy); Add(isl, "quick", i.quick); if (i.toggles.Count > 0) Add(isl, "toggles", ToggleList(i.toggles)); Add(isl, "tileSizes", i.tileSizes); Add(isl, "order", i.order); Add(isl, "place", i.place); Add(isl, "style", i.style);
             Add(isl, "notifyPower", i.notifyPower); Add(isl, "notifyBattery", i.notifyBattery); Add(isl, "notifyAudio", i.notifyAudio); Add(isl, "notifyLocks", i.notifyLocks); Add(isl, "notifyBluetooth", i.notifyBluetooth); Add(isl, "info", i.info);
             Add(isl, "peekDwellMs", i.peekDwellMs); Add(isl, "ghostOpacity", i.ghostOpacity); Add(isl, "closedScale", i.closedScale); Add(isl, "notesCollapsed", i.notesCollapsed); Add(isl, "monitor", i.monitor);
             Add(root, "island", isl);
@@ -428,6 +430,21 @@ namespace DropDeck
             Write(sb, root, 0);
             sb.Append('\n');
             return sb.ToString();
+        }
+
+        static List<object> ToggleList(List<ToggleDef> l)
+        {
+            var r = new List<object>();
+            foreach (var t in l)
+            {
+                var o = new List<KeyValuePair<string, object>>();
+                Add(o, "id", t.id); Add(o, "name", t.name ?? "");
+                Opt(o, "icon", t.icon); Opt(o, "iconOff", t.iconOff);
+                Opt(o, "on", t.on); Opt(o, "off", t.off); Opt(o, "state", t.state); Opt(o, "stateText", t.stateText);
+                Opt(o, "textOn", t.textOn); Opt(o, "textOff", t.textOff);
+                r.Add(o);
+            }
+            return r;
         }
 
         static List<object> Actions(List<ActionDef> l)
