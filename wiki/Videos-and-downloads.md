@@ -2,7 +2,7 @@
 
 Copy a link to a video and hover the island:
 
-- **Best quality**, **720p** and **Audio only** download it to your Downloads folder with yt-dlp
+- **Download ›** has best quality, 1080p, 720p, 480p, audio only and MP3. They go to your Downloads folder, with yt-dlp
 - **Play in MPC-HC** plays it without downloading
 
 DropDeck knows the sites from yt-dlp's own list, about 1,600 of them, so links to shops or articles don't get these tiles. To always or never offer a site, use **Control Center › Tools › Video links**.
@@ -15,11 +15,11 @@ Download only what you're allowed to.
 
 ## Other links
 
-**Download** gets any other link, torrent or magnet with aria2. It uses many connections and picks up where it stopped.
+Its own **Download** tile gets any other link, torrent or magnet with aria2. It uses many connections and picks up where it stopped.
 
-## To MP4
+## MP4 and the graphics card
 
-It makes HEVC files, about half the size of H.264 at the same quality. Choose H.264 in **Control Center › Tools** for old TVs and phones.
+**Convert › MP4** and the video sizes in **Resize** make HEVC files, about half the size of H.264 at the same quality. For old TVs and phones, use **Convert › MP4 H.264**, or choose H.264 for all of them in **Control Center › Tools**.
 
 The first time, DropDeck tries which encoder your graphics card has: NVIDIA NVENC, Intel Quick Sync or AMD AMF. **What this PC uses** on the same page shows the result. If the card fails on a file, the same file is converted on the processor.
 

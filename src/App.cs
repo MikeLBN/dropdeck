@@ -106,19 +106,7 @@ namespace DropDeck
 
         public List<ActionDef> ActionsFor(Content c, string source)
         {
-            var l = new List<ActionDef>();
-            if (c == null || c.Kind == Kind.None) return l;
-            foreach (var a in Cfg.actions)
-            {
-                string on = (a.on ?? "both").ToLowerInvariant();
-                if (on != "both" && on != source) continue;
-                string t = (a.type ?? "").ToLowerInvariant();
-                if (t == "saveimage" && c.Kind != Kind.Image) continue;
-                if ((t == "savetext" || t == "openurl" || t == "note") && c.Kind != Kind.Text) continue;
-                if (t == "collect" && c.Kind != Kind.Files) continue;
-                if (c.Matches(a.match)) l.Add(a);
-            }
-            return l;
+            return Menus.Fitting(Cfg.actions, c, source);
         }
 
         public void SetClipboardText(string text)

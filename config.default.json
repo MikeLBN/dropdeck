@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "accent": "#5B8CFF",
   "font": "SF Pro",
   "position": "top",
@@ -102,14 +102,48 @@
       "color": "#30D158"
     },
     {
-      "name": "Zip to",
+      "name": "Zip",
       "icon": "zip",
-      "type": "run",
-      "exe": "7z",
+      "type": "menu",
+      "hint": "ZIP · 7z",
       "match": ["any"],
-      "ask": true,
-      "args": "a -tzip -mx=5 -bsp1 -bso0 {out:.zip} {files}",
-      "hint": "choose where"
+      "since": 14,
+      "sub": [
+        {
+          "name": "ZIP",
+          "icon": "zip",
+          "type": "run",
+          "exe": "7z",
+          "args": "a -tzip -mx=5 -bsp1 -bso0 {out:.zip} {files}",
+          "hint": "next to the files"
+        },
+        {
+          "name": "7z",
+          "icon": "zip",
+          "type": "run",
+          "exe": "7z",
+          "args": "a -t7z -mx=5 -bsp1 -bso0 {out:.7z} {files}",
+          "hint": "next to the files"
+        },
+        {
+          "name": "ZIP to…",
+          "icon": "zip",
+          "type": "run",
+          "exe": "7z",
+          "ask": true,
+          "args": "a -tzip -mx=5 -bsp1 -bso0 {out:.zip} {files}",
+          "hint": "choose where"
+        },
+        {
+          "name": "7z to…",
+          "icon": "zip",
+          "type": "run",
+          "exe": "7z",
+          "ask": true,
+          "args": "a -t7z -mx=5 -bsp1 -bso0 {out:.7z} {files}",
+          "hint": "choose where"
+        }
+      ]
     },
     {
       "name": "Collect",
@@ -132,65 +166,249 @@
       "hint": "into a folder"
     },
     {
-      "name": "To JPG",
-      "icon": "image",
-      "type": "run",
-      "exe": "ffmpeg",
-      "match": ["image"],
-      "perFile": true,
-      "args": "-hide_banner -nostdin -y -i {file} -q:v 2 {out:.jpg}",
-      "color": "#BF5AF2"
-    },
-    {
-      "name": "To WebP",
-      "icon": "image",
-      "type": "run",
-      "exe": "ffmpeg",
-      "match": ["image"],
-      "perFile": true,
-      "args": "-hide_banner -nostdin -y -i {file} -c:v libwebp -quality 85 {out:.webp}",
-      "color": "#BF5AF2"
-    },
-    {
-      "name": "To PNG",
-      "icon": "image",
-      "type": "run",
-      "exe": "ffmpeg",
-      "match": ["image"],
-      "perFile": true,
-      "args": "-hide_banner -nostdin -y -i {file} {out:.png}",
-      "color": "#BF5AF2"
-    },
-    {
-      "name": "Half size",
-      "icon": "resize",
-      "type": "run",
-      "exe": "ffmpeg",
-      "match": ["image"],
-      "perFile": true,
-      "args": "-hide_banner -nostdin -y -i {file} -vf scale=iw/2:-1 {out:_half{ext}}",
-      "color": "#BF5AF2"
-    },
-    {
-      "name": "To MP4",
+      "name": "Convert",
       "icon": "convert",
-      "type": "run",
-      "exe": "ffmpeg",
-      "match": ["video"],
-      "perFile": true,
-      "args": "-hide_banner -nostdin -y {hwdec} -i {file} {venc} -c:a aac -b:a 160k -movflags +faststart {out:.mp4}",
-      "hint": "HEVC or H.264 · GPU if it can",
-      "color": "#64D2FF"
+      "type": "menu",
+      "color": "#BF5AF2",
+      "since": 14,
+      "sub": [
+        {
+          "name": "JPG",
+          "icon": "image",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -q:v 2 {out:.jpg}",
+          "hint": "small files"
+        },
+        {
+          "name": "PNG",
+          "icon": "image",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} {out:.png}",
+          "hint": "lossless"
+        },
+        {
+          "name": "WebP",
+          "icon": "image",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -c:v libwebp -quality 85 {out:.webp}",
+          "hint": "for the web"
+        },
+        {
+          "name": "AVIF",
+          "icon": "image",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -frames:v 1 -c:v libaom-av1 -still-picture 1 -crf 28 -cpu-used 6 -pix_fmt yuv420p {out:.avif}",
+          "hint": "smallest"
+        },
+        {
+          "name": "ICO",
+          "icon": "image",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -frames:v 1 -vf \"scale=256:256:force_original_aspect_ratio=decrease,format=rgba,pad=256:256:-1:-1:color=black@0\" {out:.ico}",
+          "hint": "256 px icon"
+        },
+        {
+          "name": "MP4",
+          "icon": "video",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y {hwdec} -i {file} {venc} -c:a aac -b:a 160k -movflags +faststart {out:.mp4}",
+          "hint": "{codec}"
+        },
+        {
+          "name": "MP4 H.264",
+          "icon": "video",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y {hwdec} -i {file} {venc:h264} -c:a aac -b:a 160k -movflags +faststart {out:_h264.mp4}",
+          "hint": "plays everywhere"
+        },
+        {
+          "name": "WebM",
+          "icon": "globe",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -cpu-used 4 -c:a libopus -b:a 128k {out:.webm}",
+          "hint": "for the web"
+        },
+        {
+          "name": "GIF",
+          "icon": "image",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -vf \"fps=12,scale='min(640,iw)':-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse\" {out:.gif}",
+          "hint": "640 px, no sound"
+        },
+        {
+          "name": "MP3",
+          "icon": "music",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video", "audio"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -vn -c:a libmp3lame -q:a 2 {out:.mp3}",
+          "hint": "sound only"
+        },
+        {
+          "name": "M4A",
+          "icon": "music",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video", "audio"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -vn -c:a aac -b:a 192k {out:.m4a}",
+          "hint": "AAC"
+        },
+        {
+          "name": "FLAC",
+          "icon": "audio",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["audio"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -vn -c:a flac {out:.flac}",
+          "hint": "lossless"
+        },
+        {
+          "name": "WAV",
+          "icon": "audio",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["audio"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -vn -c:a pcm_s16le {out:.wav}",
+          "hint": "uncompressed"
+        },
+        {
+          "name": "Opus",
+          "icon": "audio",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["audio"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -vn -c:a libopus -b:a 128k {out:.opus}",
+          "hint": "smallest"
+        }
+      ]
     },
     {
-      "name": "Extract MP3",
-      "icon": "music",
-      "type": "run",
-      "exe": "ffmpeg",
-      "match": ["video", "audio"],
-      "perFile": true,
-      "args": "-hide_banner -nostdin -y -i {file} -vn -c:a libmp3lame -q:a 2 {out:.mp3}",
-      "color": "#64D2FF"
+      "name": "Resize",
+      "icon": "resize",
+      "type": "menu",
+      "color": "#64D2FF",
+      "since": 14,
+      "sub": [
+        {
+          "name": "75%",
+          "icon": "resize",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -qmin 1 -qmax 3 -vf scale=iw*3/4:-1 {out:_75{ext}}"
+        },
+        {
+          "name": "50%",
+          "icon": "resize",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -qmin 1 -qmax 3 -vf scale=iw/2:-1 {out:_half{ext}}"
+        },
+        {
+          "name": "25%",
+          "icon": "resize",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -qmin 1 -qmax 3 -vf scale=iw/4:-1 {out:_25{ext}}"
+        },
+        {
+          "name": "1920 px",
+          "icon": "resize",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -qmin 1 -qmax 3 -vf \"scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease\" {out:_1920{ext}}",
+          "hint": "longest side"
+        },
+        {
+          "name": "1280 px",
+          "icon": "resize",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -qmin 1 -qmax 3 -vf \"scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease\" {out:_1280{ext}}",
+          "hint": "longest side"
+        },
+        {
+          "name": "640 px",
+          "icon": "resize",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["image"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y -i {file} -qmin 1 -qmax 3 -vf \"scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease\" {out:_640{ext}}",
+          "hint": "longest side"
+        },
+        {
+          "name": "1080p",
+          "icon": "video",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y {hwdec} -i {file} -vf \"scale=-2:'trunc(min(1080,ih)/2)*2'\" {venc} -c:a aac -b:a 160k -movflags +faststart {out:_1080p.mp4}",
+          "hint": "{codec}"
+        },
+        {
+          "name": "720p",
+          "icon": "video",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y {hwdec} -i {file} -vf \"scale=-2:'trunc(min(720,ih)/2)*2'\" {venc} -c:a aac -b:a 160k -movflags +faststart {out:_720p.mp4}",
+          "hint": "{codec}"
+        },
+        {
+          "name": "480p",
+          "icon": "video",
+          "type": "run",
+          "exe": "ffmpeg",
+          "match": ["video"],
+          "perFile": true,
+          "args": "-hide_banner -nostdin -y {hwdec} -i {file} -vf \"scale=-2:'trunc(min(480,ih)/2)*2'\" {venc} -c:a aac -b:a 160k -movflags +faststart {out:_480p.mp4}",
+          "hint": "{codec}"
+        }
+      ]
     },
     {
       "name": "Play in MPC-HC",
@@ -204,37 +422,68 @@
       "since": 5
     },
     {
-      "name": "Best quality",
+      "name": "Download",
       "icon": "download",
-      "type": "run",
-      "exe": "yt-dlp",
+      "type": "menu",
       "match": ["ytdlp"],
-      "dest": "{downloads}",
-      "args": "--newline --no-playlist -f \"bv*+ba/b\" -P \"{dest}\" -o \"%(title).150B [%(id)s].%(ext)s\" {url}",
-      "hint": "video · yt-dlp",
-      "color": "#FF453A"
-    },
-    {
-      "name": "720p",
-      "icon": "video",
-      "type": "run",
-      "exe": "yt-dlp",
-      "match": ["ytdlp"],
-      "dest": "{downloads}",
-      "args": "--newline --no-playlist -f \"bv*+ba/b\" -S \"res:720\" -P \"{dest}\" -o \"%(title).150B [%(id)s] 720p.%(ext)s\" {url}",
-      "hint": "smaller file · yt-dlp",
-      "color": "#FF453A"
-    },
-    {
-      "name": "Audio only",
-      "icon": "music",
-      "type": "run",
-      "exe": "yt-dlp",
-      "match": ["ytdlp"],
-      "dest": "{downloads}",
-      "args": "--newline --no-playlist -f \"ba/b\" -x --embed-metadata -P \"{dest}\" -o \"%(title).150B [%(id)s].%(ext)s\" {url}",
-      "hint": "best audio · yt-dlp",
-      "color": "#FF453A"
+      "color": "#FF453A",
+      "since": 14,
+      "sub": [
+        {
+          "name": "Best quality",
+          "icon": "download",
+          "type": "run",
+          "exe": "yt-dlp",
+          "dest": "{downloads}",
+          "args": "--newline --no-playlist -f \"bv*+ba/b\" -P \"{dest}\" -o \"%(title).150B [%(id)s].%(ext)s\" {url}",
+          "hint": "video"
+        },
+        {
+          "name": "1080p",
+          "icon": "video",
+          "type": "run",
+          "exe": "yt-dlp",
+          "dest": "{downloads}",
+          "args": "--newline --no-playlist -f \"bv*+ba/b\" -S \"res:1080\" -P \"{dest}\" -o \"%(title).150B [%(id)s] 1080p.%(ext)s\" {url}",
+          "hint": "video"
+        },
+        {
+          "name": "720p",
+          "icon": "video",
+          "type": "run",
+          "exe": "yt-dlp",
+          "dest": "{downloads}",
+          "args": "--newline --no-playlist -f \"bv*+ba/b\" -S \"res:720\" -P \"{dest}\" -o \"%(title).150B [%(id)s] 720p.%(ext)s\" {url}",
+          "hint": "video"
+        },
+        {
+          "name": "480p",
+          "icon": "video",
+          "type": "run",
+          "exe": "yt-dlp",
+          "dest": "{downloads}",
+          "args": "--newline --no-playlist -f \"bv*+ba/b\" -S \"res:480\" -P \"{dest}\" -o \"%(title).150B [%(id)s] 480p.%(ext)s\" {url}",
+          "hint": "video"
+        },
+        {
+          "name": "Audio only",
+          "icon": "music",
+          "type": "run",
+          "exe": "yt-dlp",
+          "dest": "{downloads}",
+          "args": "--newline --no-playlist -f \"ba/b\" -x --embed-metadata -P \"{dest}\" -o \"%(title).150B [%(id)s].%(ext)s\" {url}",
+          "hint": "best audio"
+        },
+        {
+          "name": "MP3",
+          "icon": "music",
+          "type": "run",
+          "exe": "yt-dlp",
+          "dest": "{downloads}",
+          "args": "--newline --no-playlist -f \"ba/b\" -x --audio-format mp3 --audio-quality 0 --embed-metadata -P \"{dest}\" -o \"%(title).150B [%(id)s].%(ext)s\" {url}",
+          "hint": "audio"
+        }
+      ]
     },
     {
       "name": "Download",

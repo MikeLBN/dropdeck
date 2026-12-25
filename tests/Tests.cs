@@ -9,13 +9,17 @@ static class TestMain {
     if (argv.Length > 0 && argv[0] == "--quit-test") return StealthTests.QuitChild();
     if (argv.Length > 1 && argv[0] == "--preview") return Preview.Run(argv[1], argv.Length > 2 ? argv[2] : null);
     var cfg = Config.Parse(Config.DefaultJson());
+<<<<<<< HEAD
     Check(cfg.actions.Count == 25, "actions parsed: " + cfg.actions.Count);
+=======
+    Check(cfg.actions.Count == 19, "actions parsed: " + cfg.actions.Count);
+>>>>>>> origin/main
     Check(cfg.actions.First(a => a.name == "Movies").dest == @"{videos}\Movies", "dest unescaped: " + cfg.actions.First(a => a.name == "Movies").dest);
     Check(cfg.clipboard.seconds == 4 && cfg.island.peekDwellMs == 400 && Math.Abs(cfg.island.ghostOpacity-0.2)<1e-9, "numbers");
-    Check(cfg.actions.First(a=>a.name=="To JPG").perFile, "bool perFile");
+    Check(Menus.All(cfg.actions).First(a=>a.name=="JPG").perFile, "bool perFile");
     // jobs that ask nothing get ready off the UI thread; "Zip to", "Copy to\u2026" and "Move to\u2026" ask first, on the UI thread
-    Func<string,bool> bg = n => JobManager.Background(cfg.actions.First(a => a.name == n));
-    Check(bg("Backup") && bg("Movies") && bg("Extract here") && bg("To JPG") && !bg("Zip to") && !bg("Copy to\u2026") && !bg("Move to\u2026") && !bg("Collect") && !bg("Play in MPC-HC") && !bg("Note"),
+    Func<string,bool> bg = n => JobManager.Background(Menus.All(cfg.actions).First(a => a.name == n));
+    Check(bg("Backup") && bg("Movies") && bg("Extract here") && bg("JPG") && bg("ZIP") && !bg("ZIP to\u2026") && !bg("Copy to\u2026") && !bg("Move to\u2026") && !bg("Collect") && !bg("Play in MPC-HC") && !bg("Note"),
           "background preparation only for actions that ask nothing");
     Check(cfg.island.info.Count == 6 && cfg.island.quick.Count == 2 && cfg.clipboard.ignoreProcesses.Count==4, "lists");
     Check(cfg.tools.ContainsKey("7Z"), "tools case-insensitive");
@@ -58,11 +62,11 @@ static class TestMain {
     Check(shop.IsUrl && shop.Site == null && !shop.Matches(new List<string>{"ytdlp"}), "shop link not offered");
     var ytActs = cfg.actions.Where(a => yt.Matches(a.match)).Select(a => a.name).ToList();
     Console.WriteLine("  tiles for yt link: " + string.Join(", ", ytActs));
-    Check(ytActs.Take(4).SequenceEqual(new[]{"Play in MPC-HC","Best quality","720p","Audio only"}), "yt tiles first, MPC-HC leading");
+    Check(ytActs.Take(2).SequenceEqual(new[]{"Play in MPC-HC","Download"}), "yt tiles first, MPC-HC leading");
     var vidTiles = cfg.actions.Where(a => Content.FromPaths(new[]{vid}).Matches(a.match)).Select(a => a.name).ToList();
     Check(vidTiles.First() == "Play in MPC-HC", "video files: Play in MPC-HC first");
     var yv = Template.BaseVars(); yv["dest"] = Template.Expand("{downloads}", yv, null); yv["url"] = Template.Q(yt.Text.Trim());
-    string cmd = Template.Expand(cfg.actions.First(a=>a.name=="720p").args, yv, null);
+    string cmd = Template.Expand(cfg.actions.First(a=>a.name=="Download").sub.First(a=>a.name=="720p").args, yv, null);
     Console.WriteLine("  yt-dlp " + cmd);
     Check(cmd.Contains("-o \"%(title).150B [%(id)s] 720p.%(ext)s\"") && cmd.EndsWith("\"https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123\""), "yt-dlp args intact");
     var file = Content.FromText("https://download.example.com/tools/setup-2.1.exe");
@@ -70,12 +74,12 @@ static class TestMain {
     var page = Content.FromText("https://shop.example.com/wedki/karp.html");
     Check(file.IsFileUrl && mag.IsMagnet && mag.Matches(new List<string>{"fileurl"}) && page.IsFileUrl && page.Matches(new List<string>{"fileurl"}) && !yt.IsFileUrl,
           "every non-yt-dlp link and magnets go to aria2; video links don't");
-    Check(cfg.actions.Where(a => file.Matches(a.match)).Select(a => a.name).First() == "Download", "aria2 tile for file links");
+    Check(cfg.actions.Where(a => file.Matches(a.match)).First().exe == "aria2c", "aria2 tile for file links");
     // an old settings file (no version, no Download tile) gets the new tile; a user's own tiles stay
     var old = Config.Parse("{\"actions\":[{\"name\":\"Movies\",\"type\":\"copy\",\"dest\":\"D:\\\\M\"},{\"name\":\"Mine\",\"type\":\"run\",\"exe\":\"x\"}]}");
     bool up = old.Upgrade();
     Check(up && old.version == Config.CurrentVersion && old.actions.Any(a => a.name == "Download") && old.actions.Any(a => a.name == "Mine")
-          && old.actions.Count(a => a.name == "Movies") == 1 && old.actions.Count(a => a.name == "Play in MPC-HC") == 2 && old.actions.Count == 9, "old settings get new default tiles only: " + string.Join(", ", old.actions.Select(a => a.name)));
+          && old.actions.Count(a => a.name == "Movies") == 1 && old.actions.Count(a => a.name == "Play in MPC-HC") == 2 && old.actions.Any(a => a.name == "Convert") && !old.actions.Any(a => a.name == "Zip" || a.name == "Resize") && old.actions.Count == 10, "old settings get new default tiles only: " + string.Join(", ", old.actions.Select(a => a.name)));
     // note formatting survives a round trip, and stray asterisks stay text
     string md = "Title\nsome **bold** and *it* ~~gone~~ 5 * 3";
     Check(NoteFormat.Write(NoteFormat.Parse(md)) == md && NoteFormat.Plain(md) == "Title\nsome bold and it gone 5 * 3", "note formatting: " + NoteFormat.Write(NoteFormat.Parse(md)));
@@ -140,6 +144,7 @@ static class TestMain {
     UptimeTests.Run(Check);
     ClipHistoryTests.Run(Check);
     VideoTests.Run(Check);
+    MenuTests.Run(Check);
 
     Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
     return fails;

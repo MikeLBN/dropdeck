@@ -105,7 +105,7 @@ def opened():
 
 def flat():
     wallpaper(True); scale(2.0); shot('flat-idle')
-    copy_text(LINK); time.sleep(.9); shot('flat-copied'); move(SW // 2, 25 * S); time.sleep(1.8); shot('flat-copied-open'); away(); time.sleep(4)
+    copy_text(LINK); time.sleep(.9); shot('flat-copied'); move(SW // 2, 25 * S); time.sleep(1.8); shot('flat-copied-open'); click(*at(238, 125)); time.sleep(.8); shot('flat-copied-download'); away(); time.sleep(4)
     cfg['island']['style'] = 'notch'; write(); shot('flat-notch-idle'); move(SW // 2, 12); time.sleep(.5); click(SW // 2, 12, right=True); time.sleep(1); shot('flat-notch-menu'); keys(0x1B); away()
     cfg['island'].pop('style'); write()
 
@@ -137,7 +137,7 @@ $w=[Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants',$c)
     x, y = int(hit[-1][1]), int(hit[-1][2])
     for wall, s in ((True, 2.0), (False, 1.3)):
         wallpaper(wall); scale(s); move(x, y); time.sleep(.3); mouse(2); time.sleep(.2); move(x + 30, y - 30, .3); move(x + 60, y - 60, .5); time.sleep(.8); shot('flat-drag-pill' if wall else 'drag-pill')
-        if not wall: move(SW // 2, 40 * S, .7); time.sleep(1.2); move(*at(238, 215)); time.sleep(.8); shot('drag-open')
+        if not wall: move(SW // 2, 40 * S, .7); time.sleep(1.2); move(*at(90, 215)); shot('drag-open'); time.sleep(1.2); shot('drag-convert')
         keys(0x1B); mouse(4); away()
     minimize()
 

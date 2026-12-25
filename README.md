@@ -20,9 +20,9 @@ The rest of the time it's a small clock at the top of the screen that fades when
 
 | You | The island |
 |---|---|
-| **Drag files** | Opens into tiles that fit them: convert, zip, back up, copy or move to a folder, collect for later |
+| **Drag files** | Opens into tiles that fit them: convert, resize, zip, back up, copy or move to a folder, collect for later. A tile with a › opens its choices, like the formats to convert to |
 | **Copy something** | Shows a short "Copied" pill. Hover it for the same kind of tiles |
-| **Copy a video link** | Downloads it with yt-dlp (best quality, 720p or audio only) or plays it in MPC-HC |
+| **Copy a video link** | Downloads it with yt-dlp (best quality to 480p, or only the sound) or plays it in MPC-HC |
 | **Play music or a video** | Shows the cover, title and time left, with controls and a seek bar when you open it |
 | **Rest the mouse on it** | Opens: clock, processor, memory, drives, battery, volume, network, running jobs, notes |
 | **Click the time or the date** | Stopwatch, timer and alarms, or a calendar with events and notifications |

@@ -29,6 +29,7 @@ namespace DropDeck
         public bool HwDec;
 
         public const string VencMark = "\u0001venc\u0001", HwdecMark = "\u0001hwdec\u0001";
+        public static string CodecMark(string codec) { return "\u0001venc:" + codec + "\u0001"; }   // {venc:h264}: this codec, whatever the setting
 
         /// <summary>The step's arguments with {venc} / {hwdec} filled in.</summary>
         public string Fill(string template)
