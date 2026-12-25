@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DropDeck: a dynamic island for Windows</title>
+<meta name="description" content="A small clock at the top of your Windows screen that opens into what you can do with the files you drag, the links you copy and the music you play.">
+<meta name="theme-color" content="#dde4f8">
+<meta property="og:title" content="DropDeck: a dynamic island for Windows">
+<meta property="og:description" content="Drag a file, copy a link or play a song, and it opens into what you can do with it.">
+<meta property="og:image" content="https://mikelbn.github.io/dropdeck/img/tiles.webp">
+<link rel="icon" href="img/icon.png">
+<style>
+  :root { --sky: #dde4f8; --mist: #f4f6fc; --ink: #14161f; --soft: #525a70; --line: #d5dbeb; --island: #0a0a0c; --tile: #1c1c1f; --blue: #2f61e0; --glow: #5b8cff; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+  body { margin: 0; background: var(--mist); color: var(--ink); font: 17px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  a { color: var(--blue); }
+  a:focus-visible, summary:focus-visible { outline: 3px solid var(--glow); outline-offset: 3px; border-radius: 8px; }
+  img { display: block; max-width: 100%; height: auto; }
+  code { font: .88em "Cascadia Mono", Consolas, monospace; background: #e6eaf6; padding: .12em .4em; border-radius: 5px; overflow-wrap: anywhere; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+  /* the page's own island */
+  .island { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; width: max-content; max-width: calc(100% - 20px); margin: 0 auto; background: var(--island); border-radius: 26px; padding: 7px 8px 7px 16px; display: flex; align-items: center; gap: 4px; font-size: 15px; box-shadow: 0 12px 30px rgba(30,34,70,.28); }
+  .island b { color: #fff; font-weight: 600; margin-right: 10px; }
+  .island a { color: #c3c6d0; text-decoration: none; padding: 5px 11px; border-radius: 18px; }
+  .island a:hover { color: #fff; background: var(--tile); }
+  .island a.get { background: var(--glow); color: #081024; font-weight: 600; }
+  .top { background: linear-gradient(155deg, #dde4f8 0%, #bfccf1 52%, #cbbee8 100%); }
+  .hero { padding: 120px 22px 90px; text-align: center; }
+  h1 { font-size: clamp(38px, 6.6vw, 68px); line-height: 1.06; letter-spacing: -.028em; font-weight: 650; margin: 0 auto 18px; max-width: 13em; text-wrap: balance; }
+  h2 { font-size: clamp(27px, 4vw, 38px); line-height: 1.15; letter-spacing: -.018em; font-weight: 650; margin: 0 0 12px; text-wrap: balance; }
+  h3 { font-size: 18px; font-weight: 650; margin: 0 0 4px; }
+  p { margin: 0 0 14px; }
+  .lead { font-size: 20px; color: #333a4f; max-width: 33em; margin: 0 auto 28px; text-wrap: pretty; }
+  .soft { color: var(--soft); max-width: 40em; }
+  .small { font-size: 14.5px; color: var(--soft); }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 14px; }
+  .btn { padding: 12px 24px; border-radius: 26px; background: rgba(255,255,255,.72); color: var(--ink); text-decoration: none; font-weight: 600; }
+  .btn:hover { background: #fff; }
+  .btn.main { background: var(--island); color: #fff; }
+  .btn.main:hover { background: #26262b; }
+  .hero .small { color: #3f475d; }
+  .hero img { margin: 46px auto 0; width: 100%; max-width: 560px; filter: drop-shadow(0 22px 34px rgba(30,34,70,.34)); }
+  section { padding: 72px 0; border-top: 1px solid var(--line); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 30px 56px; align-items: center; }
+  .split > * { min-width: 0; }
+  dl { margin: 22px 0 0; }
+  dt { font-weight: 650; }
+  dd { margin: 0 0 14px; color: var(--soft); }
+  /* what you drag > the tiles you get, looking like the tiles */
+  .deck { background: var(--island); color: #fff; border-radius: 30px; padding: 10px 26px; margin-top: 30px; }
+  .deck > div { display: grid; grid-template-columns: 11em 1fr; gap: 6px 20px; padding: 17px 0; align-items: center; }
+  .deck > div + div { border-top: 1px solid #242428; }
+  .deck ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+  .deck li { background: var(--tile); border-radius: 17px; padding: 4px 14px; font-size: 15px; color: #dcdee6; }
+  .cc { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; margin-top: 30px; }
+  figure { margin: 0; }
+  figcaption { margin-top: 10px; font-size: 15px; color: var(--soft); }
+  ol { padding-left: 1.25em; margin: 18px 0; }
+  li { margin-bottom: 8px; }
+  .deck li { margin: 0; }
+  .tools { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 16px; }
+  .tools td { padding: 9px 12px 9px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  footer { border-top: 1px solid var(--line); padding: 36px 0 60px; }
+  @media (max-width: 780px) {
+    .split, .cc { grid-template-columns: 1fr; }
+    .deck > div { grid-template-columns: 1fr; }
+    .deck { padding: 6px 18px; border-radius: 24px; }
+    .hero { padding: 100px 22px 60px; }
+    section { padding: 54px 0; }
+    .tools td { display: block; padding: 0 0 10px; } .tools td:first-child { padding: 10px 0 2px; } .tools td + td { border: 0; }
+  }
+  @media (max-width: 560px) { .island { padding-left: 14px; font-size: 14.5px; } .island a { padding: 5px 8px; } .island b { margin-right: 4px; } .hide { display: none; } .lead { font-size: 18px; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<nav class="island" aria-label="Page"><b>DropDeck</b><a href="#tiles">Tiles</a><a class="hide" href="#glance">Clock</a><a href="https://github.com/MikeLBN/dropdeck/wiki">Wiki</a><a href="https://github.com/MikeLBN/dropdeck">GitHub</a><a class="get" href="#install">Install</a></nav>
+<header class="top"><div class="wrap hero">
+  <h1>A dynamic island for Windows</h1>
+  <p class="lead">Drag a file, copy a link or play a song, and it opens into what you can do with it. The rest of the time it's a small clock at the top of your screen.</p>
+  <div class="buttons"><a class="btn main" href="https://github.com/MikeLBN/dropdeck/releases/latest/download/DropDeck.zip">Download</a><a class="btn" href="https://github.com/MikeLBN/dropdeck">See it on GitHub</a></div>
+  <p class="small">Free, for Windows 10 and 11. Less than a megabyte.</p>
+  <img src="img/hero.webp" width="864" height="728" alt="The island after copying a YouTube link, open with tiles: Play in MPC-HC, Best quality, 720p, Audio only, Save as .txt, Note and Open link">
+</div></header>
+
+<section id="tiles" style="border:0"><div class="wrap">
+  <h2>Only the tiles that fit</h2>
+  <p class="soft">The island looks at what you drag or copy and shows what makes sense for it. Drop on a tile or click it, and the work runs in the background with its progress in the island.</p>
+  <div class="deck">
+    <div><h3>Pictures</h3><ul><li>To JPG</li><li>To WebP</li><li>To PNG</li><li>Half size</li></ul></div>
+    <div><h3>Videos and sound</h3><ul><li>To MP4, on the graphics card</li><li>Extract MP3</li><li>Play in MPC-HC</li></ul></div>
+    <div><h3>Video links</h3><ul><li>Best quality</li><li>720p</li><li>Audio only</li><li>Play without downloading</li></ul></div>
+    <div><h3>Other links</h3><ul><li>Download, magnets too</li><li>Open link</li></ul></div>
+    <div><h3>Archives</h3><ul><li>Extract here</li></ul></div>
+    <div><h3>Text</h3><ul><li>Save as .txt</li><li>Note</li></ul></div>
+    <div><h3>Any file or folder</h3><ul><li>Backup</li><li>Zip to</li><li>Collect</li><li>Copy to…</li><li>Move to…</li><li>Copy path</li></ul></div>
+  </div>
+  <p class="small" style="margin-top:18px">You can change every tile and <a href="https://github.com/MikeLBN/dropdeck/wiki/Actions">add your own</a>: any folder, program or command.</p>
+</div></section>
+
+<section id="glance"><div class="wrap split">
+  <div>
+    <h2>Rest the mouse on it</h2>
+    <p class="soft">It opens with what you want to know at a glance. Drag its parts where you want them and make them wider or narrower.</p>
+    <dl>
+      <dt>What's playing</dt><dd>Cover, seek bar and controls for any app in Windows' own media controls.</dd>
+      <dt>Your PC</dt><dd>Processor, memory, drives, battery, volume and network, with the microphone and camera one click away.</dd>
+      <dt>Timer, stopwatch, alarms, calendar</dt><dd>Click the time or the date.</dd>
+      <dt>Notes and collections</dt><dd>Text and files you want to keep in reach.</dd>
+    </dl>
+  </div>
+  <img src="img/timer.webp" width="1120" height="1400" loading="lazy" alt="The open island with the clock, system readings, the timer and a collection of files">
+</div></section>
+
+<section><div class="wrap split">
+  <img src="img/closed.webp" width="1000" height="620" loading="lazy" alt="Three states of the closed island: the clock, the pill after copying a link, and the pill while dragging">
+  <div>
+    <h2>Out of your way</h2>
+    <p class="soft">It fades when your mouse is over it, and you click what's behind it. It hides during games and full-screen video. With <b>Stealth</b>, even the clock is gone until your mouse comes near.</p>
+    <p class="soft">It's one small native program. It redraws only when something changes, and it goes online by itself only to look for a new version.</p>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Make it yours</h2>
+  <p class="soft">Island or notch, six places on the screen, any font and color. Changes apply right away.</p>
+  <div class="cc">
+    <figure><img src="img/settings.webp" width="1380" height="1650" loading="lazy" alt="Control Center, the page General"><figcaption>Control Center has every setting.</figcaption></figure>
+    <div style="display:grid;gap:26px;align-content:start">
+      <figure><img src="img/notch.webp" width="1120" height="694" loading="lazy" alt="The island's menu in its notch shape: Keep open, Stealth, Control Center, Quit DropDeck"><figcaption>The notch, with the menu from a right-click.</figcaption></figure>
+      <figure><img src="img/history.webp" width="1380" height="1150" loading="lazy" alt="Control Center, the page Clipboard history"><figcaption>Clipboard history is off until you want it. It skips what password managers copy.</figcaption></figure>
+    </div>
+  </div>
+  <p class="small" style="margin-top:26px">The pictures were drawn by DropDeck 1.0.156 itself on GitHub's Windows build machine, with that machine's readings and a test font, then put on a plain background.</p>
+</div></section>
+
+<section id="install"><div class="wrap split" style="align-items:start">
+  <div>
+    <h2>Install</h2>
+    <ol>
+      <li><a href="https://github.com/MikeLBN/dropdeck/releases/latest/download/DropDeck.zip">Download DropDeck.zip</a> and unzip it anywhere.</li>
+      <li>Run <code>DropDeck.exe</code>. It isn't signed, so Windows may warn you the first time: click <b>More info</b>, then <b>Run anyway</b>.</li>
+      <li>Right-click its tray icon and turn on <b>Start with Windows</b> if you want it.</li>
+    </ol>
+    <p class="small">It looks for new versions and installs them when you say so.</p>
+  </div>
+  <div>
+    <h3>Programs some tiles use</h3>
+    <p class="small">Install the ones you want. DropDeck finds them by itself.</p>
+    <table class="tools">
+      <tr><td>Archives, backups</td><td><code>winget install 7zip.7zip</code></td></tr>
+      <tr><td>Converting</td><td><code>winget install Gyan.FFmpeg</code></td></tr>
+      <tr><td>Video links</td><td><code>winget install yt-dlp.yt-dlp</code></td></tr>
+      <tr><td>Other downloads</td><td><code>winget install aria2.aria2</code></td></tr>
+      <tr><td>Playing videos</td><td><code>winget install clsid2.mpc-hc</code></td></tr>
+    </table>
+  </div>
+</div></section>
+
+<footer><div class="wrap small">
+  <p><b>Made by Claude, Anthropic's AI model, directed by MikeLBN.</b> Provided as is, without any warranty or liability. You use it at your own risk. Not an official product of Anthropic or of any company whose products it works with.</p>
+  <p>Built with the .NET Framework 4.8 that is part of Windows, <a href="https://lucide.dev">Lucide</a> icons and the list of sites from <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a>. <a href="https://github.com/MikeLBN/dropdeck/blob/main/THIRD-PARTY-NOTICES.md">Third-party notices</a></p>
+</div></footer>
+</body>
+</html>

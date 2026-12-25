@@ -2,8 +2,9 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']   # other branches: build and test only, no release
     tags: ['v*']
+    paths-ignore: ['README.md', 'docs/**', 'wiki/**', 'tools/screenshots/**', 'tools/wiki.sh', '.github/workflows/wiki.yml', '.github/workflows/screenshots.yml']   # nothing in the app: no release
   pull_request:
   workflow_dispatch:
   schedule:
@@ -15,6 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    continue-on-error: ${{ github.ref != 'refs/heads/main' }}   # a try-out on a branch that fails doesn't send mail
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +61,7 @@ jobs:
           path: previews/
 
       - name: Push previews to the 'previews' branch
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         run: |
           Set-Location previews
@@ -72,7 +74,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item DropDeck.exe, README.md, config.default.json dist/
+          Copy-Item DropDeck.exe, README.md, THIRD-PARTY-NOTICES.md, config.default.json dist/
           Compress-Archive -Path dist/* -DestinationPath DropDeck.zip -Force
 
       - uses: actions/upload-artifact@v4
@@ -81,7 +83,7 @@ jobs:
           path: dist/
 
       - name: Publish this build as a new release (older releases are kept)
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
