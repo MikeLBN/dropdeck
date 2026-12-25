@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'claude/**']   # other branches: build and test only, no release
     tags: ['v*']
-    paths-ignore: ['README.md', 'docs/**', 'wiki/**', 'tools/screenshots/**', 'tools/wiki.sh', '.github/workflows/pages.yml', '.github/workflows/wiki.yml', '.github/workflows/screenshots.yml']   # nothing in the app: no release
+    paths-ignore: ['README.md', 'docs/**', 'wiki/**', 'tools/screenshots/**', 'tools/wiki.sh', '.github/workflows/wiki.yml', '.github/workflows/screenshots.yml']   # nothing in the app: no release
   pull_request:
   workflow_dispatch:
   schedule:
