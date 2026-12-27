@@ -276,9 +276,7 @@ namespace DropDeck
             {
                 fontFamily = fontKey;
                 GdiText.Reset();
-                var old = T;
                 T = new Theme(cfg.font, cfg.fontWeight, cfg.fontWidth);
-                if (old != null) old.Dispose();
             }
             notices.Apply(cfg.island);
             clocks.Sounds = cfg.sounds;
@@ -1807,7 +1805,7 @@ namespace DropDeck
             switch (key)
             {
                 case "net": return "copy";                     // copy the local IP
-                case "battery": return "settings-2";           // power & battery settings
+                case "battery": return "settings";             // power & battery settings
                 case "volume": return "sliders-horizontal";    // volume mixer
                 case "brightness": return "monitor";           // display settings
             }
@@ -2129,7 +2127,7 @@ namespace DropDeck
             {
                 float r0 = Tg.Height / 2;
                 Theme.Circle(g, Tg.X + r0, cy, r0 - 6, Theme.A(Theme.Mix(osdColor, Color.Black, 0.72f), ca));
-                Theme.GlyphAt(g, osdIcon, T.IconSmall, Theme.A(osdColor, ca), Tg.X + r0, cy);
+                Theme.GlyphAt(g, osdIcon, T.IconSmall, Theme.A(osdColor, ca), Tg.X + r0, cy, true);
                 float vw = osdValue != null ? M(osdValue, T.Title) + 18 : 0;
                 float tx = Tg.X + r0 * 2 + 4, tW = Tg.Width - (tx - Tg.X) - vw - 14;
                 if (osdSub != null)
@@ -2174,8 +2172,8 @@ namespace DropDeck
             if (FlashActive())
             {
                 Theme.Circle(g, Tg.X + 20, cy, 10, Theme.A(flashNeutral ? Color.FromArgb(90, 255, 255, 255) : Theme.Good, ca));
-                if (flashNeutral) Theme.GlyphAt(g, "x", T.Tiny10, Theme.A(Color.White, ca), Tg.X + 20, cy);
-                else Theme.GlyphAt(g, Glyphs.Get("check", null), T.IconSmall, Theme.A(Color.Black, ca), Tg.X + 20, cy);
+                if (flashNeutral) Theme.GlyphAt(g, "x", T.Tiny10, Theme.A(Color.White, ca), Tg.X + 20, cy, true);
+                else Theme.GlyphAt(g, Glyphs.Get("check", null), T.IconSmall, Theme.A(Color.Black, ca), Tg.X + 20, cy, true);
                 Theme.Text(g, flashText, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 38, Tg.Y, Tg.Width - 50, Tg.Height));
                 return;
             }
@@ -2186,12 +2184,12 @@ namespace DropDeck
                 float x = Tg.X + 14;
                 if (clocks.TmRunning)
                 {
-                    Theme.GlyphAt(g, "hourglass", T.IconSmall, Theme.A(accent, ca), x + 8, cy);
+                    Theme.GlyphAt(g, "hourglass", T.IconSmall, Theme.A(accent, ca), x + 8, cy, true);
                     x = DrawTime(g, Clocks.FmtLeft(clocks.TmLeft), T.Clock, Theme.A(Theme.Fg, ca), x + 22, Tg.Y, Tg.Height) + 16;
                 }
                 if (clocks.Sw.IsRunning)
                 {
-                    Theme.GlyphAt(g, "timer", T.IconSmall, Theme.A(accent, ca), x + 8, cy);
+                    Theme.GlyphAt(g, "timer", T.IconSmall, Theme.A(accent, ca), x + 8, cy, true);
                     DrawTime(g, Clocks.Fmt(clocks.Sw.Elapsed, false), T.Clock, Theme.A(Theme.Fg, ca), x + 22, Tg.Y, Tg.Height);
                 }
                 float cw2 = M(ClockText(), T.Clock) + 14;
@@ -2220,8 +2218,8 @@ namespace DropDeck
                 // (white when the accent is itself red, so it never reads as "off")
                 float px = Tg.X + 16;
                 Color inUse = IsReddish(accent) ? Color.White : accent;
-                if (MicIndicator()) { Theme.GlyphAt(g, micMuted ? "mic-off" : "mic", T.Tiny10, Theme.A(micMuted ? Theme.Bad : inUse, ca), px + 6, cy); px += 18; }
-                if (CamIndicator()) Theme.GlyphAt(g, camOff ? "video-off" : "video", T.Tiny10, Theme.A(camOff ? Theme.Bad : inUse, ca), px + 6, cy);
+                if (MicIndicator()) { Theme.GlyphAt(g, micMuted ? "mic-off" : "mic", T.IconSmall, Theme.A(micMuted ? Theme.Bad : inUse, ca), px + 6, cy, true); px += 20; }
+                if (CamIndicator()) Theme.GlyphAt(g, camOff ? "video-off" : "video", T.IconSmall, Theme.A(camOff ? Theme.Bad : inUse, ca), px + 6, cy, true);
                 Tg = new RectangleF(Tg.X + piw, Tg.Y, Tg.Width - piw, Tg.Height);
             }
             if (cfg.island.showDate)
@@ -2247,14 +2245,14 @@ namespace DropDeck
         float PrivacyIconsW()
         {
             int n = (MicIndicator() ? 1 : 0) + (CamIndicator() ? 1 : 0);
-            return n == 0 ? 0 : n * 18 + 6;
+            return n == 0 ? 0 : n * 20 + 6;
         }
 
         void DrawDragPill(Graphics g, RectangleF Tg, float ca, Color accent)
         {
             float cy = Tg.Y + Tg.Height / 2;
             Theme.Circle(g, Tg.X + 26, cy, 17, Theme.A(accent, ca));
-            Theme.GlyphAt(g, Glyphs.Get("drop", null), T.Icon, Theme.A(Color.White, ca), Tg.X + 26, cy);
+            Theme.GlyphAt(g, Glyphs.Get("drop", null), T.Icon, Theme.A(Color.White, ca), Tg.X + 26, cy, true);
             Theme.Text(g, "Drop here", T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 52, Tg.Y + 8, Tg.Width - 64, 19));
             Theme.Text(g, "Hover to see actions", T.Small, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 52, Tg.Y + 26, Tg.Width - 64, 17));
         }
@@ -2263,7 +2261,7 @@ namespace DropDeck
         {
             float cy = Tg.Y + Tg.Height / 2;
             Theme.Circle(g, Tg.X + 22, cy, 13, Theme.A(accent, ca));
-            Theme.GlyphAt(g, content != null ? content.Glyph : Glyphs.Get("paste", null), T.IconSmall, Theme.A(Color.White, ca), Tg.X + 22, cy);
+            Theme.GlyphAt(g, content != null ? content.Glyph : Glyphs.Get("paste", null), T.IconSmall, Theme.A(Color.White, ca), Tg.X + 22, cy, true);
             float w1 = M("Copied", T.Title);
             Theme.Text(g, "Copied", T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 44, Tg.Y, w1 + 4, Tg.Height));
             Theme.Text(g, content != null ? content.Snippet : "", T.Body, Theme.A(Theme.Sub, ca), new RectangleF(Tg.X + 50 + w1, Tg.Y, Tg.Width - 50 - w1 - 44, Tg.Height));
@@ -2274,7 +2272,7 @@ namespace DropDeck
         {
             float cy = Tg.Y + Tg.Height / 2;
             Theme.Circle(g, Tg.X + 30, cy, 15, Theme.A(Theme.Good, ca));
-            Theme.GlyphAt(g, Glyphs.Get("check", null), T.IconSmall, Theme.A(Color.Black, ca), Tg.X + 30, cy);
+            Theme.GlyphAt(g, Glyphs.Get("check", null), T.IconSmall, Theme.A(Color.Black, ca), Tg.X + 30, cy, true);
             var first = hits.FirstOrDefault(x => x.Id == "open") ?? hits.FirstOrDefault(x => x.Id == "folder");
             float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 10;
             string name = doneFiles.Count > 0 ? Content.NameOf(doneFiles[0]) : "";
@@ -2316,7 +2314,7 @@ namespace DropDeck
         {
             float cy = Tg.Y + Tg.Height / 2;
             Theme.Circle(g, Tg.X + 26, cy, 13, Theme.A(Theme.Bad, ca));
-            Theme.GlyphAt(g, Glyphs.Get("close", null), T.IconSmall, Theme.A(Color.White, ca), Tg.X + 26, cy);
+            Theme.GlyphAt(g, Glyphs.Get("close", null), T.IconSmall, Theme.A(Color.White, ca), Tg.X + 26, cy, true);
             Theme.Text(g, alertText, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 50, Tg.Y + 8, Tg.Width - 62, 19));
             Theme.Text(g, alertLog != null ? "Click to open the log · right-click to dismiss" : "Click to dismiss", T.Small, Theme.A(Theme.Sub, ca),
                 new RectangleF(Tg.X + 50, Tg.Y + 27, Tg.Width - 62, 17));
@@ -2333,7 +2331,7 @@ namespace DropDeck
             else
             {
                 Theme.Circle(g, cx, cy, 19, Theme.A(Theme.Mix(accent, Color.Black, 0.35f), ca));
-                Theme.GlyphAt(g, content != null ? content.Glyph : Glyphs.Get("paste", null), T.Icon, Theme.A(Color.White, ca), cx, cy);
+                Theme.GlyphAt(g, content != null ? content.Glyph : Glyphs.Get("paste", null), T.Icon, Theme.A(Color.White, ca), cx, cy, true);
             }
             string title = content != null ? content.Title : "";
             string sub = content != null ? content.Subtitle : "";
@@ -2356,7 +2354,7 @@ namespace DropDeck
             Color ac = Config.ParseColor(Menus.ColorOf(OpenedSub), accent);
             if (h != null && hi > 0.01f) Theme.Fill(g, AtTg(Tg, h.R), 18, Theme.A(Color.FromArgb((int)(24 * hi), 255, 255, 255), ca));
             Theme.Circle(g, cx, cy, rad, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
-            Theme.GlyphAt(g, "chevron-left", rad > 17 ? T.Icon : T.IconSmall, Theme.A(Color.White, ca), cx - 1, cy);
+            Theme.GlyphAt(g, "chevron-left", rad > 17 ? T.Icon : T.IconSmall, Theme.A(Color.White, ca), cx - 1, cy, true);
         }
 
         void DrawTiles(Graphics g, RectangleF Tg, float ca, Color accent)
@@ -2378,14 +2376,14 @@ namespace DropDeck
                 {
                     // narrow (many per row): icon and name centered, the hint scrolls under it
                     Theme.Circle(g, r.X + r.Width / 2, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
-                    Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.Icon, Theme.A(Color.White, ca), r.X + r.Width / 2, r.Y + 28);
+                    Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.Icon, Theme.A(Color.White, ca), r.X + r.Width / 2, r.Y + 28, true);
                     Theme.Text(g, a.name ?? a.type, T.Small, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 4, r.Y + 50, r.Width - 8, 17), StringAlignment.Center, false);
                     Theme.Text(g, HintOf(a), T.Tiny, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 4, r.Y + 67, r.Width - 8, 15), StringAlignment.Center, false);
                 }
                 else
                 {
                     Theme.Circle(g, r.X + 28, r.Y + 28, 16, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
-                    Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.Icon, Theme.A(Color.White, ca), r.X + 28, r.Y + 28);
+                    Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.Icon, Theme.A(Color.White, ca), r.X + 28, r.Y + 28, true);
                     Theme.Text(g, a.name ?? a.type, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 12, r.Y + 50, r.Width - 20, 18));
                     Theme.Text(g, HintOf(a), T.Small, Theme.A(Theme.Sub, ca), new RectangleF(r.X + 12, r.Y + 67, r.Width - 20, 16));
                 }
@@ -2460,7 +2458,7 @@ namespace DropDeck
                           : !privacy && st == 1 ? Theme.Mix(accent, Color.White, 0.12f * qhi)          // switched on: accent
                           : Color.FromArgb((int)(18 + 30 * qhi), 255, 255, 255);
                 Theme.Circle(g, qx, qy, 14, Theme.A(qbg, ca * qa));
-                Theme.GlyphAt(g, QuickIcon(qk, st), T.Tiny10, Theme.A(st == 1 ? Color.White : Theme.Mix(Theme.Sub, Color.White, qhi), ca * qa), qx, qy);
+                Theme.GlyphAt(g, QuickIcon(qk, st), T.IconSmall, Theme.A(st == 1 ? Color.White : Theme.Mix(Theme.Sub, Color.White, qhi), ca * qa), qx, qy, st == 1);
                 bool use = (qk == "mic" && micUse) || (qk == "cam" && camUse);
                 if (use && st != 1) Theme.Circle(g, qx + 10, qy - 10, 3.5f, Theme.A(qk == "mic" ? Color.FromArgb(255, 159, 10) : Color.FromArgb(48, 209, 88), ca));
             }
@@ -2510,8 +2508,8 @@ namespace DropDeck
                 {
                     // switch tiles: the icon says it all; orange / green dot while an app uses it (like macOS)
                     bool isMic = key == "mic", use = isMic ? micUse : camUse;
-                    Theme.GlyphAt(g, isMic ? (off ? "mic-off" : "mic") : (off ? "video-off" : "video"), T.Tiny10,
-                                  Theme.A(off ? Color.White : Theme.Mix(Theme.Sub, Color.White, hs), ca), r.X + 8 + M(c.Item1, T.Tiny) / 2, r.Y + 21.5f);
+                    Theme.GlyphAt(g, isMic ? (off ? "mic-off" : "mic") : (off ? "video-off" : "video"), T.IconMini,
+                                  Theme.A(off ? Color.White : Theme.Mix(Theme.Sub, Color.White, hs), ca), r.X + 8 + M(c.Item1, T.Tiny) / 2, r.Y + 21.5f, true);
                     if (use && !off) Theme.Circle(g, r.Right - 7, r.Y + 7, 3f, Theme.A(isMic ? Color.FromArgb(255, 159, 10) : Color.FromArgb(48, 209, 88), ca));
                 }
                 var clip = g.Save();
@@ -2522,7 +2520,7 @@ namespace DropDeck
                     // network: down and up side by side; hovering slides them up and the local IP (with a copy button) in. The icon says wired / Wi-Fi.
                     Theme.Text(g, c.Item1, T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(r.X + 8, r.Y + 3, 40, 15));
                     if (stats.NetKind > 0)
-                        Theme.GlyphAt(g, stats.NetKind == 2 ? "wifi" : "ethernet-port", T.Tiny10, Theme.A(Theme.Faint, ca), r.X + 8 + M(c.Item1, T.Tiny) / 2, r.Y + 21.5f);   // under the label, clear of the speeds
+                        Theme.GlyphAt(g, stats.NetKind == 2 ? "wifi" : "ethernet-port", T.IconMini, Theme.A(Theme.Faint, ca), r.X + 8 + M(c.Item1, T.Tiny) / 2, r.Y + 21.5f, true);   // under the label, clear of the speeds
                     float half = (r.Width - 44) / 2;
                     string[] parts = c.Item2.Split('|');
                     float oa = ca * (1 - hs), oy = -hs * 9;
@@ -2591,7 +2589,7 @@ namespace DropDeck
                     bool done = key == "net" && watch.Elapsed.TotalSeconds - copiedAt < 1.4;
                     float ax = r.Right - 14, ay = c.Item3 <= -2 ? r.Y + r.Height / 2 : r.Y + 10.5f;
                     if (ah > 0.01f) Theme.Circle(g, ax, ay, 10, Theme.A(Color.FromArgb((int)(40 * ah), 255, 255, 255), ca * hs));
-                    Theme.GlyphAt(g, done ? "check" : ChipAction(key), T.Tiny10, Theme.A(done ? Theme.Good : Theme.Mix(Theme.Sub, Color.White, ah), ca * hs), ax, ay + (1 - hs) * 6);
+                    Theme.GlyphAt(g, done ? "check" : ChipAction(key), T.IconMini, Theme.A(done ? Theme.Good : Theme.Mix(Theme.Sub, Color.White, ah), ca * hs), ax, ay + (1 - hs) * 6);
                 }
                 g.Restore(clip);
                 if (c.Item3 >= 0)
@@ -2608,7 +2606,7 @@ namespace DropDeck
             DrawTools(g, Tg, ca, accent);
             PM("cards");
             if (cfg.island.keepOpen)   // kept open (right-click menu): a small pin after the date
-                Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(accent, ca), Tg.X + 24 + M(DateText(), T.Body) + 26, Tg.Y + 67);
+                Theme.GlyphAt(g, "pin", T.Tiny10, Theme.A(accent, ca), Tg.X + 24 + M(DateText(), T.Body) + 26, Tg.Y + 67, true);
             if (mediaY >= 0 && media != null) { DrawMediaCard(g, Tg, ca, accent); DrawSources(g, Tg, ca, accent); }
             PM("media");
             if (notesY >= 0) DrawNotes(g, Tg, ca, accent);
@@ -2660,7 +2658,7 @@ namespace DropDeck
             else
             {
                 Theme.Circle(g, icx, icy, 16, Theme.A(Theme.Mix(accent, Color.Black, 0.35f), ca));
-                Theme.GlyphAt(g, content.Glyph, T.IconSmall, Theme.A(Color.White, ca), icx, icy);
+                Theme.GlyphAt(g, content.Glyph, T.IconSmall, Theme.A(Color.White, ca), icx, icy, true);
             }
             Theme.Text(g, opened != null ? opened.name : content.Title, T.BodyBold, Theme.A(Theme.Fg, ha), new RectangleF(Tg.X + 62, cyy + 20, Tg.Width - 124, 18));
             Theme.Text(g, opened != null ? content.Title + " · " + content.Subtitle : content.Subtitle, T.Small, Theme.A(Theme.Sub, ha), new RectangleF(Tg.X + 62, cyy + 38, Tg.Width - 124, 16));
@@ -2756,7 +2754,7 @@ namespace DropDeck
             Theme.GlyphAt(g, Glyphs.Get("audio", null), T.IconSmall, Theme.A(accent, ca), tx + 7, card.Y + 67);
             float ow = M(origin, T.Small);
             Theme.Text(g, origin, T.Small, Theme.A(Theme.Mix(Theme.Faint, Theme.Fg, ha), ca), new RectangleF(tx + 20, card.Y + 58, tW - 20, 18));
-            Theme.GlyphAt(g, "external-link", T.Tiny10, Theme.A(Theme.Mix(Theme.Faint, Theme.Fg, ha), ca), Math.Min(tx + 30 + ow, card.Right - 16), card.Y + 67);
+            Theme.GlyphAt(g, "external-link", T.IconMini, Theme.A(Theme.Mix(Theme.Faint, Theme.Fg, ha), ca), Math.Min(tx + 30 + ow, card.Right - 16), card.Y + 67);
 
             // seek bar
             float bx = card.X + 14, bw = card.Width - 28, by = card.Y + 94;
@@ -2772,11 +2770,11 @@ namespace DropDeck
                 Theme.Text(g, "-" + Fmt(m.End - m.LivePos), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(bx + bw - 80, by + 5, 80, 15), StringAlignment.Far, false);
             }
 
-            Btn(g, Tg, "shuffle", "shuffle", m.CanShuffle, m.Shuffle, T.IconSmall, ca, accent);
-            Btn(g, Tg, "prev", "skip-back", m.CanPrev, false, T.IconSmall, ca, accent);
-            Btn(g, Tg, "pp", m.Playing ? "pause" : "play", m.CanPlayPause, false, T.IconSmall, ca, accent);
-            Btn(g, Tg, "next", "skip-forward", m.CanNext, false, T.IconSmall, ca, accent);
-            Btn(g, Tg, "repeat", m.Repeat == 1 ? "repeat-1" : "repeat", m.CanRepeat, m.Repeat > 0, T.IconSmall, ca, accent);
+            Btn(g, Tg, "shuffle", "shuffle", m.CanShuffle, m.Shuffle, T.Icon, ca, accent);
+            Btn(g, Tg, "prev", "skip-back", m.CanPrev, false, T.Icon, ca, accent);
+            Btn(g, Tg, "pp", m.Playing ? "pause" : "play", m.CanPlayPause, false, T.Icon, ca, accent);
+            Btn(g, Tg, "next", "skip-forward", m.CanNext, false, T.Icon, ca, accent);
+            Btn(g, Tg, "repeat", m.Repeat == 1 ? "repeat-1" : "repeat", m.CanRepeat, m.Repeat > 0, T.Icon, ca, accent);
         }
 
         static string Rate(double b)
@@ -2830,7 +2828,7 @@ namespace DropDeck
             Color bg = primary ? Theme.Mix(accent, Color.White, 0.15f * hi) : Color.FromArgb((int)(30 + 30 * hi), 255, 255, 255);
             Theme.Circle(g, cx, cy, rad, Theme.A(bg, ca * (enabled ? 1f : 0.4f)));
             if (label != null) Theme.Text(g, label, T.BodyBold, Theme.A(Color.White, ca), new RectangleF(cx - rad, cy - 9, rad * 2, 18), StringAlignment.Center, false);
-            else Theme.GlyphAt(g, icon, primary ? T.Icon : T.IconSmall, Theme.A(Color.White, ca), cx, cy);
+            else Theme.GlyphAt(g, icon, primary ? T.Icon : T.IconSmall, Theme.A(Color.White, ca), cx, cy, primary);
         }
 
         void DrawTools(Graphics g, RectangleF Tg, float ca, Color accent)
@@ -2852,7 +2850,7 @@ namespace DropDeck
                     else if (hi > 0.01f) Theme.Fill(g, r, 13, Theme.A(Color.FromArgb((int)(24 * hi), 255, 255, 255), ca));
                     float lw = M(lbl[k - 1], T.BodyBold), sx = r.X + (r.Width - (lw + 20)) / 2;
                     Color c = sel ? Theme.Fg : Theme.Mix(Theme.Sub, Theme.Fg, hi);
-                    Theme.GlyphAt(g, ico[k - 1], T.IconSmall, Theme.A(c, ca), sx + 7, r.Y + r.Height / 2);
+                    Theme.GlyphAt(g, ico[k - 1], T.IconSmall, Theme.A(c, ca), sx + 7, r.Y + r.Height / 2, sel);
                     Theme.Text(g, lbl[k - 1], T.BodyBold, Theme.A(c, ca), new RectangleF(sx + 20, r.Y, lw + 4, r.Height));
                     bool live = k == 1 ? clocks.Sw.IsRunning : k == 2 ? clocks.TmRunning : alarms.Any(x => x.on);
                     if (live && !sel) Theme.Circle(g, r.Right - 9, r.Y + 8, 3, Theme.A(accent, ca));
@@ -2972,7 +2970,7 @@ namespace DropDeck
             if (alY < 0 || hc == null) return;
             var card = AtTg(Tg, hc.R);
             Theme.Fill(g, card, 20, cardBg);
-            Theme.GlyphAt(g, "alarm-clock", T.Tiny10, Theme.A(Theme.Faint, ca), card.X + 20, card.Y + 17);
+            Theme.GlyphAt(g, "alarm-clock", T.IconMini, Theme.A(Theme.Faint, ca), card.X + 20, card.Y + 17);
             Theme.Text(g, alarms.Count > 0 ? "ALARMS · SCROLL TO SET" : "ALARMS", T.Tiny, Theme.A(Theme.Faint, ca), new RectangleF(card.X + 30, card.Y + 10, 240, 14));
             var now = DateTime.Now;
             for (int k = 0; k < alarms.Count; k++)
@@ -3115,7 +3113,7 @@ namespace DropDeck
                 Theme.Text(g, e.title, T.BodyBold, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 78, r.Y, r.Width - 84 - bw, r.Height));
                 if (bw > 0)
                 {
-                    Theme.GlyphAt(g, "bell-ring", T.Tiny10, Theme.A(Theme.Faint, ca), r.Right - 26, r.Y + r.Height / 2);
+                    Theme.GlyphAt(g, "bell", T.Tiny10, Theme.A(Theme.Faint, ca), r.Right - 26, r.Y + r.Height / 2);
                     if (e.reminders.Count > 1) Theme.Text(g, e.reminders.Count.ToString(), T.Small, Theme.A(Theme.Faint, ca), new RectangleF(r.Right - 18, r.Y, 16, r.Height));
                 }
             }
@@ -3177,7 +3175,7 @@ namespace DropDeck
         {
             float cy = Tg.Y + Tg.Height / 2;
             Theme.Circle(g, Tg.X + 30, cy, 16, Theme.A(accent, ca));
-            Theme.GlyphAt(g, clocks.RingKind == 2 ? "calendar" : clocks.RingKind == 1 ? "alarm-clock" : "bell-ring", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy);
+            Theme.GlyphAt(g, clocks.RingKind == 2 ? "calendar" : clocks.RingKind == 1 ? "alarm-clock" : "bell-ring", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy, true);
             var first = hits.FirstOrDefault(x => x.Id == "ring-repeat") ?? hits.FirstOrDefault(x => x.Id == "ring-plus");
             float textW = (first != null ? first.R.X : Tg.Width - 60) - 56 - 8;
             Theme.Text(g, clocks.RingTitle, T.Title, Theme.A(Theme.Fg, ca), new RectangleF(Tg.X + 56, Tg.Y + 11, textW, 19));
@@ -3216,7 +3214,7 @@ namespace DropDeck
         {
             float cy = Tg.Y + Tg.Height / 2;
             Theme.Circle(g, Tg.X + 30, cy, 16, Theme.A(accent, ca));
-            Theme.GlyphAt(g, "alarm-clock", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy);
+            Theme.GlyphAt(g, "alarm-clock", T.IconSmall, Theme.A(Color.White, ca), Tg.X + 30, cy, true);
             DateTime at;
             var a = SoonAlarm(out at);
             var first = hits.FirstOrDefault(x => x.Id == "soon-snooze");
@@ -3264,7 +3262,7 @@ namespace DropDeck
                     float cx = Tg.X + pp.R.X + pp.R.Width / 2, cy = Tg.Y + pp.R.Y + pp.R.Height / 2;
                     float hp = HL_("srcpp" + k);
                     Theme.Circle(g, cx, cy, 14, Theme.A(Color.FromArgb((int)(30 + 40 * hp), 255, 255, 255), ca * (o.CanPlayPause ? 1f : 0.4f)));
-                    Theme.GlyphAt(g, o.Playing ? "pause" : "play", T.Tiny10, Theme.A(Theme.Fg, ca), cx, cy);
+                    Theme.GlyphAt(g, o.Playing ? "pause" : "play", T.Tiny10, Theme.A(Theme.Fg, ca), cx, cy, true);
                 }
                 var xh = hits.FirstOrDefault(x => x.Id == "srcx" + k);
                 if (xh != null)
@@ -3340,7 +3338,7 @@ namespace DropDeck
                 float hv = Math.Max(HL_("note" + k), Math.Max(HL_("notec" + k), HL_("notex" + k)));
                 Theme.Fill(g, r, 14, Theme.A(Color.FromArgb((int)(12 + 14 * hv), 255, 255, 255), ca));
                 Theme.Circle(g, r.X + 23, r.Y + 22, 15, Theme.A(Color.FromArgb(46, 255, 214, 10), ca));
-                Theme.GlyphAt(g, "sticky-note", T.Tiny10, Theme.A(Color.FromArgb(255, 214, 10), ca), r.X + 23, r.Y + 22);
+                Theme.GlyphAt(g, "sticky-note", T.IconSmall, Theme.A(Color.FromArgb(255, 214, 10), ca), r.X + 23, r.Y + 22, true);
                 // the first line as a preview (formatting markers left out)
                 var lines = NoteFormat.Parse(n.text).Where(l => l.Plain.Trim().Length > 0).ToList();
                 var firstLn = lines.FirstOrDefault();
@@ -3357,7 +3355,7 @@ namespace DropDeck
                     float cx = Tg.X + bh.R.X + bh.R.Width / 2, cy = Tg.Y + bh.R.Y + bh.R.Height / 2, hb = HL_(b[0] + k);
                     if (hb > 0.01f) Theme.Circle(g, cx, cy, 12, Theme.A(Color.FromArgb((int)(50 * hb), 255, 255, 255), ca));
                     Color gc = b[1] == "check" ? Theme.Good : Theme.Mix(Theme.Faint, Color.White, hb);
-                    Theme.GlyphAt(g, b[1], T.Tiny10, Theme.A(gc, ca * (b[1] == "check" ? 1f : 0.6f + 0.4f * hv)), cx, cy);
+                    Theme.GlyphAt(g, b[1], b[1] == "x" ? T.Tiny10 : T.IconMini, Theme.A(gc, ca * (b[1] == "check" ? 1f : 0.6f + 0.4f * hv)), cx, cy);
                 }
             }
             var nn = hits.FirstOrDefault(x => x.Id == "note-new");
@@ -3438,7 +3436,7 @@ namespace DropDeck
             var nh = hits.FirstOrDefault(x => x.Id == "cname" + ci);
             float hn = HL_("cname" + ci);
             if (nh != null && hn > 0.01f) Theme.Fill(g, new RectangleF(Tg.X + nh.R.X, Tg.Y + nh.R.Y, nh.R.Width, nh.R.Height), 8, Theme.A(Color.FromArgb((int)(24 * hn), 255, 255, 255), ca));
-            Theme.GlyphAt(g, "layers", T.Tiny10, Theme.A(Color.FromArgb(191, 90, 242), ca), Tg.X + 28, y + 12);
+            Theme.GlyphAt(g, "layers", T.IconMini, Theme.A(Color.FromArgb(191, 90, 242), ca), Tg.X + 28, y + 12, true);
             Theme.Text(g, col.name.ToUpperInvariant() + "  ·  " + col.paths.Count + (col.paths.Count == 1 ? " ITEM" : " ITEMS") + (hn > 0.5f ? "  ·  RENAME" : ""), T.Tiny, Theme.A(Theme.Mix(Theme.Faint, Color.White, hn * 0.6f), ca), new RectangleF(Tg.X + 40, y + 5, Tg.Width - 160, 14));
             var pg = hits.FirstOrDefault(x => x.Id == "cclear" + ci);
             if (pg != null)
@@ -3465,7 +3463,7 @@ namespace DropDeck
                 float hv = Math.Max(HL_(id), HL_(idx)), hx = HL_(idx);
                 Theme.Fill(g, r, 10, Theme.A(Color.FromArgb((int)(14 + 14 * hv), 255, 255, 255), ca));
                 bool dir = Directory.Exists(col.paths[k]);
-                Theme.GlyphAt(g, dir ? "folder" : "file", T.Tiny10, Theme.A(Color.FromArgb(191, 90, 242), ca), r.X + 15, r.Y + r.Height / 2);
+                Theme.GlyphAt(g, dir ? "folder" : "file", T.IconSmall, Theme.A(Color.FromArgb(191, 90, 242), ca), r.X + 15, r.Y + r.Height / 2);
                 Theme.Text(g, Content.NameOf(col.paths[k]), T.Small, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 28, r.Y, r.Width - 28 - (hv > 0.01f ? 26 : 8), r.Height));
                 if (hv > 0.01f)
                 {
@@ -3493,7 +3491,7 @@ namespace DropDeck
                 Color ac = Config.ParseColor(Menus.ColorOf(a), accent);
                 Theme.Fill(g, r, 15, Theme.A(Theme.Mix(Color.FromArgb(22, 255, 255, 255), Color.FromArgb(80, ac.R, ac.G, ac.B), hi), ca));
                 Theme.Circle(g, r.X + 15, r.Y + 15, 11, Theme.A(Theme.Mix(Theme.Mix(ac, Color.Black, 0.25f), ac, hi), ca));
-                Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.Tiny10, Theme.A(Color.White, ca), r.X + 15, r.Y + 15);
+                Theme.GlyphAt(g, Glyphs.Get(Menus.IconOf(a), null), T.IconMini, Theme.A(Color.White, ca), r.X + 15, r.Y + 15, true);
                 Theme.Text(g, a.name ?? a.type, T.Small, Theme.A(Theme.Fg, ca), new RectangleF(r.X + 32, r.Y, r.Width - 36, r.Height));
                 if (Menus.IsMenu(a)) Theme.GlyphAt(g, "chevron-right", T.Tiny10, Theme.A(Theme.Mix(Theme.Sub, Color.White, hi), ca), r.Right - 14, r.Y + 15);
             }
@@ -3637,7 +3635,7 @@ namespace DropDeck
                                      : ((int)t.TotalMinutes) + ":" + t.Seconds.ToString("00");
         }
 
-        void Btn(Graphics g, RectangleF Tg, string id, string glyph, bool enabled, bool active, Font f, float ca, Color accent)
+        void Btn(Graphics g, RectangleF Tg, string id, string glyph, bool enabled, bool active, float size, float ca, Color accent)
         {
             var h = hits.FirstOrDefault(x => x.Id == id);
             if (h == null) return;
@@ -3647,7 +3645,7 @@ namespace DropDeck
             if (id == "pp") Theme.Circle(g, cx, cy, 19, Theme.A(Color.FromArgb((int)(235 + 20 * hi), 255, 255, 255), ca * (enabled ? 1f : 0.4f)));
             else if (hi > 0.01f) Theme.Circle(g, cx, cy, 16, Theme.A(Color.FromArgb(30, 255, 255, 255), ca * hi));
             Color c = id == "pp" ? Color.Black : active ? accent : enabled ? Theme.Fg : Color.FromArgb(70, 255, 255, 255);
-            Theme.GlyphAt(g, glyph, f, Theme.A(c, ca), cx, cy);
+            Theme.GlyphAt(g, glyph, size, Theme.A(c, ca), cx, cy, active || glyph == "play" || glyph == "pause" || glyph == "skip-back" || glyph == "skip-forward");
             if (active && id != "pp") Theme.Circle(g, cx, cy + 13, 1.6f, Theme.A(accent, ca));
         }
 
@@ -4566,7 +4564,6 @@ namespace DropDeck
                 alarmSaveT.Dispose(); tick.Dispose(); poll.Dispose(); dwellT.Dispose(); endDragT.Dispose(); subT.Dispose();
                 if (surf != null) surf.Dispose();
                 if (fadeLayer != null) fadeLayer.Dispose();
-                T.Dispose();
             }
             base.Dispose(disposing);
         }

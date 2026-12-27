@@ -731,7 +731,6 @@ namespace DropDeck
             string k = c.font + "|" + c.fontWeight + "|" + c.fontWidth;
             if (k == themeKey && T != null) return;
             themeKey = k;
-            if (T != null) T.Dispose();
             T = new Theme(c.font, c.fontWeight, c.fontWidth);
         }
 
@@ -999,7 +998,7 @@ namespace DropDeck
                     string icon = en.kind == "files" ? (en.files.Count == 1 && !Path.HasExtension(en.files[0]) ? "folder" : "file") : url ? "link" : "type";
                     var ib = new RectangleF(r.X + 10, r.Y + (r.Height - 26) / 2, 26, 26);
                     DropDeck.Theme.Fill(g, ib, 7, Color.FromArgb(22, 255, 255, 255));
-                    DropDeck.Theme.GlyphAt(g, icon, T.IconSmall, i == sel ? accent : DropDeck.Theme.Sub, ib.X + 13, ib.Y + 13);
+                    DropDeck.Theme.GlyphAt(g, icon, T.IconSmall, i == sel ? accent : DropDeck.Theme.Sub, ib.X + 13, ib.Y + 13, i == sel);
                 }
                 float right = r.Right - (i == sel ? 44 : 12);
                 string title = en.kind == "image" ? "Picture" : en.kind == "files" ? ClipHistory.FilesTitle(en.files) : ClipHistory.Preview(en.text, 160);
@@ -1012,7 +1011,7 @@ namespace DropDeck
                 {
                     var xr = XRect(r);
                     if (i == hover && hoverX) DropDeck.Theme.Fill(g, xr, 13, Color.FromArgb(40, 255, 255, 255));
-                    DropDeck.Theme.GlyphAt(g, "x", T.IconSmall, i == hover && hoverX ? DropDeck.Theme.Fg : DropDeck.Theme.Faint, xr.X + 13, xr.Y + 13);
+                    DropDeck.Theme.GlyphAt(g, "x", T.Tiny10, i == hover && hoverX ? DropDeck.Theme.Fg : DropDeck.Theme.Faint, xr.X + 13, xr.Y + 13);
                 }
             }
             g.Restore(st);
@@ -1060,7 +1059,7 @@ namespace DropDeck
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && T != null) { T.Dispose(); T = null; }
+            if (disposing) T = null;
             base.Dispose(disposing);
         }
     }

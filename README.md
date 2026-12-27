@@ -103,6 +103,6 @@ It is not an official product of Anthropic or of any company whose products it w
 ## Dependencies
 
 - .NET Framework 4.8 and robocopy, both part of Windows
-- [Lucide](https://lucide.dev) icons (ISC and MIT) and the list of video sites from [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), both built in. See [third-party notices](THIRD-PARTY-NOTICES.md)
+- Microsoft's [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT) and the list of video sites from [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), both built in. See [third-party notices](THIRD-PARTY-NOTICES.md)
 - Optional, installed separately: 7-Zip, FFmpeg, yt-dlp, aria2, MPC-HC
 - Only for the tests on GitHub: the [Source Sans](https://github.com/adobe-fonts/source-sans) font (SIL OFL 1.1)
