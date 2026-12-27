@@ -1,4 +1,6 @@
 using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 
 namespace DropDeck
@@ -36,7 +38,8 @@ namespace DropDeck
         {
             var a = VectorIcons.Find(name, size, filled);
             if (a == null || (name != "star" && a == VectorIcons.Find("star", size, filled))) return false;
-            var b = a.Unit.GetBounds();
+            RectangleF b;
+            using (var p = (GraphicsPath)a.Unit.Clone()) { p.Flatten(null, 0.02f); b = p.GetBounds(); }   // of the curves as drawn: Windows' own bounds count their control points too
             return a.Unit.PointCount > 2 && b.Width > a.Box * 0.25f && b.Height > 0 && b.Left >= -0.05f && b.Top >= -0.05f && b.Right <= a.Box + 0.05f && b.Bottom <= a.Box + 0.05f;
         }
     }
