@@ -10,7 +10,7 @@ using System.Windows.Forms;
 namespace DropDeck
 {
     /// <summary>
-    /// Optional quick settings next to the camera / microphone switches:
+    /// Optional quick toggles next to the camera / microphone switches:
     /// Bluetooth (Windows' radio API), mobile hotspot (Windows' tethering API), airplane mode (Windows' radio manager)
     /// and night light (DropDeck's own warm screen through the display's colour ramp — Windows has no switch for its own).
     /// State is read on a worker thread; the island asks for a refresh while it's open.
@@ -158,7 +158,7 @@ namespace DropDeck
                         if (rm.GetSystemRadioState(out enabled, out p2, out reason) == 0) rm.SetSystemRadioState(enabled == 0 ? 1 : 0);
                     }
                 }
-                catch (Exception ex) { Program.Log(new Exception("Quick setting " + key + ": " + ex.Message, ex)); }
+                catch (Exception ex) { Program.Log(new Exception("Quick toggle " + key + ": " + ex.Message, ex)); }
                 busy = 0;
                 RefreshAsync(key == "bluetooth", key == "hotspot", key == "airplane");
             });

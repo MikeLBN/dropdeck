@@ -82,7 +82,7 @@ namespace DropDeck
         DropColl collPurge; DateTime collPurgeArm, collCheckedAt;
         DropColl collMenuIn; ActionDef collMenu;     // an opened action (Convert …) of a collection
         NoteEditor nameEditor;
-        bool notesForced;            // opened with the quick setting while empty
+        bool notesForced;            // opened with the quick toggle while empty
         float notesY = -1;
         NoteEditor noteEditor;
         DateTime purgeArmUntil, noteCopiedUntil;
@@ -1015,7 +1015,7 @@ namespace DropDeck
             return own != null ? Toggles.Icon(own) : "circle-alert";
         }
 
-        // ---- one order for tiles and quick settings: either can go anywhere in the grid ----
+        // ---- one order for tiles and quick toggles: either can go anywhere in the grid ----
         static string NormTile(string k) { string t = (k ?? "").ToLowerInvariant(); return t == "network" ? "net" : t; }
 
         List<string> Arrangement()
@@ -1031,7 +1031,7 @@ namespace DropDeck
                 foreach (var k in tiles.Concat(quick)) if (!l.Contains(k)) l.Add(k);   // newly switched on: at the end
                 return l;
             }
-            // default: tiles beside the clock, quick settings under the date, the rest below
+            // default: tiles beside the clock, quick toggles under the date, the rest below
             // (only tiles this PC shows count: no battery tile on a desktop)
             var shown = tiles.Where(k => chipKeys.Contains(k)).ToList();
             for (int row = 0; row < 2; row++)
@@ -1390,7 +1390,7 @@ namespace DropDeck
             var chipRects = new List<RectangleF>();
             var quickAt = new List<KeyValuePair<string, RectangleF>>();
             float chipsBottom = LayoutChips(Chips().Count, chipRects, quickAt);
-            foreach (var q in quickAt)   // quick settings: round buttons, wherever they were put
+            foreach (var q in quickAt)   // quick toggles: round buttons, wherever they were put
                 hits.Add(new Hit { Id = "q-" + q.Key, R = q.Value });
             float pinX = Math.Max(150, (chipRects.Count > 0 ? chipRects[0].X : tw - 18) - 40);
             for (int i = 0; i < chipRects.Count; i++) hits.Add(new Hit { Id = "stat" + i, R = chipRects[i] });
@@ -2438,7 +2438,7 @@ namespace DropDeck
             clx += wPre + 1;
             if (secs.Length > 0) clx = DrawTime(g, secs, T.Secs, Theme.A(Theme.Sub, ca), clx, Tg.Y + 26, 30) + 3;
             if (post.Length > 0) Theme.Text(g, post, T.Title, Theme.A(Theme.Sub, ca), new RectangleF(clx, Tg.Y + 34, M(post, T.Title) + 6, 20));
-            bool qh = hoverId != null && hoverId.StartsWith("q-");   // hovering a quick setting: its name and state replace the date
+            bool qh = hoverId != null && hoverId.StartsWith("q-");   // hovering a quick toggle: its name and state replace the date
             Theme.Text(g, qh ? QuickLabel(hoverId.Substring(2)) : ccOpen ? "Arranging · drag to move, edges to resize" : DateText(), T.Body, Theme.A(qh ? Theme.Fg : Theme.Sub, ca), new RectangleF(Tg.X + 24, Tg.Y + 58, 220, 18));
             foreach (var qk in QuickList())
             {
@@ -3771,7 +3771,7 @@ namespace DropDeck
             var p = IslandPoint();
             if (downQuick != null)
             {
-                // a quick setting goes anywhere: among the tiles, beside the clock, under the date
+                // a quick toggle goes anywhere: among the tiles, beside the clock, under the date
                 if (!quickDragging)
                 {
                     if (Math.Abs(Cursor.Position.X - downAt.X) + Math.Abs(Cursor.Position.Y - downAt.Y) < 6) return;
@@ -3934,7 +3934,7 @@ namespace DropDeck
                 {
                     var h = HitAt(ToLogical(sp));
                     if (h == null) return;
-                    // Control Center open = arranging: tiles and quick settings only move and resize, they don't act
+                    // Control Center open = arranging: tiles and quick toggles only move and resize, they don't act
                     if (ccOpen && (h.Id.StartsWith("stat") || h.Id.StartsWith("act-") || h.Id.StartsWith("q-"))) return;
                     if (h.Id == "dismiss") { if (Mode != Mode.Pick) DismissClipboard(); SetMode(Mode.Idle); return; }
                     if (ToolClick(h.Id)) return;

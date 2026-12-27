@@ -46,18 +46,18 @@ namespace DropDeck
         public bool stealth;           // closed island hidden while it shows just the clock; appears when the mouse comes near
         public bool tools = true;      // stopwatch, timer, alarms (click the time in the opened island)
         public bool privacy = true;    // (old) camera / microphone switches; now the quick list
-        public List<string> quick;     // quick settings under the date: mic, cam, bluetooth, hotspot, nightlight, airplane
-        public List<ToggleDef> toggles;   // quick settings of your own; "t." + id in the lists above and below
+        public List<string> quick;     // quick toggles under the date: mic, cam, bluetooth, hotspot, nightlight, airplane
+        public List<ToggleDef> toggles;   // quick toggles of your own; "t." + id in the lists above and below
         public List<string> tileSizes; // "key:twelfths" (3 quarter, 4 third, 6 half … 12 full), e.g. "volume:6"
-        public List<string> place;     // where each tile / quick setting sits: "key@row,column" (12 columns)
-        public List<string> order;     // where everything sits in the opened island: tile keys and quick settings ("q:mic"), in one order
+        public List<string> place;     // where each tile / quick toggle sits: "key@row,column" (12 columns)
+        public List<string> order;     // where everything sits in the opened island: tile keys and quick toggles ("q:mic"), in one order
         public string style = "pill";  // pill | notch (flush with the screen edge)
         public bool notifyPower = true, notifyBattery = true, notifyAudio = true, notifyLocks = true, notifyBluetooth = true;
         public List<string> info;
         public int peekDwellMs = 400;
         public double ghostOpacity = 0.2;
         public double closedScale = 1.0;
-        public bool notesCollapsed;        // the note shelf hidden with its quick setting   // size of the closed island / notch, on top of the overall size
+        public bool notesCollapsed;        // the note shelf hidden with its quick toggle   // size of the closed island / notch, on top of the overall size
         public string monitor = "primary";
     }
 
@@ -273,7 +273,7 @@ namespace DropDeck
             }
             if (version < 7)
             {
-                // camera / microphone went back to being quick-setting buttons (not tiles)
+                // camera / microphone went back to being quick-toggle buttons (not tiles)
                 if (island.quick == null) island.quick = new List<string>();
                 bool hadMic = island.info.RemoveAll(x => string.Equals(x, "mic", StringComparison.OrdinalIgnoreCase)) > 0;
                 bool hadCam = island.info.RemoveAll(x => string.Equals(x, "cam", StringComparison.OrdinalIgnoreCase)) > 0;

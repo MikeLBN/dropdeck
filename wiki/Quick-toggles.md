@@ -1,8 +1,22 @@
-Your own round buttons in the open island, next to Microphone, Camera and the others. Any program or command can be one, and it shows whether it's really on.
+Round buttons in the open island. Choose which show in **Control Center › Quick toggles**, and drag them anywhere in the island.
+
+| Built-in | What it does |
+|---|---|
+| **Microphone** | mutes every microphone |
+| **Camera** | blocks apps from the camera |
+| **Bluetooth**, **Mobile hotspot**, **Airplane mode** | switch them in Windows |
+| **Night light** | DropDeck's own warm screen. Windows has no switch for its night light |
+| **Location** | Windows' "let apps access your location" |
+| **Energy saver** | switches it on battery. Plugged in, it opens Windows' settings |
+| **Notes** | shows or hides your notes |
+
+The closed island shows the microphone and camera only while something uses them, in red when they're muted or blocked.
+
+Any program or command can be a toggle too, and it shows whether it's really on.
 
 <img src="https://raw.githubusercontent.com/MikeLBN/dropdeck/main/docs/img/toggle.webp" width="560" alt="The open island with a toggle for Windows' dark mode, off and on">
 
-## Add one
+## Add your own
 
 1. Open **Control Center › Quick toggles** and click **Add**.
 2. Give it a name and an icon, or two: one for on, one for off.

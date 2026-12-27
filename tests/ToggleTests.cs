@@ -68,7 +68,7 @@ static class ToggleTests {
     try {
       using (var isl = new Island(app)) {
         app.Island = isl; isl.Init();
-        check(isl.TestQuick().Contains("t.reg"), "toggles: shown with the other quick settings: " + string.Join(" ", isl.TestQuick()));
+        check(isl.TestQuick().Contains("t.reg"), "toggles: shown with the other quick toggles: " + string.Join(" ", isl.TestQuick()));
         isl.TestClose(); isl.TestOpen();
         check(Until(() => Toggles.Label(reg) == "Test · off", 5000) && Toggles.Icon(reg) == "moon", "toggles: read when the island opens: " + Toggles.Label(reg));
         w.Restart(); Toggles.Click(reg);

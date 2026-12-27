@@ -7,8 +7,8 @@ Right-click the island or the tray icon and choose **Control Center**. Changes a
 | **Calendar** | Events and their notifications |
 | **Alarms** | Time, name, once or every day |
 | **General** | Size, font, colors, place on the screen, island or notch, start with Windows, full-screen apps, drag detection, tiles per row |
-| **Island** | Clock and date format, language of dates, what's playing, Stealth, which tiles and quick settings show |
-| **Quick toggles** | Round buttons of your own. See [Quick toggles](https://github.com/MikeLBN/dropdeck/wiki/Quick-toggles) |
+| **Island** | Clock and date format, language of dates, what's playing, Stealth, which tiles show |
+| **Quick toggles** | Which round buttons show, and your own. See [Quick toggles](https://github.com/MikeLBN/dropdeck/wiki/Quick-toggles) |
 | **Notifications** | Which changes pop up, sounds and their volume |
 | **Clipboard** | What the island reacts to, how long the pill stays, ignored programs |
 | **Clipboard history** | [Clipboard history](https://github.com/MikeLBN/dropdeck/wiki/Clipboard-history) |

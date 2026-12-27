@@ -623,22 +623,6 @@ namespace DropDeck
             Row(c, "Keep the island open", "Same as Keep open in the island's right-click menu", Toggle(i.keepOpen, v => i.keepOpen = v));
             Row(c, "Stopwatch, timer and alarms", "Click the time in the opened island. The date opens a calendar.", Toggle(i.tools, v => i.tools = v));
             var chips = new WrapPanel();
-            var quick = new WrapPanel();
-            var quickNames = new List<string[]>();
-            foreach (var t in i.toggles) quickNames.Add(new[] { Toggles.Key(t), t.name.Length > 0 ? t.name : "(unnamed)" });
-            foreach (var kv in new[] { new[] { "mic", "Microphone" }, new[] { "cam", "Camera" }, new[] { "bluetooth", "Bluetooth" }, new[] { "hotspot", "Mobile hotspot" }, new[] { "nightlight", "Night light" }, new[] { "airplane", "Airplane mode" }, new[] { "location", "Location" }, new[] { "energysaver", "Energy saver" }, new[] { "notes", "Notes" } }.Concat(quickNames))
-            {
-                string key = kv[0];
-                var cb = new CheckBox { Content = kv[1], Style = (Style)res["Chip"], IsChecked = i.quick.Contains(key) };
-                cb.Click += delegate
-                {
-                    i.quick.Remove(key);
-                    if (cb.IsChecked == true) i.quick.Add(key);
-                    Changed();
-                };
-                quick.Children.Add(cb);
-            }
-            WideRow(c, "Quick settings", "Round buttons; drag them anywhere in the island. Microphone mutes every mic; Camera blocks apps from it; Night light is DropDeck's own warm screen (Windows has no switch for its night light); Location is Windows' “let apps access your location”; Energy saver switches on battery (by its automatic threshold); plugged in, Windows doesn't let apps switch it, so it opens Windows' energy saver settings. The closed island shows the mic / camera only while something uses them: red if muted / blocked.", quick);
             foreach (var kv in new[] { new[] { "cpu", "CPU" }, new[] { "gpu", "GPU" }, new[] { "ram", "Memory" }, new[] { "battery", "Battery" }, new[] { "volume", "Volume" }, new[] { "net", "Network speed" }, new[] { "uptime", "Uptime" }, new[] { "brightness", "Brightness" } })
             {
                 string key = kv[0];
@@ -1082,19 +1066,49 @@ namespace DropDeck
             loading = false;
         }
 
-        // ---- quick toggles of your own --------------------------------------------------------------
+        // ---- quick toggles: the built-in ones, and your own --------------------------------------------------------------
 
         ToggleDef selToggle;
         readonly List<KeyValuePair<string, string>> swaps = new List<KeyValuePair<string, string>>();   // moved in the list since the last save
 
+        static readonly string[][] BuiltInToggles =
+        {
+            new[] { "mic", "Microphone", "Mutes every microphone. The closed island shows it while something uses it" },
+            new[] { "cam", "Camera", "Blocks apps from the camera. The closed island shows it while something uses it" },
+            new[] { "bluetooth", "Bluetooth", null },
+            new[] { "hotspot", "Mobile hotspot", null },
+            new[] { "nightlight", "Night light", "DropDeck's own warm screen: Windows has no switch for its night light" },
+            new[] { "airplane", "Airplane mode", null },
+            new[] { "location", "Location", "Let apps access your location" },
+            new[] { "energysaver", "Energy saver", "Plugged in, it opens Windows' settings: apps can't switch it then" },
+            new[] { "notes", "Notes", null },
+        };
+
         void PageToggles()
         {
+            Caption("Built-in");
+            var chips = new WrapPanel();
+            foreach (var kv in BuiltInToggles)
+            {
+                string key = kv[0];
+                var cb = new CheckBox { Content = kv[1], ToolTip = kv[2], Style = (Style)res["Chip"], IsChecked = cfg.island.quick.Contains(key) };
+                cb.Click += delegate
+                {
+                    cfg.island.quick.Remove(key);
+                    if (cb.IsChecked == true) cfg.island.quick.Add(key);
+                    Changed();
+                };
+                chips.Children.Add(cb);
+            }
+            WideRow(Card(), "Show in the island", "Drag them anywhere in it", chips);
+
+            Caption("Your own");
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             var left = new StackPanel();
-            var list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Height = 470, Foreground = P("Text") };
+            var list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Height = 340, Foreground = P("Text") };
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             left.Children.Add(new Border { Background = P("Card"), CornerRadius = new CornerRadius(12), Padding = new Thickness(6), Child = list });
             var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
