@@ -12,7 +12,7 @@ namespace DropDeck
     {
         static readonly Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            {"copy","copy"},{"move","folder-input"},{"folder","folder"},{"zip","package"},{"archive","archive"},
+            {"copy","copy"},{"move","folder-input"},{"folder","folder"},{"zip","folder-zip"},{"archive","archive"},
             {"image","image"},{"photo","image"},{"picture","image"},{"video","video"},{"movie","clapperboard"},{"audio","audio-lines"},{"music","music"},
             {"link","link"},{"save","save"},{"doc","file-text"},{"document","file-text"},{"file","file"},{"cloud","cloud"},
             {"upload","upload"},{"download","download"},{"convert","arrow-right-left"},{"globe","globe"},{"paste","clipboard"},
@@ -24,7 +24,7 @@ namespace DropDeck
             {"settings","settings"},{"monitor","monitor"},{"zap","zap"},{"wrench","wrench"},{"volume","volume-2"},{"mute","volume-x"}
         };
 
-        /// <summary>Icon name (Lucide) for a tile/icon key; unknown keys fall back.</summary>
+        /// <summary>Icon name (see icons.txt) for a tile/icon key; unknown keys fall back.</summary>
         public static string Get(string key, string fallback)
         {
             if (string.IsNullOrEmpty(key)) return fallback ?? "star";
@@ -36,10 +36,11 @@ namespace DropDeck
     }
 
     /// <summary>Fonts in logical pixels; the renderer applies the DPI scale as a transform.</summary>
-    sealed class Theme : IDisposable
+    sealed class Theme
     {
         public TFont Clock, Big, Title, Body, BodyBold, Small, Tiny, Medium, Secs;
-        public Font Icon, IconSmall, IconBig, Tiny10;
+        /// <summary>Icon sizes in logical pixels, the ones Fluent's icons are drawn for; IconMini is for small marks whose icon has no 12 px drawing.</summary>
+        public readonly float Icon = 20f, IconSmall = 16f, IconBig = 24f, IconMini = 14f, Tiny10 = 12f;
 
         public static readonly Color Bg = Color.FromArgb(255, 8, 8, 10);
         public static readonly Color Fg = Color.FromArgb(255, 244, 244, 247);
@@ -65,25 +66,6 @@ namespace DropDeck
             Medium = F(12.5f, 500);
             Small = F(11.5f, 400);
             Tiny = F(10f, 600);
-            string icons = First("Segoe Fluent Icons", "Segoe MDL2 Assets", "Segoe UI Symbol");
-            Icon = new Font(icons, 16f, FontStyle.Regular, GraphicsUnit.Pixel);
-            IconSmall = new Font(icons, 13f, FontStyle.Regular, GraphicsUnit.Pixel);
-            IconBig = new Font(icons, 18f, FontStyle.Regular, GraphicsUnit.Pixel);
-            Tiny10 = new Font(icons, 10f, FontStyle.Regular, GraphicsUnit.Pixel);
-        }
-
-        static string First(params string[] names)
-        {
-            foreach (var n in names)
-            {
-                try { using (var f = new FontFamily(n)) return n; } catch { }
-            }
-            return names[names.Length - 1];
-        }
-
-        public void Dispose()
-        {
-            foreach (var f in new[] { Icon, IconSmall, IconBig, Tiny10 }) f.Dispose();
         }
 
         // ---- drawing helpers -------------------------------------------------
@@ -216,10 +198,13 @@ namespace DropDeck
 
         public static float Measure(string s, TFont f) { return GdiText.Measure(s, f); }
 
-        /// <summary>Vector icon centred on (cx, cy); the font only carries the size.</summary>
-        public static void GlyphAt(Graphics g, string icon, Font f, Color c, float cx, float cy)
+        /// <summary>
+        /// Vector icon centered on (cx, cy) in a <paramref name="size"/> px square. Filled is for icons on a colored disc and for
+        /// what's on or selected; everything else is drawn with lines.
+        /// </summary>
+        public static void GlyphAt(Graphics g, string icon, float size, Color c, float cx, float cy, bool filled = false)
         {
-            VectorIcons.Draw(g, icon, cx, cy, f.Size * 1.2f, c);
+            VectorIcons.Draw(g, icon, cx, cy, size, c, filled);
         }
 
         public static float Measure(Graphics g, string s, Font f)

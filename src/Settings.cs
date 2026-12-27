@@ -127,12 +127,14 @@ namespace DropDeck
                 }
                 string name = Pages[i];
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
-                var navIcon = Ico(PageGlyphs[i], 17, null);
-                navIcon.Margin = new Thickness(0, 0, 10, 0);
+                string glyph = PageGlyphs[i];
+                var navIcon = new Border { Width = 16, Height = 16, Margin = new Thickness(0, 0, 11, 0), Child = Ico(glyph, 16, null) };
                 row.Children.Add(navIcon);
                 row.Children.Add(new TextBlock { Text = name, FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center });
                 var rb = new RadioButton { Content = row, GroupName = "nav", Style = (Style)res["Nav"] };
                 rb.Click += delegate { ShowPage(name); };
+                rb.Checked += delegate { navIcon.Child = Ico(glyph, 16, null, true); };
+                rb.Unchecked += delegate { navIcon.Child = Ico(glyph, 16, null); };
                 nav[name] = rb;
                 navPanel.Children.Add(rb);
             }
@@ -334,32 +336,19 @@ namespace DropDeck
             return new FontFamily(f + ", Segoe UI");
         }
 
-        static Geometry IconGeometry(string data)
+        /// <summary>
+        /// An icon as a WPF vector shape; it follows the parent control's text color when <paramref name="fill"/> is null.
+        /// Filled is for icons on a colored disc and for what's on or selected.
+        /// </summary>
+        static FrameworkElement Ico(string name, double size, Brush fill, bool filled = false)
         {
-            var g = new GeometryGroup { FillRule = FillRule.Nonzero };
-            foreach (var part in data.Split('|')) g.Children.Add(Geometry.Parse(part));   // each part like its own <path>
-            g.Freeze();
-            return g;
-        }
-
-        /// <summary>A Lucide icon as WPF vector shapes; stroke follows the parent control's text colour when <paramref name="stroke"/> is null.</summary>
-        static FrameworkElement Ico(string name, double size, Brush stroke)
-        {
-            KeyValuePair<bool, string> d;
-            if (!VectorIcons.Data.TryGetValue(name ?? "", out d) && !VectorIcons.Data.TryGetValue("star", out d)) return new Border { Width = size, Height = size };
-            var path = new System.Windows.Shapes.Path
-            {
-                Data = IconGeometry(d.Value),
-                StrokeThickness = 2,
-                StrokeLineJoin = PenLineJoin.Round,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
-            };
-            if (stroke != null) path.Stroke = stroke;
-            else path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground")
+            var art = VectorIcons.Find(name, (float)size, filled);
+            if (art == null) return new Border { Width = size, Height = size };
+            var path = new System.Windows.Shapes.Path { Data = Geometry.Parse((art.EvenOdd ? "F0 " : "F1 ") + art.Path) };
+            if (fill != null) path.Fill = fill;
+            else path.SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding("Foreground")
                 { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Control), 1) });
-            if (d.Key) path.SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding("Stroke") { Source = path });
-            var canvas = new Canvas { Width = 24, Height = 24 };
+            var canvas = new Canvas { Width = art.Box, Height = art.Box };
             canvas.Children.Add(path);
             return new Viewbox { Width = size, Height = size, Child = canvas, SnapsToDevicePixels = true };
         }
@@ -370,7 +359,7 @@ namespace DropDeck
             var dp = new DockPanel { Width = 250 };
             var box = Field(cfg.font, double.NaN, v => { cfg.font = v.Trim(); ApplyLook(); });
             var btn = Btn("", false, null);
-            btn.Content = Ico("chevron-down", 14, null);
+            btn.Content = Ico("chevron-down", 12, null);
             btn.Margin = new Thickness(6, 0, 0, 0);
             DockPanel.SetDock(btn, Dock.Right);
             var list = new ListBox { MaxHeight = 300, Width = 270, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = P("Text") };
@@ -399,7 +388,7 @@ namespace DropDeck
                     string name = n;
                     bool fav = favs.Contains(name);
                     var star = new Border { Width = 22, Height = 22, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = fav ? "Remove from favorites" : "Add to favorites",
-                        Child = Ico("star", 13, fav ? new SolidColorBrush(Color.FromRgb(255, 204, 0)) : P("Sub")), Opacity = fav ? 1 : 0.55 };
+                        Child = Ico("star", 16, fav ? new SolidColorBrush(Color.FromRgb(255, 204, 0)) : P("Sub"), fav), Opacity = fav ? 1 : 0.55 };
                     star.PreviewMouseLeftButtonDown += (s, e) =>
                     {
                         e.Handled = true;   // starring doesn't pick the font
@@ -466,17 +455,17 @@ namespace DropDeck
             Action<string> choose = v => { cur = v; box.Text = show(v); set(v); Changed(); };
 
             var play = Btn("", false, null);
-            play.Content = Ico("play", 14, null);
+            play.Content = Ico("play", 12, null, true);
             play.Margin = new Thickness(6, 0, 0, 0);
             play.ToolTip = "Preview";
             bool playing = false;
             play.Click += delegate
             {
-                if (playing) { Sound.Stop(); playing = false; play.Content = Ico("play", 14, null); return; }
+                if (playing) { Sound.Stop(); playing = false; play.Content = Ico("play", 12, null, true); return; }
                 Sound.Play(Sound.Resolve(cur, defaultName), false, cfg.sounds.volume);
-                playing = true; play.Content = Ico("x", 14, null);
+                playing = true; play.Content = Ico("x", 12, null);
                 var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-                t.Tick += delegate { t.Stop(); if (playing) { Sound.Stop(); playing = false; play.Content = Ico("play", 14, null); } };
+                t.Tick += delegate { t.Stop(); if (playing) { Sound.Stop(); playing = false; play.Content = Ico("play", 12, null, true); } };
                 t.Start();
             };
             DockPanel.SetDock(play, Dock.Right);
@@ -492,7 +481,7 @@ namespace DropDeck
             DockPanel.SetDock(browse, Dock.Right);
 
             var btn = Btn("", false, null);
-            btn.Content = Ico("chevron-down", 14, null);
+            btn.Content = Ico("chevron-down", 12, null);
             btn.Margin = new Thickness(6, 0, 0, 0);
             DockPanel.SetDock(btn, Dock.Right);
             var list = new ListBox { MaxHeight = 320, Width = 300, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = P("Text") };
@@ -822,7 +811,7 @@ namespace DropDeck
                     Changed();
                     ShowPage("Folders");
                 });
-                del.Content = Ico("trash-2", 15, null);
+                del.Content = Ico("trash-2", 16, null);
                 del.ToolTip = "Remove this target";
                 del.Margin = new Thickness(6, 0, 0, 0);
                 line.Children.Add(del);
@@ -973,7 +962,7 @@ namespace DropDeck
             if (a.up != null) { circle.Width = circle.Height = 24; circle.CornerRadius = new CornerRadius(12); g.Margin = new Thickness(18, 0, 0, 0); }
             if (!string.IsNullOrEmpty(color)) circle.Background = new SolidColorBrush(ToColor(color, "#0A84FF"));
             else circle.SetResourceReference(Border.BackgroundProperty, "Accent");
-            var ci = Ico(Glyphs.Get(Menus.IconOf(a), null), a.up != null ? 13 : 15, Brushes.White);
+            var ci = Ico(Glyphs.Get(Menus.IconOf(a), null), a.up != null ? 14 : 16, Brushes.White, true);
             ci.HorizontalAlignment = HorizontalAlignment.Center;
             ci.VerticalAlignment = VerticalAlignment.Center;
             circle.Child = ci;
@@ -1019,9 +1008,9 @@ namespace DropDeck
             var c = Card(host);
             Row(c, "Name", null, Field(a.name, 240, v => { a.name = v; refresh(); }));
             var iconRow = new StackPanel { Orientation = Orientation.Horizontal };
-            var preview = new ContentControl { Width = 30, VerticalAlignment = VerticalAlignment.Center, Content = Ico(Glyphs.Get(a.icon, null), 18, P("Text")) };
+            var preview = new ContentControl { Width = 30, VerticalAlignment = VerticalAlignment.Center, Content = Ico(Glyphs.Get(a.icon, null), 20, P("Text")) };
             iconRow.Children.Add(preview);
-            iconRow.Children.Add(Field(a.icon, 140, v => { a.icon = v; preview.Content = Ico(Glyphs.Get(v, null), 18, P("Text")); refresh(); }));
+            iconRow.Children.Add(Field(a.icon, 140, v => { a.icon = v; preview.Content = Ico(Glyphs.Get(v, null), 20, P("Text")); refresh(); }));
             Row(c, "Icon", "copy, move, folder, zip, backup, image, video, movie, music, download, convert, link, save, cloud, server, terminal, star…", iconRow);
             bool menu = Menus.IsMenu(a);
             var types = new[] { "copy", "move", "run", "launch", "copyPath", "saveText", "saveImage", "openUrl", "openFolder", "menu" };
@@ -1176,7 +1165,7 @@ namespace DropDeck
             var circle = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 10, 0) };
             bool shown = cfg.island.quick.Contains(Toggles.Key(t));
             if (shown) circle.SetResourceReference(Border.BackgroundProperty, "Accent"); else circle.Background = P("Faint");
-            var ic = Ico(Glyphs.Get(t.icon, "power"), 15, Brushes.White);
+            var ic = Ico(Glyphs.Get(t.icon, "power"), 16, Brushes.White, true);
             ic.HorizontalAlignment = HorizontalAlignment.Center; ic.VerticalAlignment = VerticalAlignment.Center;
             circle.Child = ic;
             g.Children.Add(circle);
@@ -1271,7 +1260,7 @@ namespace DropDeck
         {
             var btn = Btn("", false, null);
             btn.Margin = new Thickness(0, 0, 18, 0);
-            Action<string> show = v => btn.Content = v == null ? (object)"Same" : Ico(Glyphs.Get(v, "power"), 18, null);
+            Action<string> show = v => btn.Content = v == null ? (object)"Same" : Ico(Glyphs.Get(v, "power"), 20, null);
             show(string.IsNullOrEmpty(cur) ? (same ? null : "power") : cur);
             var popup = new Popup { PlacementTarget = btn, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
             btn.Click += delegate
@@ -1286,9 +1275,9 @@ namespace DropDeck
                     wrap.Children.Add(b);
                 };
                 if (same) cell(null, new TextBlock { Text = "Same", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, 72);
-                foreach (var n in VectorIcons.Data.Keys.Reverse())   // the ones made for toggles are the last in the file
+                foreach (var n in Enumerable.Reverse(VectorIcons.Names))   // the ones made for toggles are the last in the file
                 {
-                    var i = Ico(n, 18, P("Text"));
+                    var i = Ico(n, 20, P("Text"));
                     i.HorizontalAlignment = HorizontalAlignment.Center; i.VerticalAlignment = VerticalAlignment.Center;
                     cell(n, i, 36);
                 }
@@ -1953,13 +1942,13 @@ namespace DropDeck
 
             Caption("Credits");
             c = Card();
-            Para("Icons: Lucide (lucide.dev), ISC license. Video sites: yt-dlp's extractor list (Unlicense). Downloads and conversions use yt-dlp, aria2, ffmpeg, 7-Zip and robocopy, which you install separately.", c);
+            Para("Icons: Microsoft's Fluent UI System Icons, MIT License. Video sites: yt-dlp's extractor list (Unlicense). Downloads and conversions use yt-dlp, aria2, ffmpeg, 7-Zip and robocopy, which you install separately.", c);
         }
 
         Button LinkBtn(string text, string url)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var ic = Ico("external-link", 14, null);
+            var ic = Ico("external-link", 16, null);
             ic.Margin = new Thickness(0, 0, 8, 0);
             row.Children.Add(ic);
             row.Children.Add(new TextBlock { Text = text });
