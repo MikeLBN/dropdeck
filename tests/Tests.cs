@@ -131,6 +131,7 @@ static class TestMain {
     ClipHistoryTests.Run(Check);
     VideoTests.Run(Check);
     MenuTests.Run(Check);
+    PictureTests.Run(Check);
     UpdateTests.Run(Check);
     ToggleTests.Run(Check);
 

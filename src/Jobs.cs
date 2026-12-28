@@ -97,6 +97,7 @@ namespace DropDeck
         public List<string> Names;  // robocopy: the files of this step (null = a whole folder, Src into Dst)
         public HashSet<string> DstHad;   // robocopy: files (relative to Dst) the destination already had before it ran
         public List<string> Outs = new List<string>();   // files this step writes ({out:…}): removed if it's cancelled
+        public List<string> Temps = new List<string>();  // made for this job only (a picture put together first): deleted at its end
         public string VideoCodec;                // "h264" / "hevc" when the action names one ({venc:h264}); null = the setting
         public string Video;                     // To MP4: arguments with {venc} / {hwdec} still to fill; filled when the step starts
         public VideoAttempt VideoNow;            // the encoder this try uses
@@ -317,6 +318,7 @@ namespace DropDeck
                 string exe = Tools.Resolve(a.exe, app.Cfg);
                 string args = a.args ?? "";
                 bool ytdlp = Path.GetFileNameWithoutExtension(exe).StartsWith("yt-dlp", StringComparison.OrdinalIgnoreCase);
+                bool ffmpeg = Path.GetFileNameWithoutExtension(exe).Equals("ffmpeg", StringComparison.OrdinalIgnoreCase);
                 bool aria = Path.GetFileNameWithoutExtension(exe).StartsWith("aria2", StringComparison.OrdinalIgnoreCase);
                 if (ytdlp && args.IndexOf("--ffmpeg-location", StringComparison.OrdinalIgnoreCase) < 0)
                 {
@@ -355,11 +357,12 @@ namespace DropDeck
                     {
                         var v = new Dictionary<string, string>(vars, StringComparer.OrdinalIgnoreCase);
                         Template.FileVars(v, p);
+                        string fileArgs = ffmpeg && Content.Category(p) == "image" ? Pictures.Feed(exe, p, args, v, steps) : args;
                         string baseDir = dest.Length > 0 ? dest : Path.GetDirectoryName(p);
                         string baseName = Template.Expand(a.outName ?? "{stem}", v, null);
                         Func<string, string> outFn = suffix => { string o = Template.Unique(Path.Combine(baseDir, baseName), suffix, reserved); outputs.Add(o); return o; };
                         int o0 = outputs.Count;
-                        string sa = Template.Expand(args, v, outFn);
+                        string sa = Template.Expand(fileArgs, v, outFn);
                         steps.Add(new Step { Exe = exe, Args = sa, Dir = Path.GetDirectoryName(p), Visible = a.showWindow, Outs = outputs.Skip(o0).ToList() });
                     }
                 }
@@ -750,6 +753,7 @@ namespace DropDeck
                 job.Error = ex.Message;
                 job.State = job.CancelRequested ? JobState.Cancelled : JobState.Failed;
             }
+            Pictures.Clean(steps.SelectMany(x => x.Temps));
             try { lock (logLock) File.WriteAllText(job.LogPath, log.ToString(), Encoding.UTF8); } catch { }
             Notify(job);
         }
